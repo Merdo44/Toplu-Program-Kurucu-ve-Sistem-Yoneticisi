@@ -1,6 +1,9 @@
-# Derlenmiş ikili dosyalar
+# Derlenmiş ikili ve build dosyaları
 *.exe
 *.dll
+dist/
+dist-electron/
+release/
 
 # Geçici ve yedek dosyalar
 *.bak
@@ -13,9 +16,10 @@ user_settings.json
 # Node bağımlılıkları
 node_modules/
 
-# IDE & Sistem
+# IDE, AI & Sistem
 .vscode/
 .idea/
+.memsearch/
 Thumbs.db
 Desktop.ini
 

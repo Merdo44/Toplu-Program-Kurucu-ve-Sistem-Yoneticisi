@@ -1,17 +1,116 @@
 {
-  "name": "projem",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "system-manager-pro",
+  "version": "2.0.0",
+  "description": "Modern toplu program kurucu, Revo tarzı derin kaldırıcı, win-forge disk temizleyici ve sistem yöneticisi",
+  "main": "dist-electron/main.js",
+  "author": "Merdo44",
+  "license": "MIT",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev:vite": "vite",
+    "dev:electron": "node -e \"const {spawn}=require('child_process');const p=spawn(require('electron'),['.'],{stdio:'inherit',env:{...process.env,VITE_DEV_SERVER_URL:'http://localhost:5173'}});p.on('exit',c=>process.exit(c??0));\"",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "dev": "concurrently -k \"npm run dev:vite\" \"wait-on http://localhost:5173 && npm run build:electron && npm run dev:electron\"",
+    "build": "vite build && npm run build:electron",
+    "dist": "npm run build && electron-builder --win --x64 --ia32",
+    "dist:win": "npm run build && electron-builder --win --x64 --ia32",
+    "dist:win32": "npm run build && electron-builder --win --ia32",
+    "dist:mac": "npm run build && electron-builder --mac --arm64 --x64",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
   "dependencies": {
-    "@browserbasehq/stagehand": "^4.1.0",
-    "playwright": "^1.63.0"
+    "clsx": "^2.1.1",
+    "framer-motion": "^11.15.0",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwind-merge": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.2",
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "wait-on": "^8.0.2"
+  },
+  "build": {
+    "appId": "com.merdo44.systemmanagerpro",
+    "productName": "System Manager Pro",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "logolar",
+        "to": "logolar"
+      }
+    ],
+    "win": {
+      "requestedExecutionLevel": "requireAdministrator",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "ia32"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64",
+            "ia32"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "ia32"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "System Manager Pro",
+      "artifactName": "SystemManagerPro-${version}-win-${arch}-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "SystemManagerPro-${version}-win-${arch}-Portable.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.utilities",
+      "identity": null,
+      "artifactName": "SystemManagerPro-${version}-mac-${arch}.${ext}",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    }
   }
 }

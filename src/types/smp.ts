@@ -1,0 +1,308 @@
+export type AppCategory =
+  | 'Browsers'
+  | 'Games'
+  | 'Dev'
+  | 'Hardware'
+  | 'Security'
+  | 'Tools'
+  | 'Runtimes';
+
+export interface CatalogApp {
+  id: string;
+  name: string;
+  category: AppCategory;
+  wingetId: string;
+  storeId: string;
+  normalId: string;
+  hasDual: boolean;
+  storeOnly: boolean;
+  downloadUrl: string;
+  exePath: string;
+  registryName: string;
+  serviceName: string;
+  slug: string;
+  domain: string;
+  iconUrl: string;
+  localLogo: string | null;
+  description: string;
+  details: string;
+  publisher: string;
+  officialUrl: string;
+  features: string[];
+}
+
+export interface QueueItem {
+  app: CatalogApp;
+  source: 'winget' | 'msstore';
+  version?: string;
+}
+
+export interface UserSettings {
+  theme: 'dark' | 'light';
+  defaultSource: 'winget' | 'msstore';
+  defaultArch: '' | 'x64' | 'x86' | 'arm64';
+  createDesktopShortcut: boolean;
+}
+
+export interface InstalledStatusResult {
+  installedIds: string[];
+  installedNames: string[];
+  upgradableIds: string[];
+  checkedAt: string;
+}
+
+export interface BatchProgressEvent {
+  operation: 'install' | 'upgrade' | 'uninstall';
+  status: 'running' | 'item-start' | 'item-log' | 'item-done' | 'item-error' | 'done' | 'cancelled';
+  currentIndex: number;
+  total: number;
+  itemName?: string;
+  itemId?: string;
+  percent: number;
+  line?: string;
+  succeeded?: string[];
+  failed?: Array<{ name: string; reason: string }>;
+}
+
+export interface DiskInfo {
+  drive: string;
+  label: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  usedPercent: number;
+}
+
+export interface SystemTelemetry {
+  hostname: string;
+  osName: string;
+  osBuild: string;
+  arch: string;
+  cpuModel: string;
+  cpuCores: number;
+  cpuUsagePercent: number;
+  gpuName: string;
+  ramTotalBytes: number;
+  ramUsedBytes: number;
+  ramFreeBytes: number;
+  ramUsedPercent: number;
+  uptimeSeconds: number;
+  isAdmin: boolean;
+  disks: DiskInfo[];
+}
+
+export interface CleanerCategoryResult {
+  id: string;
+  name: string;
+  description: string;
+  bytes: number;
+  items: number;
+  requiresAdmin: boolean;
+  safety: 'safe' | 'conditional';
+}
+
+export interface CleanerFolderEntry {
+  name: string;
+  path: string;
+  bytes: number;
+}
+
+export interface CleanerSystemFileEntry {
+  name: string;
+  path: string;
+  bytes: number;
+}
+
+export interface CleanerScanReport {
+  categories: CleanerCategoryResult[];
+  topFolders: CleanerFolderEntry[];
+  systemFiles: CleanerSystemFileEntry[];
+  wuActiveWarning: boolean;
+}
+
+export interface CleanExecutionResult {
+  freedBytes: number;
+  categories: Array<{ id: string; name: string; freedBytes: number; deletedItems: number }>;
+}
+
+export interface DefenderStatus {
+  available: boolean;
+  realTimeProtectionEnabled: boolean;
+  antivirusEnabled: boolean;
+  signatureVersion: string;
+  signatureLastUpdated: string;
+  quickScanAgeDays: number;
+  fullScanAgeDays: number;
+  engineVersion: string;
+}
+
+export interface DriverEntry {
+  deviceName: string;
+  deviceClass: string;
+  manufacturer: string;
+  driverProvider: string;
+  driverVersion: string;
+  driverDate: string;
+  infName: string;
+  isSigned: boolean;
+}
+
+export interface PendingDriverUpdate {
+  id: string;
+  title: string;
+  version?: string;
+  provider?: string;
+  sizeBytes?: number;
+  driverClass?: string;
+  driverDate?: string;
+  description?: string;
+}
+
+export interface DriverProblemDevice {
+  deviceName: string;
+  deviceClass?: string;
+  status?: string;
+  errorCode?: number;
+  instanceId?: string;
+}
+
+export interface BiosInfo {
+  vendor?: string;
+  version?: string;
+  releaseDate?: string;
+  ageYears?: number;
+  isOutdated?: boolean;
+}
+
+export interface DriverUpdateReport {
+  checkedAt: string;
+  pendingUpdates: PendingDriverUpdate[];
+  problemDevices?: DriverProblemDevice[];
+  bios?: BiosInfo;
+  error?: string;
+}
+
+export interface StartupItem {
+  id: string;
+  name: string;
+  command: string;
+  location: 'HKCU' | 'HKLM' | 'HKLM32' | 'FolderUser' | 'FolderCommon';
+  locationLabel: string;
+  enabled: boolean;
+  registryName?: string;
+  exePath?: string;
+}
+
+export interface InstalledProgram {
+  id: string;
+  displayName: string;
+  publisher: string;
+  version: string;
+  installLocation: string;
+  uninstallString: string;
+  quietUninstallString: string;
+  estimatedSizeKb: number;
+  registryKey: string;
+  displayIcon?: string;
+  exePath?: string;
+}
+
+export interface LeftoverItem {
+  type: 'file' | 'folder' | 'registry';
+  path: string;
+  sizeBytes: number;
+}
+
+export type PageId =
+  | 'dashboard'
+  | 'catalog'
+  | 'uninstaller'
+  | 'cleaner'
+  | 'security'
+  | 'drivers'
+  | 'startup'
+  | 'settings';
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  description?: string;
+  kind: 'info' | 'success' | 'warning' | 'error';
+}
+
+declare global {
+  interface Window {
+    smp?: {
+      window: {
+        minimize: () => Promise<void>;
+        maximize: () => Promise<boolean>;
+        close: () => Promise<void>;
+        isMaximized: () => Promise<boolean>;
+        onMaximizeChanged: (cb: (isMax: boolean) => void) => () => void;
+      };
+      system: {
+        telemetry: () => Promise<SystemTelemetry>;
+        openExternal: (url: string) => Promise<boolean>;
+        relaunchAdmin: () => Promise<boolean>;
+        selectFolder: () => Promise<string | null>;
+      };
+      settings: {
+        load: () => Promise<UserSettings>;
+        save: (next: Partial<UserSettings>) => Promise<UserSettings>;
+      };
+      profile: {
+        export: (data: unknown) => Promise<{ saved: boolean; path?: string }>;
+        import: () => Promise<{ loaded: boolean; data?: unknown; path?: string; error?: string }>;
+      };
+      winget: {
+        status: () => Promise<InstalledStatusResult>;
+        versions: (id: string) => Promise<string[]>;
+        batch: (
+          operation: 'install' | 'upgrade' | 'uninstall',
+          items: unknown[]
+        ) => Promise<{
+          succeeded: string[];
+          failed: Array<{ name: string; reason: string }>;
+          cancelled: boolean;
+        }>;
+        cancel: () => Promise<boolean>;
+        onProgress: (cb: (ev: BatchProgressEvent) => void) => () => void;
+      };
+      icon: {
+        getFileIcon: (filePath: string) => Promise<string | null>;
+      };
+      cleaner: {
+        scan: () => Promise<CleanerScanReport>;
+        clean: (ids: string[]) => Promise<CleanExecutionResult>;
+      };
+      defender: {
+        status: () => Promise<DefenderStatus>;
+        updateSignatures: () => Promise<boolean>;
+        scan: (
+          scanType: 'QuickScan' | 'FullScan' | 'CustomScan',
+          customPath?: string
+        ) => Promise<{ success: boolean; cancelled: boolean; threatsFound: number }>;
+        cancel: () => Promise<boolean>;
+        onLog: (cb: (line: string) => void) => () => void;
+      };
+      drivers: {
+        list: () => Promise<DriverEntry[]>;
+        export: (content: string, ext: 'json' | 'csv') => Promise<{ saved: boolean; path?: string }>;
+        checkUpdates: () => Promise<DriverUpdateReport>;
+        installUpdates: (ids: string[]) => Promise<{ success: boolean; installedCount: number; message?: string; failed?: string[] }>;
+        openOptionalUpdates: () => Promise<boolean>;
+        onLog: (cb: (line: string) => void) => () => void;
+      };
+      startup: {
+        list: () => Promise<StartupItem[]>;
+        toggle: (item: StartupItem, enabled: boolean) => Promise<{ success: boolean; error?: string }>;
+      };
+      uninstaller: {
+        list: () => Promise<InstalledProgram[]>;
+        scanLeftovers: (name: string, publisher: string, installLocation: string) => Promise<LeftoverItem[]>;
+        uninstall: (program: InstalledProgram) => Promise<{ success: boolean; message: string }>;
+        deleteLeftovers: (items: LeftoverItem[]) => Promise<{ deletedCount: number; freedBytes: number }>;
+      };
+    };
+  }
+}

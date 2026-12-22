@@ -1,0 +1,93 @@
+import React from 'react';
+import { motion } from 'framer-motion';
+import {
+  LayoutDashboard,
+  Package,
+  Trash2,
+  Sparkles,
+  Shield,
+  Cpu,
+  Power,
+  Settings,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { PageId } from '../types/smp';
+
+interface NavItem {
+  id: PageId;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'dashboard', label: 'Genel Bakış', icon: LayoutDashboard },
+  { id: 'catalog', label: 'Program Kurucu', icon: Package },
+  { id: 'uninstaller', label: 'Derin Kaldırıcı', icon: Trash2 },
+  { id: 'cleaner', label: 'Disk Temizleyici', icon: Sparkles },
+  { id: 'security', label: 'Güvenlik', icon: Shield },
+  { id: 'drivers', label: 'Sürücüler', icon: Cpu },
+  { id: 'startup', label: 'Başlangıç', icon: Power },
+  { id: 'settings', label: 'Ayarlar', icon: Settings },
+];
+
+export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = ({
+  collapsed,
+  onToggle,
+}) => {
+  const { activePage, setActivePage, queue, installedStatus } = useApp();
+  const upgradeCount = installedStatus?.upgradableIds.length ?? 0;
+
+  return (
+    <motion.aside
+      animate={{ width: collapsed ? 72 : 228 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+      className="shrink-0 flex flex-col justify-between p-2.5 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] backdrop-blur-xl select-none z-20"
+    >
+      <nav className="flex flex-col gap-1">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activePage === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActivePage(item.id)}
+              title={collapsed ? item.label : undefined}
+              className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                active
+                  ? 'text-blue-400'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5'
+              }`}
+            >
+              {active && (
+                <motion.div
+                  layoutId="activeNavPill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  className="absolute inset-0 rounded-xl bg-blue-500/15 border border-blue-500/25 shadow-sm"
+                />
+              )}
+              <Icon className="w-[18px] h-[18px] shrink-0 relative z-10" />
+              {!collapsed && (
+                <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
+              )}
+              {!collapsed && item.id === 'catalog' && (queue.length > 0 || upgradeCount > 0) && (
+                <span className="relative z-10 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300">
+                  {queue.length > 0 ? queue.length : upgradeCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      <button
+        onClick={onToggle}
+        className="flex items-center justify-center gap-2 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/5 transition"
+      >
+        {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        {!collapsed && <span>Menüyü Daralt</span>}
+      </button>
+    </motion.aside>
+  );
+};

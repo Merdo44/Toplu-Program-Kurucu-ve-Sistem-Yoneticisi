@@ -1,0 +1,97 @@
+name: Release System Manager Pro
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & Build
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Package Windows (x64 & ia32 - Setup EXE, Portable EXE, ZIP)
+        if: matrix.os == 'windows-latest'
+        run: npx electron-builder --win --x64 --ia32 --publish never
+
+      - name: Package macOS (arm64 & x64 - DMG & ZIP)
+        if: matrix.os == 'macos-latest'
+        run: npx electron-builder --mac --arm64 --x64 --publish never
+
+      - name: Upload release binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lh dist-artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: System Manager Pro ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## 🚀 System Manager Pro ${{ github.ref_name }}
+
+            **Electron + React + TypeScript + Tailwind CSS + Framer Motion** ile tamamen yenilenen Fluent 2 / Glassmorphism sürümü!
+
+            ### ✨ Öne Çıkanlar
+            - **156+ Uygulamalık Katalog:** WinGet & Microsoft Store çift kaynak desteği, yerel yüksek çözünürlüklü logolar, 4 hazır paket ön ayarı (*Temel Kurulum*, *Oyuncu Paketi*, *Geliştirici & AI*, *İçerik Üreticisi*), JSON profil içe/dışa aktarma.
+            - **Toplu İşlem & Kuyruk:** Tümünü Seç / Kaldır / Güncelle, sürükle-bırak sıralama, canlı işlem günlüğü ve iptal.
+            - **Revo Tarzı 4 Adımlı Derin Kaldırıcı:** Kaldır → Dosya & Klasör Kalıntıları → Kayıt Defteri (Regedit) Kalıntıları → Özet.
+            - **win-forge Tarzı Disk Temizleyici:** 10 kategori (`Güvenli` / `Koşullu`), C:\ en büyük klasör analizi, `hiberfil.sys` / `pagefile.sys` raporu.
+            - **Sürücü Envanteri & Güncelleme:** Windows Update bekleyen sürücü tarama/kurma, BIOS & PnP hata raporu, CSV/JSON dışa aktarma.
+            - **Başlangıç Yöneticisi, Windows Defender & Canlı Sistem Özeti (Dashboard).**
+
+            ### 📦 İndirme Seçenekleri
+            - **Windows 64-bit (`x64`):** `Setup.exe` (kurulumlu), `Portable.exe` (kurulumsuz), `.zip` (arşiv)
+            - **Windows 32-bit (`ia32`):** `Setup.exe` (kurulumlu), `Portable.exe` (kurulumsuz), `.zip` (arşiv)
+            - **macOS Apple Silicon (`arm64`) & Intel (`x64`):** `.dmg` ve `.zip` *(Not: WinGet/PowerShell/Defender modülleri Windows'a özeldir.)*
+          files: dist-artifacts/*

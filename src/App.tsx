@@ -1,0 +1,91 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
+import { AppProvider, useApp } from './context/AppContext';
+import { TitleBar } from './components/TitleBar';
+import { Sidebar } from './components/Sidebar';
+import { QueueDrawer } from './components/QueueDrawer';
+import { AppDetailModal } from './components/AppDetailModal';
+import { ToastStack } from './components/ToastStack';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { DashboardPage } from './pages/DashboardPage';
+import { CatalogPage } from './pages/CatalogPage';
+import { DeepUninstallerPage } from './pages/DeepUninstallerPage';
+import { CleanerPage } from './pages/CleanerPage';
+import { SecurityPage } from './pages/SecurityPage';
+import { DriversPage } from './pages/DriversPage';
+import { StartupPage } from './pages/StartupPage';
+import { SettingsPage } from './pages/SettingsPage';
+
+const Shell: React.FC = () => {
+  const { activePage } = useApp();
+  const [collapsed, setCollapsed] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [activePage]);
+
+  const renderPage = () => {
+    switch (activePage) {
+      case 'dashboard':
+        return <DashboardPage />;
+      case 'catalog':
+        return null;
+      case 'uninstaller':
+        return <DeepUninstallerPage />;
+      case 'cleaner':
+        return <CleanerPage />;
+      case 'security':
+        return <SecurityPage />;
+      case 'drivers':
+        return <DriversPage />;
+      case 'startup':
+        return <StartupPage />;
+      case 'settings':
+        return <SettingsPage />;
+    }
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col app-mesh-bg overflow-hidden">
+      <TitleBar />
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
+        <main ref={mainRef} className="flex-1 overflow-y-auto px-6 py-5">
+          {/* Keep CatalogPage permanently mounted for 0ms instant switching */}
+          <div className={activePage === 'catalog' ? 'block' : 'hidden'}>
+            <ErrorBoundary resetKey="catalog">
+              <CatalogPage />
+            </ErrorBoundary>
+          </div>
+
+          {activePage !== 'catalog' && (
+            <motion.div
+              key={activePage}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14, ease: 'easeOut' }}
+            >
+              <ErrorBoundary resetKey={activePage}>
+                {renderPage()}
+              </ErrorBoundary>
+            </motion.div>
+          )}
+        </main>
+      </div>
+      <QueueDrawer />
+      <AppDetailModal />
+      <ToastStack />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <AppProvider>
+      <Shell />
+    </AppProvider>
+  );
+}

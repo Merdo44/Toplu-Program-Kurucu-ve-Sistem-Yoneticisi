@@ -1,0 +1,451 @@
+import fs from 'fs';
+import path from 'path';
+import { getFolderSizeRobocopy, parsePsJson, runPowerShell } from './psRunner';
+
+export interface CleanerCategoryResult {
+  id: string;
+  name: string;
+  description: string;
+  bytes: number;
+  items: number;
+  requiresAdmin: boolean;
+  safety: 'safe' | 'conditional';
+}
+
+export interface TopFolderEntry {
+  name: string;
+  path: string;
+  bytes: number;
+}
+
+export interface SystemFilesInfo {
+  hiberfilBytes: number;
+  pagefileAllocatedBytes: number;
+  pagefileCurrentBytes: number;
+}
+
+export interface CleanerScanReport {
+  categories: CleanerCategoryResult[];
+  topFolders: TopFolderEntry[];
+  systemFiles: SystemFilesInfo;
+  wuActiveWarning: boolean;
+}
+
+export interface CleanExecutionResult {
+  freedBytes: number;
+  categories: Array<{ id: string; name: string; freedBytes: number; deletedItems: number }>;
+}
+
+interface CategoryPathSpec {
+  p: string;
+  f: string; // '*' means full folder (robocopy); wildcard means file enum
+}
+
+interface CategoryDef {
+  id: string;
+  name: string;
+  description: string;
+  requiresAdmin: boolean;
+  safety: 'safe' | 'conditional';
+  getPaths: () => CategoryPathSpec[];
+}
+
+function getFirefoxCachePaths(localAppData: string): CategoryPathSpec[] {
+  const profilesDir = path.join(localAppData, 'Mozilla', 'Firefox', 'Profiles');
+  if (!fs.existsSync(profilesDir)) return [];
+  const specs: CategoryPathSpec[] = [];
+  try {
+    for (const entry of fs.readdirSync(profilesDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        const cache2 = path.join(profilesDir, entry.name, 'cache2');
+        if (fs.existsSync(cache2)) {
+          specs.push({ p: cache2, f: '*' });
+        }
+      }
+    }
+  } catch {}
+  return specs;
+}
+
+function buildCategoryDefs(): CategoryDef[] {
+  const local = process.env.LOCALAPPDATA || '';
+  const roaming = process.env.APPDATA || '';
+  const temp = process.env.TEMP || '';
+  const userProfile = process.env.USERPROFILE || '';
+
+  return [
+    {
+      id: 'user-temp',
+      name: 'Kullanıcı Geçici Dosyaları (%TEMP%)',
+      description: 'Uygulamaların bıraktığı geçici kurulum ve önbellek dosyaları',
+      requiresAdmin: false,
+      safety: 'safe',
+      getPaths: () => (temp ? [{ p: temp, f: '*' }] : []),
+    },
+    {
+      id: 'win-temp',
+      name: 'Windows Sistem Temp',
+      description: 'C:\\Windows\\Temp altındaki sistem geçici dosyaları',
+      requiresAdmin: true,
+      safety: 'safe',
+      getPaths: () => [{ p: 'C:\\Windows\\Temp', f: '*' }],
+    },
+    {
+      id: 'prefetch',
+      name: 'Prefetch Önbelleği',
+      description: 'Eski uygulama ön yükleme dosyaları',
+      requiresAdmin: true,
+      safety: 'safe',
+      getPaths: () => [{ p: 'C:\\Windows\\Prefetch', f: '*' }],
+    },
+    {
+      id: 'browsers',
+      name: 'Tarayıcı Önbellekleri',
+      description: 'Chrome, Edge, Brave, Opera ve Firefox önbellek verileri',
+      requiresAdmin: false,
+      safety: 'safe',
+      getPaths: () => [
+        { p: path.join(local, 'Google', 'Chrome', 'User Data', 'Default', 'Cache'), f: '*' },
+        { p: path.join(local, 'Google', 'Chrome', 'User Data', 'Default', 'Code Cache'), f: '*' },
+        { p: path.join(local, 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache'), f: '*' },
+        { p: path.join(local, 'Microsoft', 'Edge', 'User Data', 'Default', 'Code Cache'), f: '*' },
+        { p: path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data', 'Default', 'Cache'), f: '*' },
+        { p: path.join(roaming, 'Opera Software', 'Opera Stable', 'Cache'), f: '*' },
+        ...getFirefoxCachePaths(local),
+      ],
+    },
+    {
+      id: 'thumbnails',
+      name: 'Küçük Resim Önbelleği',
+      description: 'Dosya Gezgini thumbcache_*.db dosyaları',
+      requiresAdmin: false,
+      safety: 'safe',
+      getPaths: () => [
+        { p: path.join(local, 'Microsoft', 'Windows', 'Explorer'), f: 'thumbcache_*.db' },
+      ],
+    },
+    {
+      id: 'wer-dumps',
+      name: 'Hata ve Çökme Dökümleri (WER)',
+      description: 'CrashDumps ve Windows Error Reporting geçmiş rapor dosyaları',
+      requiresAdmin: true,
+      safety: 'safe',
+      getPaths: () => [
+        { p: path.join(local, 'CrashDumps'), f: '*' },
+        { p: 'C:\\ProgramData\\Microsoft\\Windows\\WER', f: '*' },
+      ],
+    },
+    {
+      id: 'wu-cache',
+      name: 'Windows Update İndirme Kalıntıları',
+      description: 'Tamamlanmış güncellemelerden kalan indirme paketleri',
+      requiresAdmin: true,
+      safety: 'conditional',
+      getPaths: () => [{ p: 'C:\\Windows\\SoftwareDistribution\\Download', f: '*' }],
+    },
+    {
+      id: 'recycle-bin',
+      name: 'Geri Dönüşüm Kutusu',
+      description: 'Silinmiş dosyalar ve klasörler',
+      requiresAdmin: false,
+      safety: 'conditional',
+      getPaths: () => [],
+    },
+    {
+      id: 'dev-caches',
+      name: 'Geliştirici Önbellekleri',
+      description: 'NuGet, pip ve npm önbellek paketleri',
+      requiresAdmin: false,
+      safety: 'conditional',
+      getPaths: () => [
+        { p: path.join(userProfile, '.nuget', 'packages'), f: '*' },
+        { p: path.join(local, 'pip', 'cache'), f: '*' },
+        { p: path.join(local, 'npm-cache'), f: '*' },
+      ],
+    },
+    {
+      id: 'ai-caches',
+      name: 'Yapay Zeka Model Önbellekleri',
+      description: 'HuggingFace hub ve LM Studio güncelleyici önbellekleri',
+      requiresAdmin: false,
+      safety: 'conditional',
+      getPaths: () => [
+        { p: path.join(userProfile, '.cache', 'huggingface', 'hub'), f: '*' },
+        { p: path.join(local, 'lm-studio-updater'), f: '*' },
+      ],
+    },
+  ];
+}
+
+function getWildcardSizeSync(dirPath: string, filter: string): { bytes: number; items: number } {
+  if (!dirPath || !fs.existsSync(dirPath)) return { bytes: 0, items: 0 };
+  const regexStr = '^' + filter.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$';
+  const re = new RegExp(regexStr, 'i');
+  let bytes = 0;
+  let items = 0;
+  try {
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      if (entry.isFile() && re.test(entry.name)) {
+        try {
+          const st = fs.statSync(path.join(dirPath, entry.name));
+          bytes += st.size;
+          items++;
+        } catch {}
+      }
+    }
+  } catch {}
+  return { bytes, items };
+}
+
+function checkWuActiveWarning(): boolean {
+  const wuDir = 'C:\\Windows\\SoftwareDistribution\\Download';
+  if (!fs.existsSync(wuDir)) return false;
+  const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
+  try {
+    const entries = fs.readdirSync(wuDir, { withFileTypes: true });
+    for (const entry of entries) {
+      try {
+        const st = fs.statSync(path.join(wuDir, entry.name));
+        if (st.mtimeMs >= twoHoursAgo) return true;
+      } catch {}
+    }
+  } catch {}
+  return false;
+}
+
+async function getRecycleBinStats(): Promise<{ bytes: number; items: number }> {
+  const script = `
+    $rbBytes = 0.0; $rbItems = 0
+    try {
+      $shell = New-Object -ComObject Shell.Application
+      $rb = $shell.NameSpace(0x0A)
+      if ($rb) {
+        foreach ($item in $rb.Items()) {
+          $rbItems++
+          $rbBytes += [double]$item.Size
+        }
+      }
+    } catch {}
+    [PSCustomObject]@{ bytes = [math]::Round($rbBytes); items = $rbItems } | ConvertTo-Json -Compress
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 15000 });
+  return parsePsJson(res.stdout, { bytes: 0, items: 0 });
+}
+
+async function getSystemFilesInfo(): Promise<SystemFilesInfo> {
+  let hiberfilBytes = 0;
+  try {
+    if (fs.existsSync('C:\\hiberfil.sys')) {
+      hiberfilBytes = fs.statSync('C:\\hiberfil.sys').size;
+    }
+  } catch {}
+
+  const script = `
+    $alloc = 0; $curr = 0
+    try {
+      $pf = Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue
+      if ($pf) {
+        foreach ($p in @($pf)) {
+          $alloc += ([int64]$p.AllocatedBaseSize * 1MB)
+          $curr += ([int64]$p.CurrentUsage * 1MB)
+        }
+      }
+    } catch {}
+    [PSCustomObject]@{ pagefileAllocatedBytes = $alloc; pagefileCurrentBytes = $curr } | ConvertTo-Json -Compress
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 15000 });
+  const pf = parsePsJson(res.stdout, { pagefileAllocatedBytes: 0, pagefileCurrentBytes: 0 });
+  return {
+    hiberfilBytes,
+    pagefileAllocatedBytes: Number(pf.pagefileAllocatedBytes) || 0,
+    pagefileCurrentBytes: Number(pf.pagefileCurrentBytes) || 0,
+  };
+}
+
+async function getTopFoldersC(): Promise<TopFolderEntry[]> {
+  const minBytes = 100 * 1024 * 1024; // 100 MB
+  const root = 'C:\\';
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const dirs: string[] = [];
+  for (const e of entries) {
+    if (!e.isDirectory() || e.isSymbolicLink()) continue;
+    const fullPath = path.join(root, e.name);
+    try {
+      const lstat = fs.lstatSync(fullPath);
+      if (lstat.isSymbolicLink()) continue;
+      // Skip known reparse points / inaccessible system pseudo dirs
+      if (/^(System Volume Information|\$Recycle\.Bin|Documents and Settings|Recovery)$/i.test(e.name)) {
+        continue;
+      }
+      dirs.push(fullPath);
+    } catch {}
+  }
+
+  const results: TopFolderEntry[] = [];
+  const limit = 4;
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(limit, dirs.length) }, async () => {
+    while (idx < dirs.length) {
+      const fullPath = dirs[idx++];
+      const { bytes } = await getFolderSizeRobocopy(fullPath, 8000);
+      if (bytes >= minBytes) {
+        results.push({ name: path.basename(fullPath), path: fullPath, bytes });
+      }
+    }
+  });
+  await Promise.all(workers);
+
+  results.sort((a, b) => b.bytes - a.bytes);
+  return results;
+}
+
+export async function scanCleanerCategories(): Promise<CleanerScanReport> {
+  const defs = buildCategoryDefs();
+
+  const [categories, topFolders, systemFiles, wuActiveWarning] = await Promise.all([
+    Promise.all(
+      defs.map(async (def): Promise<CleanerCategoryResult> => {
+        if (def.id === 'recycle-bin') {
+          const rb = await getRecycleBinStats();
+          return {
+            id: def.id,
+            name: def.name,
+            description: def.description,
+            bytes: Number(rb.bytes) || 0,
+            items: Number(rb.items) || 0,
+            requiresAdmin: def.requiresAdmin,
+            safety: def.safety,
+          };
+        }
+
+        const paths = def.getPaths();
+        let totalBytes = 0;
+        let totalItems = 0;
+        for (const spec of paths) {
+          if (!spec.p || !fs.existsSync(spec.p)) continue;
+          if (spec.f === '*') {
+            const s = await getFolderSizeRobocopy(spec.p, 6000);
+            totalBytes += s.bytes;
+            totalItems += s.items;
+          } else {
+            const s = getWildcardSizeSync(spec.p, spec.f);
+            totalBytes += s.bytes;
+            totalItems += s.items;
+          }
+        }
+        return {
+          id: def.id,
+          name: def.name,
+          description: def.description,
+          bytes: Math.round(totalBytes),
+          items: totalItems,
+          requiresAdmin: def.requiresAdmin,
+          safety: def.safety,
+        };
+      })
+    ),
+    getTopFoldersC(),
+    getSystemFilesInfo(),
+    Promise.resolve(checkWuActiveWarning()),
+  ]);
+
+  return {
+    categories,
+    topFolders,
+    systemFiles,
+    wuActiveWarning,
+  };
+}
+
+const CLEANER_PS_HELPERS = `
+function Clear-FolderSafe([string]$p, [string]$filter = '*') {
+  if (-not (Test-Path -LiteralPath $p)) { return @{ bytes = 0; items = 0 } }
+  $freed = 0.0; $deleted = 0
+  try {
+    Get-ChildItem -LiteralPath $p -Recurse -Force -File -Filter $filter -ErrorAction SilentlyContinue | ForEach-Object {
+      $len = $_.Length
+      try {
+        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop
+        $freed += $len
+        $deleted++
+      } catch {}
+    }
+    if ($filter -eq '*') {
+      Get-ChildItem -LiteralPath $p -Recurse -Force -Directory -ErrorAction SilentlyContinue |
+        Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
+          try {
+            if ((Get-ChildItem -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue | Measure-Object).Count -eq 0) {
+              Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+            }
+          } catch {}
+        }
+    }
+  } catch {}
+  return @{ bytes = $freed; items = $deleted }
+}
+`;
+
+export async function cleanSelectedCategories(ids: string[]): Promise<CleanExecutionResult> {
+  const defs = buildCategoryDefs();
+  const defMap = new Map(defs.map((d) => [d.id, d]));
+  const safeIds = ids.filter((id) => defMap.has(id));
+  if (safeIds.length === 0) return { freedBytes: 0, categories: [] };
+
+  const idEntries = safeIds.map((id) => {
+    const def = defMap.get(id)!;
+    const paths = def.getPaths().map((sp) => ({ p: sp.p, f: sp.f }));
+    return { id: def.id, name: def.name, paths };
+  });
+
+  const payload = JSON.stringify(idEntries).replace(/'/g, "''");
+
+  const script = `
+    ${CLEANER_PS_HELPERS}
+    $targets = @('${payload}' | ConvertFrom-Json)
+    $totalFreed = 0.0
+    $catResults = @()
+    foreach ($t in $targets) {
+      if ($t.id -eq 'recycle-bin') {
+        $before = 0.0; $cnt = 0
+        try {
+          $shell = New-Object -ComObject Shell.Application
+          $rb = $shell.NameSpace(0x0A)
+          if ($rb) {
+            foreach ($item in $rb.Items()) { $cnt++; $before += [double]$item.Size }
+          }
+          Clear-RecycleBin -Force -ErrorAction SilentlyContinue
+        } catch {}
+        $totalFreed += $before
+        $catResults += [PSCustomObject]@{ id=$t.id; name=$t.name; freedBytes=[math]::Round($before); deletedItems=$cnt }
+        continue
+      }
+      $f = 0.0; $d = 0
+      foreach ($entry in @($t.paths)) {
+        if (-not $entry.p) { continue }
+        $r = Clear-FolderSafe $entry.p $entry.f
+        $f += $r.bytes; $d += $r.items
+      }
+      $totalFreed += $f
+      $catResults += [PSCustomObject]@{ id=$t.id; name=$t.name; freedBytes=[math]::Round($f); deletedItems=$d }
+    }
+    [PSCustomObject]@{ freedBytes = [math]::Round($totalFreed); categories = @($catResults) } | ConvertTo-Json -Depth 4 -Compress
+  `;
+
+  const res = await runPowerShell(script, { timeoutMs: 120000 });
+  const parsed = parsePsJson<CleanExecutionResult | null>(res.stdout, { freedBytes: 0, categories: [] });
+  if (!parsed) return { freedBytes: 0, categories: [] };
+  return {
+    freedBytes: Number(parsed.freedBytes) || 0,
+    categories: Array.isArray(parsed.categories)
+      ? parsed.categories
+      : parsed.categories
+        ? [parsed.categories]
+        : [],
+  };
+}

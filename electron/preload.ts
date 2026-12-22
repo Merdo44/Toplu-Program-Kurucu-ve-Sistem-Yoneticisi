@@ -1,0 +1,86 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+const api = {
+  window: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    maximize: () => ipcRenderer.invoke('window:maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    onMaximizeChanged: (cb: (isMax: boolean) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, val: boolean) => cb(val);
+      ipcRenderer.on('window:maximizeChanged', handler);
+      return () => ipcRenderer.removeListener('window:maximizeChanged', handler);
+    },
+  },
+  system: {
+    telemetry: () => ipcRenderer.invoke('system:telemetry'),
+    openExternal: (url: string) => ipcRenderer.invoke('system:openExternal', url),
+    relaunchAdmin: () => ipcRenderer.invoke('system:relaunchAdmin'),
+    selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
+  },
+  settings: {
+    load: () => ipcRenderer.invoke('settings:load'),
+    save: (next: Record<string, unknown>) => ipcRenderer.invoke('settings:save', next),
+  },
+  profile: {
+    export: (data: unknown) => ipcRenderer.invoke('profile:export', data),
+    import: () => ipcRenderer.invoke('profile:import'),
+  },
+  winget: {
+    status: () => ipcRenderer.invoke('winget:status'),
+    versions: (id: string) => ipcRenderer.invoke('winget:versions', id),
+    batch: (operation: 'install' | 'upgrade' | 'uninstall', items: unknown[]) =>
+      ipcRenderer.invoke('winget:batch', operation, items),
+    cancel: () => ipcRenderer.invoke('winget:cancel'),
+    onProgress: (cb: (ev: unknown) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, ev: unknown) => cb(ev);
+      ipcRenderer.on('winget:progress', handler);
+      return () => ipcRenderer.removeListener('winget:progress', handler);
+    },
+  },
+  cleaner: {
+    scan: () => ipcRenderer.invoke('cleaner:scan'),
+    clean: (ids: string[]) => ipcRenderer.invoke('cleaner:clean', ids),
+  },
+  defender: {
+    status: () => ipcRenderer.invoke('defender:status'),
+    updateSignatures: () => ipcRenderer.invoke('defender:updateSignatures'),
+    scan: (scanType: 'QuickScan' | 'FullScan' | 'CustomScan', customPath?: string) =>
+      ipcRenderer.invoke('defender:scan', scanType, customPath),
+    cancel: () => ipcRenderer.invoke('defender:cancel'),
+    onLog: (cb: (line: string) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, line: string) => cb(line);
+      ipcRenderer.on('defender:log', handler);
+      return () => ipcRenderer.removeListener('defender:log', handler);
+    },
+  },
+  icon: {
+    getFileIcon: (filePath: string) => ipcRenderer.invoke('icon:getFileIcon', filePath),
+  },
+  drivers: {
+    list: () => ipcRenderer.invoke('drivers:list'),
+    checkUpdates: () => ipcRenderer.invoke('drivers:checkUpdates'),
+    installUpdates: (updateIds: string[]) => ipcRenderer.invoke('drivers:installUpdates', updateIds),
+    openOptionalUpdates: () => ipcRenderer.invoke('drivers:openOptionalUpdates'),
+    onLog: (cb: (line: string) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, line: string) => cb(line);
+      ipcRenderer.on('drivers:log', handler);
+      return () => ipcRenderer.removeListener('drivers:log', handler);
+    },
+    export: (content: string, ext: 'json' | 'csv') => ipcRenderer.invoke('drivers:export', content, ext),
+  },
+  startup: {
+    list: () => ipcRenderer.invoke('startup:list'),
+    toggle: (item: unknown, enabled: boolean) => ipcRenderer.invoke('startup:toggle', item, enabled),
+  },
+  uninstaller: {
+    list: () => ipcRenderer.invoke('uninstaller:list'),
+    scanLeftovers: (name: string, publisher: string, installLocation: string) =>
+      ipcRenderer.invoke('uninstaller:scanLeftovers', name, publisher, installLocation),
+    uninstall: (program: unknown) => ipcRenderer.invoke('uninstaller:uninstall', program),
+    deleteLeftovers: (items: unknown[]) => ipcRenderer.invoke('uninstaller:deleteLeftovers', items),
+  },
+};
+
+contextBridge.exposeInMainWorld('smp', api);
+export type SmpApi = typeof api;

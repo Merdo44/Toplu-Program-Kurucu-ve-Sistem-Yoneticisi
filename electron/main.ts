@@ -1,0 +1,377 @@
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
+import fs from 'fs';
+import path from 'path';
+import { runPowerShell, sanitizeIconFilePath } from './services/psRunner';
+import {
+  BatchItemInput,
+  cancelBatchOperation,
+  getAppVersions,
+  getInstalledAndUpgradable,
+  runBatchOperation,
+} from './services/wingetService';
+import { getSystemTelemetry } from './services/systemService';
+import { cleanSelectedCategories, scanCleanerCategories } from './services/cleanerService';
+import {
+  cancelDefenderScan,
+  getDefenderStatus,
+  startDefenderScan,
+  updateDefenderSignatures,
+} from './services/defenderService';
+import {
+  getDriverHealthAndUpdates,
+  getSystemDrivers,
+  installDriverUpdates,
+  openWindowsOptionalUpdates,
+} from './services/driverService';
+import { getStartupItems, StartupItem, toggleStartupItem } from './services/startupService';
+import {
+  deleteLeftoverItems,
+  getInstalledPrograms,
+  InstalledProgram,
+  LeftoverItem,
+  runProgramUninstall,
+  scanProgramLeftovers,
+} from './services/uninstallerService';
+
+process.on('uncaughtException', (err) => {
+  console.error('[main] uncaughtException:', err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[main] unhandledRejection:', reason);
+});
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app-logo',
+    privileges: {
+      secure: true,
+      standard: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+    },
+  },
+]);
+
+interface UserSettings {
+  theme: 'dark' | 'light';
+  defaultSource: 'winget' | 'msstore';
+  defaultArch: '' | 'x64' | 'x86' | 'arm64';
+  createDesktopShortcut: boolean;
+}
+
+const DEFAULT_SETTINGS: UserSettings = {
+  theme: 'dark',
+  defaultSource: 'winget',
+  defaultArch: 'x64',
+  createDesktopShortcut: true,
+};
+
+let mainWindow: BrowserWindow | null = null;
+const ICON_CACHE_LIMIT = 400;
+const iconCache = new Map<string, string | null>();
+
+function setIconCache(key: string, value: string | null): void {
+  if (iconCache.has(key)) {
+    iconCache.delete(key);
+  } else if (iconCache.size >= ICON_CACHE_LIMIT) {
+    const oldestKey = iconCache.keys().next().value;
+    if (oldestKey !== undefined) iconCache.delete(oldestKey);
+  }
+  iconCache.set(key, value);
+}
+
+function getLogosDir(): string {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'logolar');
+  }
+  return path.join(app.getAppPath(), 'logolar');
+}
+
+function getSettingsPath(): string {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+function loadSettings(): UserSettings {
+  try {
+    const p = getSettingsPath();
+    if (fs.existsSync(p)) {
+      const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+      return { ...DEFAULT_SETTINGS, ...parsed };
+    }
+  } catch {}
+  return { ...DEFAULT_SETTINGS };
+}
+
+function saveSettings(next: Partial<UserSettings>): UserSettings {
+  const merged = { ...loadSettings(), ...next };
+  try {
+    fs.writeFileSync(getSettingsPath(), JSON.stringify(merged, null, 2), 'utf8');
+  } catch {}
+  return merged;
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 840,
+    minWidth: 1120,
+    minHeight: 700,
+    frame: false,
+    titleBarStyle: 'hidden',
+    backgroundColor: '#0B0F1A',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
+
+  mainWindow.on('maximize', () => {
+    mainWindow?.webContents.send('window:maximizeChanged', true);
+  });
+  mainWindow.on('unmaximize', () => {
+    mainWindow?.webContents.send('window:maximizeChanged', false);
+  });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[renderer] render-process-gone:', details);
+    if (details.reason !== 'clean-exit' && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.reload();
+    }
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL || '';
+  if (devUrl) {
+    mainWindow.loadURL(devUrl).catch(() => {
+      mainWindow?.loadFile(path.join(__dirname, '../dist/index.html'));
+    });
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+  }
+}
+
+function registerIpcHandlers(): void {
+  // Window controls
+  ipcMain.handle('window:minimize', () => mainWindow?.minimize());
+  ipcMain.handle('window:maximize', () => {
+    if (!mainWindow) return false;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+    return mainWindow.isMaximized();
+  });
+  ipcMain.handle('window:close', () => mainWindow?.close());
+  ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false);
+
+  // System
+  ipcMain.handle('system:telemetry', () => getSystemTelemetry());
+  ipcMain.handle('system:openExternal', async (_e, url: string) => {
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+      await shell.openExternal(url);
+      return true;
+    }
+    return false;
+  });
+  ipcMain.handle('system:relaunchAdmin', async () => {
+    const exe = process.execPath.replace(/'/g, "''");
+    const args = app.isPackaged ? '' : `-ArgumentList '${app.getAppPath().replace(/'/g, "''")}'`;
+    const res = await runPowerShell(`Start-Process -FilePath '${exe}' ${args} -Verb RunAs; Write-Output 'OK'`);
+    if (res.stdout.includes('OK')) {
+      app.quit();
+      return true;
+    }
+    return false;
+  });
+  ipcMain.handle('dialog:selectFolder', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
+    return res.canceled ? null : res.filePaths[0] || null;
+  });
+
+  // Settings
+  ipcMain.handle('settings:load', () => loadSettings());
+  ipcMain.handle('settings:save', (_e, next: Partial<UserSettings>) => saveSettings(next));
+
+  // Profiles
+  ipcMain.handle('profile:export', async (_e, data: unknown) => {
+    if (!mainWindow) return { saved: false };
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Kurulum Profilini Dışa Aktar',
+      defaultPath: 'system-manager-profil.json',
+      filters: [{ name: 'JSON Profil', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePath) return { saved: false };
+    fs.writeFileSync(res.filePath, JSON.stringify(data, null, 2), 'utf8');
+    return { saved: true, path: res.filePath };
+  });
+  ipcMain.handle('profile:import', async () => {
+    if (!mainWindow) return { loaded: false };
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Kurulum Profili İçe Aktar',
+      filters: [{ name: 'JSON Profil', extensions: ['json'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || !res.filePaths[0]) return { loaded: false };
+    try {
+      const parsed = JSON.parse(fs.readFileSync(res.filePaths[0], 'utf8'));
+      return { loaded: true, data: parsed, path: res.filePaths[0] };
+    } catch (err) {
+      return { loaded: false, error: (err as Error).message };
+    }
+  });
+
+  // WinGet
+  ipcMain.handle('winget:status', () => getInstalledAndUpgradable());
+  ipcMain.handle('winget:versions', (_e, id: string) => getAppVersions(id));
+  ipcMain.handle(
+    'winget:batch',
+    (_e, operation: 'install' | 'upgrade' | 'uninstall', items: BatchItemInput[]) =>
+      runBatchOperation(operation, items, (ev) => {
+        mainWindow?.webContents.send('winget:progress', ev);
+      })
+  );
+  ipcMain.handle('winget:cancel', () => {
+    cancelBatchOperation();
+    return true;
+  });
+
+  // Cleaner
+  ipcMain.handle('cleaner:scan', () => scanCleanerCategories());
+  ipcMain.handle('cleaner:clean', (_e, ids: string[]) => cleanSelectedCategories(ids));
+
+  // Defender
+  ipcMain.handle('defender:status', () => getDefenderStatus());
+  ipcMain.handle('defender:updateSignatures', () =>
+    updateDefenderSignatures((line) => mainWindow?.webContents.send('defender:log', line))
+  );
+  ipcMain.handle(
+    'defender:scan',
+    (_e, scanType: 'QuickScan' | 'FullScan' | 'CustomScan', customPath?: string) =>
+      startDefenderScan(scanType, customPath, (line) =>
+        mainWindow?.webContents.send('defender:log', line)
+      )
+  );
+  ipcMain.handle('defender:cancel', () => {
+    cancelDefenderScan();
+    return true;
+  });
+
+  // Native icon extraction
+  ipcMain.handle('icon:getFileIcon', async (_e, filePath: string) => {
+    try {
+      const cleanPath = sanitizeIconFilePath(filePath);
+      if (!cleanPath) return null;
+      const cacheKey = cleanPath.toLowerCase();
+      if (iconCache.has(cacheKey)) {
+        return iconCache.get(cacheKey) ?? null;
+      }
+      if (!fs.existsSync(cleanPath)) {
+        setIconCache(cacheKey, null);
+        return null;
+      }
+      const stat = fs.statSync(cleanPath);
+      if (stat.isDirectory()) {
+        setIconCache(cacheKey, null);
+        return null;
+      }
+      const img = await app.getFileIcon(cleanPath, { size: 'normal' });
+      const dataUrl = img && !img.isEmpty() ? img.toDataURL() : null;
+      setIconCache(cacheKey, dataUrl);
+      return dataUrl;
+    } catch {
+      return null;
+    }
+  });
+
+  // Drivers
+  ipcMain.handle('drivers:list', () => getSystemDrivers());
+  ipcMain.handle('drivers:checkUpdates', () => getDriverHealthAndUpdates());
+  ipcMain.handle('drivers:installUpdates', (_e, updateIds: string[]) =>
+    installDriverUpdates(updateIds, (line) => mainWindow?.webContents.send('drivers:log', line))
+  );
+  ipcMain.handle('drivers:openOptionalUpdates', () => openWindowsOptionalUpdates());
+  ipcMain.handle('drivers:export', async (_e, content: string, ext: 'json' | 'csv') => {
+    if (!mainWindow) return { saved: false };
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Sürücü Envanterini Dışa Aktar',
+      defaultPath: `suruculer.${ext}`,
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+    });
+    if (res.canceled || !res.filePath) return { saved: false };
+    fs.writeFileSync(res.filePath, content, 'utf8');
+    return { saved: true, path: res.filePath };
+  });
+
+  // Startup
+  ipcMain.handle('startup:list', () => getStartupItems());
+  ipcMain.handle('startup:toggle', (_e, item: StartupItem, enabled: boolean) =>
+    toggleStartupItem(item, enabled)
+  );
+
+  // Deep Uninstaller
+  ipcMain.handle('uninstaller:list', () => getInstalledPrograms());
+  ipcMain.handle(
+    'uninstaller:scanLeftovers',
+    (_e, name: string, publisher: string, installLocation: string) =>
+      scanProgramLeftovers(name, publisher, installLocation)
+  );
+  ipcMain.handle('uninstaller:uninstall', (_e, program: InstalledProgram) =>
+    runProgramUninstall(program)
+  );
+  ipcMain.handle('uninstaller:deleteLeftovers', (_e, items: LeftoverItem[]) =>
+    deleteLeftoverItems(items)
+  );
+}
+
+app.whenReady().then(() => {
+  const logosDir = path.resolve(getLogosDir());
+  protocol.registerFileProtocol('app-logo', (request, callback) => {
+    try {
+      const stripped = request.url.replace(/^app-logo:\/\/+/i, '').split(/[?#]/)[0].replace(/\/+$/, '');
+      let rawName = stripped;
+      try {
+        rawName = decodeURIComponent(stripped);
+      } catch {
+        rawName = stripped;
+      }
+      const safeName = path.basename(rawName);
+      if (!safeName || safeName === '.' || safeName === '..') {
+        callback({ error: -6 });
+        return;
+      }
+      const fullPath = path.resolve(logosDir, safeName);
+      if (!fullPath.startsWith(logosDir + path.sep)) {
+        callback({ error: -6 });
+        return;
+      }
+      if (fs.existsSync(fullPath)) {
+        callback({ path: fullPath });
+      } else {
+        callback({ error: -6 });
+      }
+    } catch {
+      callback({ error: -6 });
+    }
+  });
+
+  registerIpcHandlers();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

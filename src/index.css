@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-base: #f3f6fc;
+    --bg-panel: rgba(255, 255, 255, 0.78);
+    --bg-card: rgba(255, 255, 255, 0.85);
+    --bg-card-hover: rgba(255, 255, 255, 0.96);
+    --border-subtle: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.14);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --mesh-1: rgba(59, 130, 246, 0.14);
+    --mesh-2: rgba(139, 92, 246, 0.1);
+    --mesh-3: rgba(16, 185, 129, 0.08);
+  }
+
+  .dark {
+    --bg-base: #090d16;
+    --bg-panel: rgba(15, 21, 36, 0.76);
+    --bg-card: rgba(19, 27, 46, 0.68);
+    --bg-card-hover: rgba(26, 36, 60, 0.82);
+    --border-subtle: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+    --mesh-1: rgba(59, 130, 246, 0.18);
+    --mesh-2: rgba(99, 102, 241, 0.14);
+    --mesh-3: rgba(6, 182, 212, 0.09);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+  }
+}
+
+.app-mesh-bg {
+  background-color: var(--bg-base);
+  background-image:
+    radial-gradient(at 10% 10%, var(--mesh-1) 0px, transparent 48%),
+    radial-gradient(at 88% 12%, var(--mesh-2) 0px, transparent 46%),
+    radial-gradient(at 72% 88%, var(--mesh-3) 0px, transparent 50%);
+}
+
+.glass-panel {
+  background: var(--bg-panel);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid var(--border-subtle);
+}
+
+.glass-card {
+  background: var(--bg-card);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  border: 1px solid var(--border-subtle);
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.glass-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.app-card-surface {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  content-visibility: auto;
+  contain-intrinsic-size: 124px;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.app-card-surface:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 20px -10px rgba(15, 23, 42, 0.35);
+}
+
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Custom Fluent Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+}
+
+@keyframes radar-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-radar {
+  animation: radar-spin 2.4s linear infinite;
+}

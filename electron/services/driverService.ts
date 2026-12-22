@@ -1,0 +1,291 @@
+import { shell } from 'electron';
+import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
+
+export interface DriverEntry {
+  deviceName: string;
+  deviceClass: string;
+  manufacturer: string;
+  driverProvider: string;
+  driverVersion: string;
+  driverDate: string;
+  infName: string;
+  isSigned: boolean;
+}
+
+export interface BiosHealthInfo {
+  version: string;
+  releaseDate: string;
+  ageDays: number;
+  advisory: boolean;
+}
+
+export interface ErrorDeviceEntry {
+  name: string;
+  pnpClass: string;
+  errorCode: number;
+}
+
+export interface PendingDriverUpdate {
+  id: string;
+  title: string;
+  description: string;
+  sizeBytes: number;
+}
+
+export interface DriverHealthAndUpdates {
+  bios: BiosHealthInfo;
+  errorDevices: ErrorDeviceEntry[];
+  pendingUpdates: PendingDriverUpdate[];
+}
+
+export interface DriverInstallResult {
+  success: boolean;
+  installedCount: number;
+  rebootRequired: boolean;
+  message: string;
+}
+
+export async function getSystemDrivers(): Promise<DriverEntry[]> {
+  const script = `
+    $drivers = Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue |
+      Where-Object { $_.DeviceName -and $_.DriverVersion } |
+      Select-Object @{n='deviceName';e={[string]$_.DeviceName}},
+                    @{n='deviceClass';e={if ($_.DeviceClass) {[string]$_.DeviceClass} else {'OTHER'}}},
+                    @{n='manufacturer';e={[string]$_.Manufacturer}},
+                    @{n='driverProvider';e={[string]$_.DriverProviderName}},
+                    @{n='driverVersion';e={[string]$_.DriverVersion}},
+                    @{n='driverDate';e={if ($_.DriverDate) {$_.DriverDate.ToString('yyyy-MM-dd')} else {''}}},
+                    @{n='infName';e={[string]$_.InfName}},
+                    @{n='isSigned';e={[bool]$_.IsSigned}} |
+      Sort-Object deviceClass, deviceName
+    @($drivers) | ConvertTo-Json -Compress
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 30000 });
+  const parsed = parsePsJson<DriverEntry[] | DriverEntry | null>(res.stdout, []);
+  return Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+}
+
+export async function getDriverHealthAndUpdates(): Promise<DriverHealthAndUpdates> {
+  const script = `
+    # BIOS info
+    $biosObj = [PSCustomObject]@{ version = ''; releaseDate = ''; ageDays = 0; advisory = $false }
+    try {
+      $b = Get-CimInstance Win32_BIOS -ErrorAction Stop | Select-Object -First 1
+      if ($b) {
+        $ver = [string]$b.SMBIOSBIOSVersion
+        if (-not $ver) { $ver = [string]$b.Version }
+        $rd = ''
+        $age = 0
+        $adv = $false
+        if ($b.ReleaseDate) {
+          $dt = [datetime]$b.ReleaseDate
+          $rd = $dt.ToString('yyyy-MM-dd')
+          $age = [math]::Max(0, [int]((Get-Date) - $dt).TotalDays)
+          $adv = ($age -gt 730)
+        }
+        $biosObj = [PSCustomObject]@{ version = $ver; releaseDate = $rd; ageDays = $age; advisory = [bool]$adv }
+      }
+    } catch {}
+
+    # Error PnP devices
+    $errDevs = @()
+    try {
+      $rawErr = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
+        Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -ne 0 } |
+        Select-Object @{n='name';e={[string]$_.Name}},
+                      @{n='pnpClass';e={if ($_.PNPClass) {[string]$_.PNPClass} else {'OTHER'}}},
+                      @{n='errorCode';e={[int]$_.ConfigManagerErrorCode}}
+      $errDevs = @($rawErr)
+    } catch {}
+
+    # Pending Windows Update driver updates
+    $pending = @()
+    try {
+      $session = New-Object -ComObject Microsoft.Update.Session
+      $searcher = $session.CreateUpdateSearcher()
+      $result = $searcher.Search("IsInstalled=0 and Type='Driver'")
+      foreach ($u in $result.Updates) {
+        $pending += [PSCustomObject]@{
+          id = [string]$u.Identity.UpdateID
+          title = [string]$u.Title
+          description = [string]$u.Description
+          sizeBytes = [int64]$u.MaxDownloadSize
+        }
+      }
+    } catch {}
+
+    [PSCustomObject]@{
+      bios = $biosObj
+      errorDevices = @($errDevs)
+      pendingUpdates = @($pending)
+    } | ConvertTo-Json -Depth 4 -Compress
+  `;
+
+  const fallback: DriverHealthAndUpdates = {
+    bios: { version: '', releaseDate: '', ageDays: 0, advisory: false },
+    errorDevices: [],
+    pendingUpdates: [],
+  };
+
+  const res = await runPowerShell(script, { timeoutMs: 60000 });
+  const parsed = parsePsJson<DriverHealthAndUpdates | null>(res.stdout, fallback);
+  if (!parsed) return fallback;
+
+  return {
+    bios: parsed.bios ?? fallback.bios,
+    errorDevices: Array.isArray(parsed.errorDevices)
+      ? parsed.errorDevices
+      : parsed.errorDevices
+        ? [parsed.errorDevices]
+        : [],
+    pendingUpdates: Array.isArray(parsed.pendingUpdates)
+      ? parsed.pendingUpdates
+      : parsed.pendingUpdates
+        ? [parsed.pendingUpdates]
+        : [],
+  };
+}
+
+export async function installDriverUpdates(
+  updateIds: string[],
+  onLog: (line: string) => void
+): Promise<DriverInstallResult> {
+  if (!Array.isArray(updateIds) || updateIds.length === 0) {
+    return {
+      success: false,
+      installedCount: 0,
+      rebootRequired: false,
+      message: 'Kurulacak sürücü güncellemesi seçilmedi.',
+    };
+  }
+
+  const safeIds = updateIds
+    .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
+    .map((id) => `'${escapePsString(id.trim())}'`);
+
+  if (safeIds.length === 0) {
+    return {
+      success: false,
+      installedCount: 0,
+      rebootRequired: false,
+      message: 'Geçerli güncelleme kimliği bulunamadı.',
+    };
+  }
+
+  onLog(`Sürücü güncelleme oturumu başlatılıyor (${safeIds.length} seçili)...`);
+
+  const script = `
+    $targetIds = @(${safeIds.join(',')})
+    try {
+      $session = New-Object -ComObject Microsoft.Update.Session
+      $searcher = $session.CreateUpdateSearcher()
+      Write-Output "LOG:Windows Update sürücü kataloğu taranıyor..."
+      $searchResult = $searcher.Search("IsInstalled=0 and Type='Driver'")
+
+      $toInstall = New-Object -ComObject Microsoft.Update.UpdateColl
+      foreach ($u in $searchResult.Updates) {
+        if ($targetIds -contains [string]$u.Identity.UpdateID) {
+          if (-not $u.EulaAccepted) { $u.AcceptEula() }
+          $toInstall.Add($u) | Out-Null
+          Write-Output "LOG:Eşleşti: $($u.Title)"
+        }
+      }
+
+      if ($toInstall.Count -eq 0) {
+        [PSCustomObject]@{
+          success = $false
+          installedCount = 0
+          rebootRequired = $false
+          message = 'Seçili sürücü güncellemeleri artık mevcut değil.'
+        } | ConvertTo-Json -Compress
+        exit 0
+      }
+
+      Write-Output "LOG:İndirme başlıyor ($($toInstall.Count) sürücü)..."
+      $downloader = $session.CreateUpdateDownloader()
+      $downloader.Updates = $toInstall
+      $dlResult = $downloader.Download()
+      Write-Output "LOG:İndirme tamamlandı (ResultCode: $($dlResult.ResultCode))"
+
+      $ready = New-Object -ComObject Microsoft.Update.UpdateColl
+      foreach ($u in $toInstall) {
+        if ($u.IsDownloaded) { $ready.Add($u) | Out-Null }
+      }
+
+      if ($ready.Count -eq 0) {
+        [PSCustomObject]@{
+          success = $false
+          installedCount = 0
+          rebootRequired = $false
+          message = 'Sürücü paketleri indirilemedi. Yönetici yetkisi gerekebilir.'
+        } | ConvertTo-Json -Compress
+        exit 0
+      }
+
+      Write-Output "LOG:Kurulum başlıyor ($($ready.Count) sürücü)..."
+      $installer = $session.CreateUpdateInstaller()
+      $installer.Updates = $ready
+      $instResult = $installer.Install()
+
+      $okCount = 0
+      for ($i = 0; $i -lt $ready.Count; $i++) {
+        $ur = $instResult.GetUpdateResult($i)
+        $title = $ready.Item($i).Title
+        if ($ur.ResultCode -eq 2) {
+          $okCount++
+          Write-Output "LOG:Kuruldu: $title"
+        } else {
+          Write-Output "LOG:Hata ($($ur.ResultCode)): $title"
+        }
+      }
+
+      [PSCustomObject]@{
+        success = ($okCount -gt 0)
+        installedCount = $okCount
+        rebootRequired = [bool]$instResult.RebootRequired
+        message = if ($okCount -gt 0) { "$okCount sürücü güncellemesi kuruldu." } else { "Sürücü kurulumu başarısız oldu (Kod: $($instResult.ResultCode))." }
+      } | ConvertTo-Json -Compress
+    } catch {
+      Write-Output "LOG:HATA: $($_.Exception.Message)"
+      [PSCustomObject]@{
+        success = $false
+        installedCount = 0
+        rebootRequired = $false
+        message = [string]$_.Exception.Message
+      } | ConvertTo-Json -Compress
+    }
+  `;
+
+  let jsonLine = '';
+  const res = await runPowerShell(script, {
+    timeoutMs: 300000,
+    onStdoutLine: (line) => {
+      if (line.startsWith('LOG:')) {
+        onLog(line.slice(4));
+      } else if (line.trim().startsWith('{')) {
+        jsonLine = line.trim();
+      }
+    },
+    onStderrLine: (line) => {
+      onLog(`STDERR: ${line}`);
+    },
+  });
+
+  const fallback: DriverInstallResult = {
+    success: false,
+    installedCount: 0,
+    rebootRequired: false,
+    message: res.stderr.trim() || 'Sürücü kurulumu tamamlanamadı.',
+  };
+
+  return parsePsJson<DriverInstallResult>(jsonLine || res.stdout, fallback);
+}
+
+export async function openWindowsOptionalUpdates(): Promise<boolean> {
+  try {
+    await shell.openExternal('ms-settings:windowsupdate-optionalupdates');
+    return true;
+  } catch {
+    return false;
+  }
+}
