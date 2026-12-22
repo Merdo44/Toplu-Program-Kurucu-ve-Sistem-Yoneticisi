@@ -12,13 +12,15 @@ export const StartupPage: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = async (notify = false) => {
     if (!window.smp) return;
     setLoading(true);
     setLoadError(null);
     try {
       const list = await window.smp.startup.list();
-      setItems(Array.isArray(list) ? list : []);
+      const safe = Array.isArray(list) ? list : [];
+      setItems(safe);
+      if (notify) pushToast('Başlangıç listesi yenilendi', 'success', `${safe.length} başlangıç öğesi listelendi.`);
     } catch (err) {
       setItems([]);
       setLoadError((err as Error)?.message || 'Başlangıç öğeleri okunamadı.');
@@ -67,7 +69,7 @@ export const StartupPage: React.FC = () => {
           </p>
         </div>
         <button
-          onClick={load}
+          onClick={() => load(true)}
           disabled={loading}
           className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
         >

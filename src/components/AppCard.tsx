@@ -31,7 +31,7 @@ export const AppCard: React.FC<{ app: CatalogApp }> = React.memo(({ app }) => {
   return (
     <div
       onClick={() => toggleQueueItem(app)}
-      className={`app-card-surface group relative rounded-2xl p-3.5 cursor-pointer flex flex-col gap-2.5 transition-all duration-150 hover:-translate-y-0.5 ${
+      className={`app-card-surface group relative rounded-2xl p-3.5 cursor-pointer flex flex-col gap-2.5 transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.985] ${
         selected
           ? 'ring-2 ring-blue-500 border-blue-500/50 bg-blue-500/10 dark:bg-blue-500/12 shadow-glow'
           : ''

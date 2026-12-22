@@ -28,7 +28,7 @@ interface AppContextValue {
   refreshTelemetry: () => Promise<void>;
   installedStatus: InstalledStatusResult | null;
   isCheckingStatus: boolean;
-  refreshInstalledStatus: () => Promise<void>;
+  refreshInstalledStatus: (notify?: boolean) => Promise<void>;
   isAppInstalled: (app: CatalogApp) => boolean;
   isAppUpgradable: (app: CatalogApp) => boolean;
   queue: QueueItem[];
@@ -123,12 +123,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
   }, []);
 
-  const refreshInstalledStatus = useCallback(async () => {
+  const refreshInstalledStatus = useCallback(async (notify = false) => {
     if (!window.smp) return;
     setIsCheckingStatus(true);
     try {
       const res = await window.smp.winget.status();
       setInstalledStatus(res);
+      if (notify) {
+        const upCount = res?.upgradableIds?.length ?? 0;
+        const instCount = res?.installedIds?.length ?? 0;
+        pushToast(
+          'Liste yenilendi',
+          'success',
+          `${instCount} yüklü · ${upCount > 0 ? `${upCount} güncelleme mevcut` : 'Tüm uygulamalar güncel'}`
+        );
+      }
     } catch {
       pushToast('Durum kontrolü başarısız', 'error', 'WinGet listesi okunamadı.');
     } finally {

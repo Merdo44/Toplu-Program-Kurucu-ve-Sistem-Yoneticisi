@@ -10,6 +10,7 @@ import {
   Sparkles,
   Square,
   Upload,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppCategory } from '../types/smp';
@@ -180,7 +181,7 @@ export const CatalogPage: React.FC = () => {
               <Download className="w-3.5 h-3.5" /> Dışa Aktar
             </button>
             <button
-              onClick={refreshInstalledStatus}
+              onClick={() => refreshInstalledStatus(true)}
               disabled={isCheckingStatus}
               className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40 disabled:opacity-50"
             >
@@ -217,9 +218,20 @@ export const CatalogPage: React.FC = () => {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            spellCheck={false}
             placeholder="Program, yayıncı veya WinGet ID ara..."
             className="w-full bg-transparent py-2.5 text-sm outline-none caret-blue-400"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              title="Aramayı temizle"
+              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1 p-1 rounded-xl glass-card">
@@ -230,19 +242,29 @@ export const CatalogPage: React.FC = () => {
               ['upgradable', 'Güncelleme'],
               ['selected', `Seçili (${queue.length})`],
             ] as Array<[StatusFilter, string]>
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setStatusFilter(id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                statusFilter === id
-                  ? 'bg-blue-500 text-white shadow-sm'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          ).map(([id, label]) => {
+            const active = statusFilter === id;
+            return (
+              <button
+                key={id}
+                onClick={() => setStatusFilter(id)}
+                className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  active
+                    ? 'text-white'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="catalogStatusPill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute inset-0 rounded-lg bg-blue-500 shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -254,13 +276,20 @@ export const CatalogPage: React.FC = () => {
             <button
               key={cat}
               onClick={() => setCategory(cat)}
-              className={`relative shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium border transition ${
+              className={`relative shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
                 active
-                  ? 'bg-blue-500/20 border-blue-500/50 text-blue-300'
-                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-white/5'
+                  ? 'text-blue-200'
+                  : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-white/5'
               }`}
             >
-              {CATEGORY_LABELS[cat]}
+              {active && (
+                <motion.span
+                  layoutId="catalogCatPill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 rounded-full bg-blue-500/20 border border-blue-500/50"
+                />
+              )}
+              <span className="relative z-10">{CATEGORY_LABELS[cat]}</span>
             </button>
           );
         })}
@@ -319,7 +348,11 @@ export const CatalogPage: React.FC = () => {
           Filtreyle eşleşen uygulama bulunamadı.
         </div>
       ) : (
-        <div
+        <motion.div
+          key={`${category}-${statusFilter}`}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
           className={`grid grid-cols-1 md:grid-cols-2 gap-3 ${
             showDockedPanel ? 'xl:grid-cols-2 2xl:grid-cols-3' : 'xl:grid-cols-3 2xl:grid-cols-4'
           }`}
@@ -327,7 +360,7 @@ export const CatalogPage: React.FC = () => {
           {filtered.map((app) => (
             <AppCard key={app.id} app={app} />
           ))}
-        </div>
+        </motion.div>
       )}
       </div>
 

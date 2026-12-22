@@ -49,13 +49,15 @@ export const DeepUninstallerPage: React.FC = () => {
     deletedRegKeys: 0,
   });
 
-  const loadPrograms = async () => {
+  const loadPrograms = async (notify = false) => {
     if (!window.smp) return;
     setLoading(true);
     setLoadError(null);
     try {
       const list = await window.smp.uninstaller.list();
-      setPrograms(Array.isArray(list) ? list : []);
+      const safe = Array.isArray(list) ? list : [];
+      setPrograms(safe);
+      if (notify) pushToast('Program listesi yenilendi', 'success', `${safe.length} yüklü program listelendi.`);
     } catch (err) {
       setPrograms([]);
       setLoadError((err as Error)?.message || 'Yüklü program listesi okunamadı.');
@@ -244,7 +246,7 @@ export const DeepUninstallerPage: React.FC = () => {
           </p>
         </div>
         <button
-          onClick={loadPrograms}
+          onClick={() => loadPrograms(true)}
           disabled={loading}
           className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
         >
@@ -258,9 +260,20 @@ export const DeepUninstallerPage: React.FC = () => {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          spellCheck={false}
           placeholder="Yüklü program veya yayıncı ara..."
           className="w-full bg-transparent py-2.5 text-sm outline-none caret-blue-400"
         />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            title="Aramayı temizle"
+            className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       <div className="glass-card rounded-2xl overflow-hidden">

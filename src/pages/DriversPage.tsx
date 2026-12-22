@@ -12,6 +12,7 @@ import {
   Sparkles,
   Square,
   Terminal,
+  X,
 } from 'lucide-react';
 import { DriverEntry, DriverUpdateReport } from '../types/smp';
 import { formatBytes } from '../data/presets';
@@ -32,13 +33,15 @@ export const DriversPage: React.FC = () => {
   const [updateLogs, setUpdateLogs] = useState<string[]>([]);
   const logEndRef = useRef<HTMLDivElement>(null);
 
-  const loadDrivers = async () => {
+  const loadDrivers = async (notify = false) => {
     if (!window.smp) return;
     setLoading(true);
     setLoadError(null);
     try {
       const list = await window.smp.drivers.list();
-      setDrivers(Array.isArray(list) ? list : []);
+      const safe = Array.isArray(list) ? list : [];
+      setDrivers(safe);
+      if (notify) pushToast('Sürücü listesi yenilendi', 'success', `${safe.length} imzalı sürücü listelendi.`);
     } catch (err) {
       setDrivers([]);
       setLoadError((err as Error)?.message || 'Sürücü listesi okunamadı.');
@@ -229,7 +232,7 @@ export const DriversPage: React.FC = () => {
             <Download className="w-3.5 h-3.5" /> JSON
           </button>
           <button
-            onClick={loadDrivers}
+            onClick={() => loadDrivers(true)}
             disabled={loading}
             className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
           >
@@ -405,9 +408,20 @@ export const DriversPage: React.FC = () => {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            spellCheck={false}
             placeholder="Cihaz, üretici veya INF ara..."
             className="w-full bg-transparent py-2.5 text-sm outline-none caret-blue-400"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              title="Aramayı temizle"
+              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
         <select
           value={classFilter}
