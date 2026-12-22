@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  ExternalLink,
   FolderSearch,
+  Loader2,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -18,6 +20,7 @@ export const SecurityPage: React.FC = () => {
   const [status, setStatus] = useState<DefenderStatus | null>(null);
   const [scanning, setScanning] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [togglingRt, setTogglingRt] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
 
@@ -94,6 +97,41 @@ export const SecurityPage: React.FC = () => {
     }
   };
 
+  const handleToggleRealTime = async () => {
+    if (!window.smp || !status || togglingRt) return;
+    const next = !status.realTimeProtectionEnabled;
+    setTogglingRt(true);
+    try {
+      const res = await window.smp.defender.setRealTime(next);
+      if (res?.success) {
+        pushToast(
+          next ? 'Gerçek zamanlı koruma açıldı' : 'Gerçek zamanlı koruma kapatıldı',
+          next ? 'success' : 'warning'
+        );
+        await loadStatus();
+      } else {
+        pushToast(
+          'Değişiklik engellendi',
+          'warning',
+          res?.error ||
+            'Kurcalamaya Karşı Koruma (Tamper Protection) veya yönetici izni bu değişikliği engelliyor.'
+        );
+      }
+    } catch {
+      pushToast(
+        'İşlem başarısız',
+        'error',
+        'Windows Güvenliği ayarlarını manuel olarak kontrol edin.'
+      );
+    } finally {
+      setTogglingRt(false);
+    }
+  };
+
+  const handleOpenSecurity = async () => {
+    await window.smp?.defender.openSecurity();
+  };
+
   const fmtTime = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
@@ -111,14 +149,23 @@ export const SecurityPage: React.FC = () => {
             Windows Defender gerçek zamanlı koruma durumu, imza güncellemesi ve canlı tarama motoru
           </p>
         </div>
-        <button
-          onClick={handleUpdateSignatures}
-          disabled={updating || scanning}
-          className="glass-card px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 hover:border-blue-500/40 disabled:opacity-50"
-        >
-          <RefreshCw className={`w-4 h-4 ${updating ? 'animate-spin text-blue-400' : ''}`} />
-          İmzaları Güncelle
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleOpenSecurity}
+            className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Windows Güvenliği'ni Aç
+          </button>
+          <button
+            onClick={handleUpdateSignatures}
+            disabled={updating || scanning}
+            className="glass-card px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 hover:border-blue-500/40 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${updating ? 'animate-spin text-blue-400' : ''}`} />
+            İmzaları Güncelle
+          </button>
+        </div>
       </div>
 
       {/* Hero Shield Card */}
@@ -168,6 +215,39 @@ export const SecurityPage: React.FC = () => {
             <Square className="w-3.5 h-3.5 fill-current" /> Taramayı Durdur
           </button>
         )}
+      </div>
+
+      {/* Real-Time Protection Toggle Row */}
+      <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold flex items-center gap-2">
+            Gerçek Zamanlı Koruma
+            {togglingRt && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
+          </div>
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            Kötü amaçlı yazılımların çalışmadan önce tespit edilmesini ve engellenmesini sağlar.
+            Kurcalamaya Karşı Koruma (Tamper Protection) açıksa Windows Güvenliği üzerinden değiştirilmelidir.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(active)}
+          disabled={status === null || togglingRt}
+          onClick={handleToggleRealTime}
+          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+            active
+              ? 'bg-emerald-500 border-emerald-400'
+              : 'bg-slate-600/60 border-white/15'
+          }`}
+        >
+          <span
+            className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+              active ? 'translate-x-6' : 'translate-x-1'
+            }`}
+          />
+        </button>
       </div>
 
       {/* Scan Buttons */}

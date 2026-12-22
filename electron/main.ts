@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { runPowerShell, sanitizeIconFilePath } from './services/psRunner';
@@ -14,6 +14,8 @@ import { cleanSelectedCategories, scanCleanerCategories } from './services/clean
 import {
   cancelDefenderScan,
   getDefenderStatus,
+  openWindowsSecurity,
+  setRealTimeProtection,
   startDefenderScan,
   updateDefenderSignatures,
 } from './services/defenderService';
@@ -81,6 +83,17 @@ function setIconCache(key: string, value: string | null): void {
   iconCache.set(key, value);
 }
 
+function getAppIconPath(): string | undefined {
+  const fileName = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  const baseDir = app.isPackaged
+    ? path.join(process.resourcesPath, 'assets')
+    : path.join(app.getAppPath(), 'assets');
+  const candidate = path.join(baseDir, fileName);
+  if (fs.existsSync(candidate)) return candidate;
+  const fallback = path.join(baseDir, 'icon.png');
+  return fs.existsSync(fallback) ? fallback : undefined;
+}
+
 function getLogosDir(): string {
   if (app.isPackaged) {
     return path.join(process.resourcesPath, 'logolar');
@@ -120,6 +133,7 @@ function createWindow(): void {
     frame: false,
     titleBarStyle: 'hidden',
     backgroundColor: '#0B0F1A',
+    icon: getAppIconPath(),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -265,6 +279,10 @@ function registerIpcHandlers(): void {
     cancelDefenderScan();
     return true;
   });
+  ipcMain.handle('defender:setRealTime', (_e, enabled: boolean) =>
+    setRealTimeProtection(Boolean(enabled))
+  );
+  ipcMain.handle('defender:openSecurity', () => openWindowsSecurity());
 
   // Native icon extraction
   ipcMain.handle('icon:getFileIcon', async (_e, filePath: string) => {
@@ -284,7 +302,14 @@ function registerIpcHandlers(): void {
         setIconCache(cacheKey, null);
         return null;
       }
-      const img = await app.getFileIcon(cleanPath, { size: 'normal' });
+      const lower = cleanPath.toLowerCase();
+      let img =
+        lower.endsWith('.ico') || lower.endsWith('.png')
+          ? nativeImage.createFromPath(cleanPath)
+          : nativeImage.createEmpty();
+      if (!img || img.isEmpty()) {
+        img = await app.getFileIcon(cleanPath, { size: 'normal' });
+      }
       const dataUrl = img && !img.isEmpty() ? img.toDataURL() : null;
       setIconCache(cacheKey, dataUrl);
       return dataUrl;

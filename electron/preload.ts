@@ -48,6 +48,8 @@ const api = {
     scan: (scanType: 'QuickScan' | 'FullScan' | 'CustomScan', customPath?: string) =>
       ipcRenderer.invoke('defender:scan', scanType, customPath),
     cancel: () => ipcRenderer.invoke('defender:cancel'),
+    setRealTime: (enabled: boolean) => ipcRenderer.invoke('defender:setRealTime', enabled),
+    openSecurity: () => ipcRenderer.invoke('defender:openSecurity'),
     onLog: (cb: (line: string) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, line: string) => cb(line);
       ipcRenderer.on('defender:log', handler);

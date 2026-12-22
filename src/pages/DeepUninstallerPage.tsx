@@ -282,7 +282,7 @@ export const DeepUninstallerPage: React.FC = () => {
                 className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-white/5 transition"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <AppIcon name={p.displayName} exePath={p.exePath || p.displayIcon} size="md" />
+                  <AppIcon name={p.displayName} exePath={p.exePath} displayIcon={p.displayIcon} size="md" />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold truncate">{p.displayName}</div>
                     <div className="text-[11px] text-[var(--text-muted)] truncate">
@@ -325,7 +325,8 @@ export const DeepUninstallerPage: React.FC = () => {
                 <div className="flex items-center gap-3 min-w-0">
                   <AppIcon
                     name={wizardApp.displayName}
-                    exePath={wizardApp.exePath || wizardApp.displayIcon}
+                    exePath={wizardApp.exePath}
+                    displayIcon={wizardApp.displayIcon}
                     size="md"
                     className="w-11 h-11"
                   />

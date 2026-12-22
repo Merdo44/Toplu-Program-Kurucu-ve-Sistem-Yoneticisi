@@ -1,14 +1,42 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AppWindow, Package } from 'lucide-react';
 import { CatalogApp } from '../types/smp';
 import { useApp } from '../context/AppContext';
 
 export interface AppIconProps {
   name: string;
   exePath?: string;
+  displayIcon?: string;
   catalogApp?: CatalogApp;
   className?: string;
   size?: 'sm' | 'md';
+}
+
+const MONOGRAM_GRADIENTS = [
+  'from-blue-500 to-indigo-600',
+  'from-cyan-500 to-blue-600',
+  'from-emerald-500 to-teal-600',
+  'from-violet-500 to-purple-600',
+  'from-amber-500 to-orange-600',
+  'from-rose-500 to-pink-600',
+  'from-indigo-500 to-sky-500',
+  'from-teal-500 to-cyan-600',
+];
+
+function getMonogram(name: string): { letters: string; gradient: string } {
+  const cleaned = name.replace(/[^\p{L}\p{N}\s]/gu, '').trim();
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  let letters = 'AP';
+  if (words.length >= 2) {
+    letters = (words[0][0] + words[1][0]).toUpperCase();
+  } else if (words.length === 1) {
+    letters = words[0].slice(0, 2).toUpperCase();
+  }
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  const gradient = MONOGRAM_GRADIENTS[Math.abs(hash) % MONOGRAM_GRADIENTS.length];
+  return { letters, gradient };
 }
 
 const iconCache = new Map<string, string | null>();
@@ -72,13 +100,16 @@ function getFileIconCached(exePath: string): Promise<string | null> {
 }
 
 export const AppIcon: React.FC<AppIconProps> = React.memo(
-  ({ name, exePath, catalogApp, className = '', size = 'md' }) => {
+  ({ name, exePath, displayIcon, catalogApp, className = '', size = 'md' }) => {
     const { catalog } = useApp();
+    const iconPath = displayIcon || exePath;
 
     const matchedApp = useMemo(() => {
       if (catalogApp) return catalogApp;
       return findCatalogMatch(name, catalog);
     }, [catalogApp, name, catalog]);
+
+    const monogram = useMemo(() => getMonogram(name), [name]);
 
     const catalogCandidates = useMemo(() => {
       if (!matchedApp) return [];
@@ -96,37 +127,37 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
     }, [matchedApp]);
 
     const cacheKey = useMemo(
-      () => `app:${matchedApp?.id ?? ''}|exe:${exePath ?? ''}|name:${normalizeKey(name)}`,
-      [matchedApp?.id, exePath, name]
+      () => `app:${matchedApp?.id ?? ''}|icon:${iconPath ?? ''}|name:${normalizeKey(name)}`,
+      [matchedApp?.id, iconPath, name]
     );
 
     const [stage, setStage] = useState(0);
     const [exeIcon, setExeIcon] = useState<string | null>(() =>
-      exePath && iconCache.has(exePath) ? (iconCache.get(exePath) ?? null) : null
+      iconPath && iconCache.has(iconPath) ? (iconCache.get(iconPath) ?? null) : null
     );
     const [exeAttempted, setExeAttempted] = useState<boolean>(() =>
-      Boolean(exePath && iconCache.has(exePath))
+      Boolean(iconPath && iconCache.has(iconPath))
     );
 
     // Reset stage when identity changes
     useEffect(() => {
       setStage(0);
-      if (exePath && iconCache.has(exePath)) {
-        setExeIcon(iconCache.get(exePath) ?? null);
+      if (iconPath && iconCache.has(iconPath)) {
+        setExeIcon(iconCache.get(iconPath) ?? null);
         setExeAttempted(true);
       } else {
         setExeIcon(null);
         setExeAttempted(false);
       }
-    }, [cacheKey, exePath]);
+    }, [cacheKey, iconPath]);
 
     const resolvedCatalogSrc = stage < catalogCandidates.length ? catalogCandidates[stage] : null;
-    const needExeIcon = !resolvedCatalogSrc && Boolean(exePath) && !exeAttempted;
+    const needExeIcon = !resolvedCatalogSrc && Boolean(iconPath) && !exeAttempted;
 
     useEffect(() => {
-      if (!needExeIcon || !exePath) return;
+      if (!needExeIcon || !iconPath) return;
       let cancelled = false;
-      getFileIconCached(exePath).then((res) => {
+      getFileIconCached(iconPath).then((res) => {
         if (cancelled) return;
         setExeIcon(res);
         setExeAttempted(true);
@@ -134,38 +165,45 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
       return () => {
         cancelled = true;
       };
-    }, [needExeIcon, exePath]);
+    }, [needExeIcon, iconPath]);
 
     const imgSrc = resolvedCatalogSrc ?? exeIcon;
 
-    const sizeBox = size === 'sm' ? 'w-7 h-7 rounded-lg p-1' : 'w-9 h-9 rounded-xl p-1.5';
-    const iconSize = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4';
+    const sizeBox = size === 'sm' ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
+    const imgPad = size === 'sm' ? 'p-1' : 'p-1.5';
+    const monoText = size === 'sm' ? 'text-[10px]' : 'text-xs';
+
+    if (!imgSrc) {
+      return (
+        <div
+          className={`shrink-0 bg-gradient-to-br ${monogram.gradient} border border-white/15 flex items-center justify-center overflow-hidden shadow-sm ${sizeBox} ${className}`}
+        >
+          <span className={`font-display font-bold tracking-tight text-white select-none leading-none ${monoText}`}>
+            {monogram.letters}
+          </span>
+        </div>
+      );
+    }
 
     return (
       <div
-        className={`shrink-0 bg-white/10 dark:bg-slate-800/80 border border-white/10 flex items-center justify-center overflow-hidden ${sizeBox} ${className}`}
+        className={`shrink-0 bg-white/10 dark:bg-slate-800/80 border border-white/10 flex items-center justify-center overflow-hidden ${sizeBox} ${imgPad} ${className}`}
       >
-        {imgSrc ? (
-          <img
-            src={imgSrc}
-            alt={name}
-            onError={() => {
-              if (resolvedCatalogSrc) {
-                setStage((s) => s + 1);
-              } else {
-                if (exePath) iconCache.set(exePath, null);
-                setExeIcon(null);
-                setExeAttempted(true);
-              }
-            }}
-            className="w-full h-full object-contain"
-            loading="lazy"
-          />
-        ) : matchedApp ? (
-          <Package className={`${iconSize} text-blue-400`} />
-        ) : (
-          <AppWindow className={`${iconSize} text-[var(--text-muted)]`} />
-        )}
+        <img
+          src={imgSrc}
+          alt={name}
+          onError={() => {
+            if (resolvedCatalogSrc) {
+              setStage((s) => s + 1);
+            } else {
+              if (iconPath) iconCache.set(iconPath, null);
+              setExeIcon(null);
+              setExeAttempted(true);
+            }
+          }}
+          className="w-full h-full object-contain"
+          loading="lazy"
+        />
       </div>
     );
   }

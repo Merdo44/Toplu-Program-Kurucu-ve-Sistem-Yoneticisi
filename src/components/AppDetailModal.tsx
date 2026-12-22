@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ExternalLink, Globe, Loader2, Package, Store, X } from 'lucide-react';
+import { Check, ExternalLink, Globe, Loader2, Package, Store, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CATEGORY_LABELS, resolveLogoSrc } from '../data/presets';
 
@@ -14,6 +14,8 @@ export const AppDetailModal: React.FC = () => {
     setQueueItemVersion,
     isAppInstalled,
     isAppUpgradable,
+    runBatch,
+    batchRunning,
   } = useApp();
 
   const [versions, setVersions] = useState<string[]>([]);
@@ -185,19 +187,34 @@ export const AppDetailModal: React.FC = () => {
               ) : (
                 <span />
               )}
-              <button
-                onClick={() => {
-                  toggleQueueItem(app);
-                  setSelectedDetailApp(null);
-                }}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
-                  queueEntry
-                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30'
-                    : 'bg-blue-500 text-white hover:bg-blue-600 shadow-glow'
-                }`}
-              >
-                {queueEntry ? 'Kuyruktan Çıkar' : 'Kuyruğa Ekle'}
-              </button>
+              <div className="flex items-center gap-2">
+                {isAppInstalled(app) && (
+                  <button
+                    disabled={batchRunning}
+                    onClick={() => {
+                      const source = queueEntry?.source ?? (app.storeOnly ? 'msstore' : 'winget');
+                      runBatch('uninstall', [{ app, source, version: queueEntry?.version }]);
+                      setSelectedDetailApp(null);
+                    }}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 flex items-center gap-1.5 disabled:opacity-40 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Bilgisayardan Kaldır
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    toggleQueueItem(app);
+                    setSelectedDetailApp(null);
+                  }}
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
+                    queueEntry
+                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30'
+                      : 'bg-blue-500 text-white hover:bg-blue-600 shadow-glow'
+                  }`}
+                >
+                  {queueEntry ? 'Kuyruktan Çıkar' : 'Kuyruğa Ekle'}
+                </button>
+              </div>
             </div>
           </motion.div>
         </motion.div>

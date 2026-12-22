@@ -1,9 +1,10 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowUpCircle,
   CheckSquare,
   Download,
+  ListChecks,
   RefreshCw,
   Search,
   Sparkles,
@@ -14,6 +15,7 @@ import { useApp } from '../context/AppContext';
 import { AppCategory } from '../types/smp';
 import { BUNDLE_PRESETS, CATEGORY_LABELS } from '../data/presets';
 import { AppCard } from '../components/AppCard';
+import { DockedQueuePanel } from '../components/DockedQueuePanel';
 
 const CATEGORIES: Array<AppCategory | 'All'> = [
   'All',
@@ -40,7 +42,7 @@ export const CatalogPage: React.FC = () => {
     removeManyFromQueue,
     clearQueue,
     queue,
-    setQueueOpen,
+    batchRunning,
     pushToast,
   } = useApp();
 
@@ -48,6 +50,16 @@ export const CatalogPage: React.FC = () => {
   const deferredQuery = useDeferredValue(query);
   const [category, setCategory] = useState<AppCategory | 'All'>('All');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+
+  // Auto-open docked panel whenever queue has items or a batch operation starts
+  useEffect(() => {
+    if (queue.length > 0 || batchRunning) {
+      setDockCollapsed(false);
+    }
+  }, [queue.length, batchRunning]);
+
+  const showDockedPanel = (queue.length > 0 || batchRunning) && !dockCollapsed;
 
   const upgradableApps = useMemo(
     () => catalog.filter((app) => isAppUpgradable(app)),
@@ -83,18 +95,18 @@ export const CatalogPage: React.FC = () => {
   const handleRemoveAllFiltered = () => {
     if (statusFilter === 'selected') {
       clearQueue();
-      pushToast('Kuyruk temizlendi', 'info');
+      pushToast('Seçim temizlendi', 'info');
       return;
     }
     if (selectedInFilteredCount === 0) return;
     removeManyFromQueue(filtered.map((a) => a.id));
-    pushToast('Seçim kaldırıldı', 'info', `${selectedInFilteredCount} uygulama kuyruktan çıkarıldı.`);
+    pushToast('Seçim temizlendi', 'info', `${selectedInFilteredCount} uygulama seçimden çıkarıldı.`);
   };
 
   const handleUpdateAll = () => {
     if (upgradableApps.length === 0) return;
     addManyToQueue(upgradableApps);
-    setQueueOpen(true);
+    setDockCollapsed(false);
     pushToast(
       'Güncellemeler kuyruğa alındı',
       'success',
@@ -108,7 +120,7 @@ export const CatalogPage: React.FC = () => {
     const names = new Set(preset.appNames.map((n) => n.toLowerCase()));
     const matches = catalog.filter((a) => names.has(a.name.toLowerCase()));
     addManyToQueue(matches);
-    setQueueOpen(true);
+    setDockCollapsed(false);
     pushToast(`${preset.name} eklendi`, 'success', `${matches.length} uygulama kuyruğa alındı.`);
   };
 
@@ -136,7 +148,7 @@ export const CatalogPage: React.FC = () => {
     );
     if (matched.length > 0) {
       addManyToQueue(matched);
-      setQueueOpen(true);
+      setDockCollapsed(false);
       pushToast('Profil yüklendi', 'success', `${matched.length} uygulama kuyruğa eklendi.`);
     } else {
       pushToast('Eşleşen uygulama bulunamadı', 'warning');
@@ -144,38 +156,39 @@ export const CatalogPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-display font-bold tracking-tight">Program Kurucu</h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
-            {filtered.length} / {catalog.length} uygulama gösteriliyor · WinGet & Microsoft Store çift kaynak
-          </p>
-        </div>
+    <div className="flex items-start gap-4">
+      <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-display font-bold tracking-tight">Program Kurucu</h1>
+            <p className="text-xs text-[var(--text-secondary)] mt-1">
+              {filtered.length} / {catalog.length} uygulama gösteriliyor · WinGet & Microsoft Store çift kaynak
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleImportProfile}
-            className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40"
-          >
-            <Upload className="w-3.5 h-3.5" /> İçe Aktar
-          </button>
-          <button
-            onClick={handleExportProfile}
-            className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40"
-          >
-            <Download className="w-3.5 h-3.5" /> Dışa Aktar
-          </button>
-          <button
-            onClick={refreshInstalledStatus}
-            disabled={isCheckingStatus}
-            className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isCheckingStatus ? 'animate-spin' : ''}`} />
-            <span>Yenile</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleImportProfile}
+              className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40"
+            >
+              <Upload className="w-3.5 h-3.5" /> İçe Aktar
+            </button>
+            <button
+              onClick={handleExportProfile}
+              className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40"
+            >
+              <Download className="w-3.5 h-3.5" /> Dışa Aktar
+            </button>
+            <button
+              onClick={refreshInstalledStatus}
+              disabled={isCheckingStatus}
+              className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isCheckingStatus ? 'animate-spin' : ''}`} />
+              <span>Yenile</span>
+            </button>
+          </div>
         </div>
-      </div>
 
       {/* Presets */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -267,10 +280,11 @@ export const CatalogPage: React.FC = () => {
           <button
             onClick={handleRemoveAllFiltered}
             disabled={statusFilter === 'selected' ? queue.length === 0 : selectedInFilteredCount === 0}
+            title="Yalnızca listedeki seçimi temizler, bilgisayardan kaldırmaz"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-rose-500/15 hover:text-rose-300 border border-[var(--border-subtle)] hover:border-rose-500/30 transition disabled:opacity-40"
           >
             <Square className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-            Tümünü Kaldır
+            Seçimi Temizle
           </button>
         </div>
 
@@ -282,6 +296,15 @@ export const CatalogPage: React.FC = () => {
             >
               <ArrowUpCircle className="w-3.5 h-3.5" />
               Tümünü Güncelle ({upgradableApps.length})
+            </button>
+          )}
+          {(queue.length > 0 || batchRunning) && dockCollapsed && (
+            <button
+              onClick={() => setDockCollapsed(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/40 transition"
+            >
+              <ListChecks className="w-3.5 h-3.5" />
+              Kuyruğu Göster ({queue.length})
             </button>
           )}
           <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
@@ -296,12 +319,19 @@ export const CatalogPage: React.FC = () => {
           Filtreyle eşleşen uygulama bulunamadı.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
+        <div
+          className={`grid grid-cols-1 md:grid-cols-2 gap-3 ${
+            showDockedPanel ? 'xl:grid-cols-2 2xl:grid-cols-3' : 'xl:grid-cols-3 2xl:grid-cols-4'
+          }`}
+        >
           {filtered.map((app) => (
             <AppCard key={app.id} app={app} />
           ))}
         </div>
       )}
+      </div>
+
+      <DockedQueuePanel open={showDockedPanel} onCollapse={() => setDockCollapsed(true)} />
     </div>
   );
 };

@@ -71,6 +71,30 @@ export interface DiskInfo {
   freeBytes: number;
   usedBytes: number;
   usedPercent: number;
+  isRemovable?: boolean;
+}
+
+export interface RamStickInfo {
+  manufacturer: string;
+  partNumber?: string;
+  capacityBytes: number;
+  speedMhz: number;
+  memoryType: string;
+  slot: string;
+}
+
+export interface StorageModelInfo {
+  model: string;
+  sizeBytes: number;
+  mediaType?: string;
+  busType?: string;
+}
+
+export interface HardwareSpecs {
+  motherboard: string;
+  ramSummary: string;
+  ramSticks: RamStickInfo[];
+  storageModels: StorageModelInfo[];
 }
 
 export interface SystemTelemetry {
@@ -89,6 +113,7 @@ export interface SystemTelemetry {
   uptimeSeconds: number;
   isAdmin: boolean;
   disks: DiskInfo[];
+  hardware?: HardwareSpecs;
 }
 
 export interface CleanerCategoryResult {
@@ -278,6 +303,8 @@ declare global {
       defender: {
         status: () => Promise<DefenderStatus>;
         updateSignatures: () => Promise<boolean>;
+        setRealTime: (enabled: boolean) => Promise<{ success: boolean; error?: string }>;
+        openSecurity: () => Promise<boolean>;
         scan: (
           scanType: 'QuickScan' | 'FullScan' | 'CustomScan',
           customPath?: string

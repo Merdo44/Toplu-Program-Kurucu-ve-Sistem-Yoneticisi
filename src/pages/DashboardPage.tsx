@@ -3,15 +3,17 @@ import { motion } from 'framer-motion';
 import {
   Activity,
   ArrowUpCircle,
+  CircuitBoard,
   Cpu,
   HardDrive,
+  MemoryStick,
   Monitor,
   Package,
   Power,
-  Shield,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Usb,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatBytes, formatUptime } from '../data/presets';
@@ -185,7 +187,7 @@ export const DashboardPage: React.FC = () => {
         </h2>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
-            { id: 'catalog' as const, title: 'Toplu Kurulum', desc: '132 program & preset', icon: Package, color: 'text-blue-400' },
+            { id: 'catalog' as const, title: 'Toplu Kurulum', desc: `${catalog.length} program & preset`, icon: Package, color: 'text-blue-400' },
             { id: 'cleaner' as const, title: 'Disk Temizle', desc: 'Temp & tarayıcı cache', icon: Sparkles, color: 'text-cyan-400' },
             { id: 'uninstaller' as const, title: 'Derin Kaldırıcı', desc: 'Kalıntısız silme', icon: Trash2, color: 'text-rose-400' },
             { id: 'startup' as const, title: 'Başlangıç Yönet', desc: 'Açılış hızlandırma', icon: Power, color: 'text-emerald-400' },
@@ -209,21 +211,29 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* All Disks */}
+      {/* All Disks & USB Drives */}
       {disks.length > 0 && (
         <div className="glass-card rounded-2xl p-4">
           <div className="flex items-center gap-2 mb-3">
             <HardDrive className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-sm font-semibold">Depolama Birimleri</h3>
+            <h3 className="text-sm font-semibold">Depolama Birimleri & USB Bellekler</h3>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {disks.map((d) => (
               <div key={d.drive} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold">
-                    {d.drive} <span className="font-normal text-[var(--text-muted)]">({d.label})</span>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold flex items-center gap-1.5 min-w-0">
+                    {d.isRemovable && <Usb className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
+                    <span className="truncate">
+                      {d.drive} <span className="font-normal text-[var(--text-muted)]">({d.label})</span>
+                    </span>
+                    {d.isRemovable && (
+                      <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                        USB Bellek
+                      </span>
+                    )}
                   </span>
-                  <span className="text-[var(--text-secondary)]">
+                  <span className="text-[var(--text-secondary)] shrink-0 tabular-nums">
                     {formatBytes(d.usedBytes)} / {formatBytes(d.totalBytes)} ({d.usedPercent}%)
                   </span>
                 </div>
@@ -235,6 +245,8 @@ export const DashboardPage: React.FC = () => {
                     className={`h-full rounded-full ${
                       d.usedPercent > 88
                         ? 'bg-gradient-to-r from-rose-500 to-orange-500'
+                        : d.isRemovable
+                        ? 'bg-gradient-to-r from-cyan-500 to-teal-400'
                         : 'bg-gradient-to-r from-blue-500 to-cyan-400'
                     }`}
                   />
@@ -245,11 +257,124 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Hidden unused icon guard */}
-      <span className="hidden">
-        <Cpu className="w-0 h-0" />
-        <Shield className="w-0 h-0" />
-      </span>
+      {/* Hardware & System Components */}
+      {telemetry && (
+        <div className="glass-card rounded-2xl p-4 space-y-3.5">
+          <div className="flex items-center gap-2">
+            <CircuitBoard className="w-4 h-4 text-violet-400" />
+            <h3 className="text-sm font-semibold">Donanım & Sistem Bileşenleri</h3>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {/* Motherboard */}
+            <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+              <CircuitBoard className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-[11px] text-[var(--text-muted)]">Anakart</div>
+                <div className="text-xs font-semibold truncate" title={telemetry.hardware?.motherboard || '—'}>
+                  {telemetry.hardware?.motherboard || 'Bilinmiyor'}
+                </div>
+              </div>
+            </div>
+
+            {/* CPU */}
+            <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+              <Cpu className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-[11px] text-[var(--text-muted)]">İşlemci</div>
+                <div className="text-xs font-semibold truncate" title={telemetry.cpuModel}>
+                  {telemetry.cpuModel}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                  {telemetry.cpuCores} mantıksal çekirdek
+                </div>
+              </div>
+            </div>
+
+            {/* GPU */}
+            <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+              <Monitor className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-[11px] text-[var(--text-muted)]">Ekran Kartı</div>
+                <div className="text-xs font-semibold truncate" title={telemetry.gpuName}>
+                  {telemetry.gpuName}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* RAM & Sticks */}
+          <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <MemoryStick className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span className="text-xs font-semibold">Bellek / RAM</span>
+              </div>
+              <span className="text-xs text-[var(--text-secondary)]">
+                {telemetry.hardware?.ramSummary || formatBytes(telemetry.ramTotalBytes)}
+              </span>
+            </div>
+            {Array.isArray(telemetry.hardware?.ramSticks) && telemetry.hardware.ramSticks.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {telemetry.hardware.ramSticks.map((stick, i) => (
+                  <div
+                    key={`${stick.slot}-${i}`}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-[11px] flex items-center gap-1.5"
+                  >
+                    <span className="font-semibold text-indigo-300">{stick.slot || `DIMM ${i + 1}`}</span>
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <span>{stick.manufacturer || 'Bilinmeyen'}</span>
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <span className="font-medium tabular-nums">{formatBytes(stick.capacityBytes)}</span>
+                    {stick.memoryType && (
+                      <>
+                        <span className="text-[var(--text-muted)]">·</span>
+                        <span className="text-cyan-300">{stick.memoryType}</span>
+                      </>
+                    )}
+                    {stick.speedMhz > 0 && (
+                      <>
+                        <span className="text-[var(--text-muted)]">·</span>
+                        <span className="tabular-nums text-[var(--text-secondary)]">{stick.speedMhz} MHz</span>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Physical Storage Models */}
+          {Array.isArray(telemetry.hardware?.storageModels) && telemetry.hardware.storageModels.length > 0 && (
+            <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="text-xs font-semibold">Fiziksel Diskler</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {telemetry.hardware.storageModels.map((disk, i) => (
+                  <div
+                    key={`${disk.model}-${i}`}
+                    className="px-2.5 py-2 rounded-lg bg-white/5 border border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate" title={disk.model}>{disk.model}</div>
+                      {(disk.busType || disk.mediaType) && (
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          {[disk.mediaType, disk.busType].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                    <span className="font-mono text-[var(--text-secondary)] shrink-0 tabular-nums">
+                      {formatBytes(disk.sizeBytes)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

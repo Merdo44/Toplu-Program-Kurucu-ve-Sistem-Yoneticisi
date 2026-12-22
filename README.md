@@ -1,55 +1,82 @@
-# 🚀 System Manager Pro v2.0.0
+# 🚀 System Manager Pro v2.1.0
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v2.0.0-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/sürüm-v2.1.0-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%2Fx86%20%7C%20macOS-10b981?style=for-the-badge" alt="Platforms" />
 </p>
 
-Modern **Fluent 2 / Glassmorphism** arayüzlü toplu yazılım kurucu, **Revo tarzı 4 adımlı derin kaldırıcı**, **win-forge tarzı disk temizleyici**, sürücü güncelleyici, başlangıç yöneticisi ve Windows Defender paneli.
+<p align="center">
+  Modern <strong>Fluent 2 / Glassmorphism</strong> arayüzlü toplu yazılım kurucu (161 uygulama), <strong>Revo tarzı 4 adımlı derin kaldırıcı</strong>, <strong>win-forge tarzı disk temizleyici</strong>, sürücü güncelleyici, başlangıç yöneticisi, canlı donanım & USB izleme ve Windows Defender yönetim paneli.
+</p>
 
 > Eski PowerShell + WPF sürümü (`v1`) referans amaçlı `legacy/` klasöründe korunmaktadır.
 
 ---
 
-## 📦 İndirme (Releases)
+## 📸 Ekran Görüntüleri & Arayüz Tanıtımı
+
+### 1. Canlı Sistem Özeti (Dashboard) — Donanım, RAM & USB Bellekler
+Anlık CPU, RAM ve disk kullanımı, anakart modeli, işlemci/ekran kartı bilgileri, RAM modülleri (GB, DDR, MHz, Dual/Single Channel) ve takılı USB bellekler tek ekranda.
+
+<p align="center">
+  <img src="assets/preview_dashboard.png" alt="System Manager Pro Genel Bakış" width="96%" />
+</p>
+
+### 2. Program Kurucu (161 Uygulama) — Sağa Sabitlenmiş İşlem Kuyruğu
+WinGet & Microsoft Store çift kaynak desteği, **Tümünü Seç / Seçimi Temizle / Tümünü Güncelle**, hazır paket ön ayarları (*Temel Kurulum*, *Oyuncu Paketi*, *Geliştirici & AI*, *İçerik Üreticisi*), JSON profil içe/dışa aktarma ve sağda otomatik açılan **İşlem Kuyruğu** paneli (*Seçilenleri Kur*, *Güncelle*, *Bilgisayardan Kaldır*).
+
+<p align="center">
+  <img src="assets/preview_catalog.png" alt="System Manager Pro Program Kurucu" width="96%" />
+</p>
+
+### 3. Revo Tarzı 4 Adımlı Derin Kaldırıcı · win-forge Disk Temizleyici
+Gerçek Windows `.exe` ikonları ve `robocopy` destekli gerçek boyut (MB/GB) hesaplaması; **1. Kaldır → 2. Klasörler → 3. Kayıt Defteri (Regedit) → 4. Özet** onaylı temizlik sihirbazı. Disk Temizleyici ise 10 kategoride *Güvenli / Koşullu* ayrımı, aktif Windows Update uyarısı ve `C:\` büyük klasör analizi sunar.
+
+<p align="center">
+  <img src="assets/preview_uninstaller.png" alt="Derin Kaldırıcı" width="48%" />
+  &nbsp;
+  <img src="assets/preview_cleaner.png" alt="Disk Temizleyici" width="48%" />
+</p>
+
+### 4. Windows Defender & Tehdit Koruması
+Canlı koruma durumu, imza ve motor sürümü, **Gerçek Zamanlı Koruma** açma/kapama anahtarı, Windows Güvenliği kısayolu, imza güncelleme ve Hızlı / Tam / Özel klasör tarama motoru.
+
+<p align="center">
+  <img src="assets/preview_security.png" alt="Windows Defender & Güvenlik" width="96%" />
+</p>
+
+---
+
+## 📦 İndirme (GitHub Releases)
 
 En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest) sayfasından indirebilirsiniz:
 
 | Platform | Mimari | Kurulumlu | Taşınabilir (Kurulumsuz) | Arşiv |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.0.0-win-x64-Setup.exe` | `SystemManagerPro-2.0.0-win-x64-Portable.exe` | `SystemManagerPro-2.0.0-win-x64.zip` |
-| **Windows** | 32-bit (`ia32`) | `SystemManagerPro-2.0.0-win-ia32-Setup.exe` | `SystemManagerPro-2.0.0-win-ia32-Portable.exe` | `SystemManagerPro-2.0.0-win-ia32.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.0.0-mac-arm64.dmg` | — | `SystemManagerPro-2.0.0-mac-arm64.zip` |
-| **macOS** | Intel (`x64`) | `SystemManagerPro-2.0.0-mac-x64.dmg` | — | `SystemManagerPro-2.0.0-mac-x64.zip` |
+| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.1.0-win-x64-Setup.exe` | `SystemManagerPro-2.1.0-win-x64-Portable.exe` | `SystemManagerPro-2.1.0-win-x64.zip` |
+| **Windows** | 32-bit (`ia32`) | `SystemManagerPro-2.1.0-win-ia32-Setup.exe` | `SystemManagerPro-2.1.0-win-ia32-Portable.exe` | `SystemManagerPro-2.1.0-win-ia32.zip` |
+| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.1.0-mac-arm64.dmg` | — | `SystemManagerPro-2.1.0-mac-arm64.zip` |
+| **macOS** | Intel (`x64`) | `SystemManagerPro-2.1.0-mac-x64.dmg` | — | `SystemManagerPro-2.1.0-mac-x64.zip` |
 
 > **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde tüm paketleri otomatik derleyip yayınlar.
 
 ---
 
-## ✨ Özellikler (v2.0.0)
+## ✨ Neler Yeni? (v2.1.0)
 
-- **📊 Canlı Sistem Özeti (Dashboard):** Gerçek zamanlı CPU, RAM ve disk kullanım göstergeleri, donanım bilgileri, Defender durumu ve hızlı işlem kartları.
-- **📦 Program Kurucu (156 Uygulama):**
-  - WinGet / Microsoft Store çift kaynak desteği ve sürüm seçimi
-  - **Tümünü Seç**, **Tümünü Kaldır**, **Tümünü Güncelle** kontrolleri
-  - Hazır paket ön ayarları (*Temel Kurulum*, *Oyuncu Paketi*, *Geliştirici & AI*, *İçerik Üreticisi*)
-  - **JSON Profil İçe / Dışa Aktarma** ile aynı kurulum listesini farklı PC'lere taşıma
-  - Node.js LTS, Docker Desktop, Postman, GitHub Desktop, Notepad++, Windows Terminal, Ollama, HWiNFO64, GPU-Z, Fan Control, Proton VPN, KeePassXC, Notion, Obsidian, LibreOffice, NanaZip, RustDesk, WizTree, qBittorrent, Audacity, Stremio, Opera GX, Vivaldi, Slack dahil 156 güncel uygulama!
-- **📋 Sürükle-Bırak Kurulum Kuyruğu:** Logolu liste, sıralama, kaynak değiştirme, canlı işlem günlüğü ve iptal.
-- **🗑️ Revo Tarzı 4 Adımlı Derin Kaldırıcı:**
-  1. Kaldır → 2. Dosya & Klasör Kalıntıları (seçimli) → 3. Kayıt Defteri / Regedit Kalıntıları (seçimli) → 4. Özet
-  - Gerçek Windows `.exe` ikonları ve `robocopy` destekli gerçek boyut (MB/GB) hesaplaması.
-- **🧹 win-forge Tarzı Disk Temizleyici:**
-  - 10 kategori (`Güvenli` / `Koşullu` rozetleri), *Sadece Güvenlileri Seç*, *Tümünü Seç / Kaldır*
-  - Aktif Windows Update 2 saatlik uyarı kontrolü
-  - `C:\` en büyük klasör analizi (`>= 100 MB`) ve `hiberfil.sys` / `pagefile.sys` raporu.
-- **🧩 Sürücü Envanteri & Güncelleme:** Windows Update üzerinden bekleyen sürücü tarama/kurulum, BIOS yaşı & PnP hata cihazları raporu, **Windows İsteğe Bağlı Güncellemeler** kısayolu ve CSV/JSON dışa aktarma.
-- **⚡ Başlangıç Yöneticisi:** Gerçek ikonlarla Windows açılış öğelerini kayıtları silmeden güvenle açıp kapatma (`StartupApproved`).
-- **🛡️ Windows Defender & Tehdit Koruması:** Gerçek zamanlı koruma durumu, imza güncelleme ve Hızlı / Tam / Özel klasör taraması.
-- **🎨 Fluent 2 Arayüz & Performans:** Koyu/Açık tema, akrilik cam efektleri, çerçevesiz pencere, anlık sayfa geçişleri ve hata yakalama (`ErrorBoundary`).
+- **🖼️ Uygulama & Görev Çubuğu İkonu:** Uygulama logosu ile Windows görev çubuğu ikonu artık birebir aynı (`assets/icon.ico` / `assets/icon.png`).
+- **🎯 Gerçek Uygulama Logoları & Monogram Fallback:** `.ico`/`.png` doğrudan yüksek çözünürlüklü okuma, katalog/favicon eşleştirmesi ve görseli olmayan uygulamalar için renkli gradyan monogram rozet.
+- **🤖 +5 Yeni Uygulama (`156 → 161`):** *Claude Desktop*, *ChatGPT Desktop*, *LM Studio*, *Zed Editor* ve *Microsoft OneDrive* eklendi.
+- **📋 Sağa Sabitlenmiş İşlem Kuyruğu:** Program Kurucu içinde seçim yapıldığında sağda otomatik açılan kuyruk paneli, **Seçimi Temizle** netliği ve doğrudan **Bilgisayardan Kaldır** seçeneği.
+- **🛡️ Windows Defender Düzeltmesi:** `QuickScanAge`/`FullScanAge` taşma hatası giderildi; gerçek koruma durumu, imza sürümü ve **Gerçek Zamanlı Koruma** aç/kapa anahtarı eklendi.
+- **💻 Donanım & Canlı USB Bellek Paneli:** Anakart, CPU, GPU, RAM (GB, DDR3/4/5, MHz, Dual/Single Channel, modül slotları), fiziksel diskler ve takılı çıkarılabilir USB bellekler (`USB Bellek` rozetiyle).
 
 ---
 
@@ -79,13 +106,14 @@ npm run dist:mac     # macOS arm64 + x64 (DMG, ZIP)
 
 ```text
 ├── .github/workflows/ # Otomatik çoklu platform GitHub Release derleme (Win x64/x86 + macOS)
-├── electron/          # Electron main process, preload ve PowerShell/WinGet servisleri
+├── assets/            # Uygulama ikonu (icon.ico/png) ve gerçek arayüz ekran görüntüleri
+├── electron/          # Electron main process, preload ve PowerShell/WinGet/Defender servisleri
 ├── src/
-│   ├── components/    # TitleBar, Sidebar, AppCard, AppIcon, QueueDrawer, ErrorBoundary
+│   ├── components/    # TitleBar, Sidebar, AppCard, AppIcon, DockedQueuePanel, ErrorBoundary
 │   ├── context/       # Global durum yönetimi (AppContext)
-│   ├── data/          # 156 uygulamalık catalog.json ve preset'ler
+│   ├── data/          # 161 uygulamalık catalog.json ve preset'ler
 │   └── pages/         # 8 ana modül sayfası
 ├── logolar/           # Yerel yüksek çözünürlüklü uygulama ikonları
-├── scripts/           # Katalog çıkarıcı ve güncelleme scriptleri
+├── scripts/           # İkon üretici ve katalog scriptleri
 └── legacy/            # Önceki v1 PowerShell/WPF sürümü
 ```
