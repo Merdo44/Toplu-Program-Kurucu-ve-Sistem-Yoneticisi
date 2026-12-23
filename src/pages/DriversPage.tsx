@@ -31,7 +31,7 @@ export const DriversPage: React.FC = () => {
   const [installingUpdates, setInstallingUpdates] = useState(false);
   const [selectedUpdateIds, setSelectedUpdateIds] = useState<Set<string>>(new Set());
   const [updateLogs, setUpdateLogs] = useState<string[]>([]);
-  const logEndRef = useRef<HTMLDivElement>(null);
+  const logContainerRef = useRef<HTMLDivElement>(null);
 
   const loadDrivers = async (notify = false) => {
     if (!window.smp) return;
@@ -66,7 +66,10 @@ export const DriversPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = logContainerRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 64) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [updateLogs]);
 
   const handleCheckUpdates = async () => {
@@ -388,13 +391,15 @@ export const DriversPage: React.FC = () => {
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-blue-300 mb-1.5">
                 <Terminal className="w-3.5 h-3.5" /> Canlı Güncelleme Günlüğü
               </div>
-              <div className="max-h-36 overflow-y-auto font-mono text-[10px] space-y-0.5 text-slate-300">
+              <div
+                ref={logContainerRef}
+                className="max-h-36 overflow-y-auto font-mono text-[10px] space-y-0.5 text-slate-300"
+              >
                 {updateLogs.map((line, i) => (
                   <div key={i} className="leading-relaxed break-words">
                     {line}
                   </div>
                 ))}
-                <div ref={logEndRef} />
               </div>
             </div>
           )}

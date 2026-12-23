@@ -6,9 +6,13 @@ import {
   CircuitBoard,
   Cpu,
   Fan,
+  Gamepad2,
   HardDrive,
+  Headphones,
+  Keyboard,
   MemoryStick,
   Monitor,
+  Mouse,
   Network,
   Package,
   Power,
@@ -16,6 +20,7 @@ import {
   Sparkles,
   Trash2,
   Usb,
+  Wifi,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatBytes, formatUptime } from '../data/presets';
@@ -436,6 +441,138 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Connected Peripherals */}
+      {telemetry && (
+        <div className="glass-card rounded-2xl p-4 space-y-3.5">
+          <div className="flex items-center gap-2">
+            <Usb className="w-4 h-4 text-sky-400" />
+            <h3 className="text-sm font-semibold">Bağlı Cihazlar & Çevre Birimleri</h3>
+          </div>
+
+          {(() => {
+            const p = telemetry.peripherals;
+            const monitors = Array.isArray(p?.monitors) && p.monitors.length > 0
+              ? p.monitors
+              : telemetry.hardware?.displaySummary
+              ? [telemetry.hardware.displaySummary]
+              : [];
+            const keyboards = Array.isArray(p?.keyboards) ? p.keyboards : [];
+            const mice = Array.isArray(p?.mice) ? p.mice : [];
+            const gamepads = Array.isArray(p?.gamepads) ? p.gamepads : [];
+            const audioDevices = Array.isArray(p?.audioDevices) ? p.audioDevices : [];
+            const net = p?.networkInfo || p?.network;
+            const netAdapter = net?.adapter || telemetry.hardware?.networkAdapter || '';
+            const gatewayIp = net?.gateway || net?.gatewayIp || '';
+            const wifiSsid = net?.wifiSsid || '';
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {/* Monitörler */}
+                <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+                  <Monitor className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">Monitörler</div>
+                    {monitors.length > 0 ? (
+                      <div className="space-y-0.5 mt-0.5">
+                        {monitors.map((m, i) => (
+                          <div key={`${m}-${i}`} className="text-xs font-semibold truncate" title={m}>
+                            {m}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">Algılanmadı</div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Klavye & Fare */}
+                <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+                  <div className="flex flex-col items-center gap-1 shrink-0 mt-0.5">
+                    <Keyboard className="w-4 h-4 text-indigo-400" />
+                    <Mouse className="w-3.5 h-3.5 text-violet-400" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">Klavye & Fare</div>
+                    <div className="text-xs font-semibold truncate" title={keyboards.join(', ')}>
+                      {keyboards.length > 0 ? keyboards.join(', ') : 'Klavye algılanmadı'}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] truncate" title={mice.join(', ')}>
+                      {mice.length > 0 ? mice.join(', ') : 'Fare algılanmadı'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Gamepad / Kontrolcü */}
+                <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+                  <Gamepad2
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      gamepads.length > 0 ? 'text-emerald-400' : 'text-[var(--text-muted)]'
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">Gamepad / Kontrolcü</div>
+                    {gamepads.length > 0 ? (
+                      <div className="space-y-0.5 mt-0.5">
+                        {gamepads.map((g, i) => (
+                          <div key={`${g}-${i}`} className="text-xs font-semibold truncate" title={g}>
+                            {g}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">Bağlı değil</div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Ses & Mikrofon */}
+                <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+                  <Headphones className="w-4 h-4 text-pink-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">Ses & Mikrofon</div>
+                    {audioDevices.length > 0 ? (
+                      <div className="space-y-0.5 mt-0.5">
+                        {audioDevices.map((a, i) => (
+                          <div key={`${a}-${i}`} className="text-xs font-semibold truncate" title={a}>
+                            {a}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">Algılanmadı</div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Ağ & Modem */}
+                <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5 md:col-span-2">
+                  <Wifi className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">Ağ & Modem</div>
+                    <div className="text-xs font-semibold truncate" title={netAdapter || 'Algılanmadı'}>
+                      {netAdapter || 'Bağlı ağ adaptörü algılanmadı'}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                      {gatewayIp && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 font-mono text-emerald-300">
+                          Ağ Geçidi: {gatewayIp}
+                        </span>
+                      )}
+                      {wifiSsid && (
+                        <span className="px-2 py-0.5 rounded-md bg-sky-500/12 border border-sky-500/25 text-sky-300">
+                          Wi-Fi: {wifiSsid}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

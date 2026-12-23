@@ -10,17 +10,10 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: false
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
+  release-windows:
+    name: Build & Publish Windows (x64 & ia32)
+    runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -41,60 +34,70 @@ jobs:
           npm run build
 
       - name: Package Windows (x64 & ia32 - Setup EXE, Portable EXE, ZIP)
-        if: matrix.os == 'windows-latest'
         run: npx electron-builder --win --x64 --ia32 --publish never
 
-      - name: Package macOS (arm64 & x64 - DMG & ZIP)
-        if: matrix.os == 'macos-latest'
-        run: npx electron-builder --mac --arm64 --x64 --publish never
-
-      - name: Upload release binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ matrix.os }}
-          if-no-files-found: error
-          path: |
-            release/*.exe
-            release/*.dmg
-            release/*.zip
-
-  publish-release:
-    name: Publish GitHub Release
-    needs: build
-    runs-on: ubuntu-latest
-    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result != 'cancelled'
-
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist-artifacts
-          merge-multiple: true
-
-      - name: List artifacts
-        run: ls -lh dist-artifacts
-
-      - name: Create GitHub Release
+      - name: Publish GitHub Release (Windows)
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: System Manager Pro ${{ github.ref_name }}
           draft: false
           prerelease: false
+          make_latest: true
           generate_release_notes: true
           body: |
             ## 🚀 System Manager Pro ${{ github.ref_name }}
 
             **Electron + React + TypeScript + Tailwind CSS + Framer Motion** ile tamamen yenilenen Fluent 2 / Glassmorphism sürümü!
 
-            ### ✨ Öne Çıkanlar (v2.2.0)
-            - **Genişletilmiş Windows Defender Kontrolleri:** Gerçek Zamanlı Koruma'ya ek olarak Fidye Yazılımı Koruması (Controlled Folder Access), Bulut Tabanlı Koruma, Otomatik Örnek Gönderimi ve İstenmeyen Uygulama (PUA) Koruması ayarları uygulama içinden yönetilebilir.
-            - **Zenginleştirilmiş Donanım & Sistem Özeti:** Temizlenmiş anakart marka adları (MSI, ASUS, Gigabyte, ASRock, HP, Dell, Lenovo), BIOS sürüm/tarih, ekran çözünürlük/yenileme hızı özeti, aktif ağ bağdaştırıcısı ve sıvı soğutucu / fan kontrolcü algılama.
-            - **Geliştirilmiş Yerel EXE Simge Çıkarma:** `.ico`/`.png` doğrudan yükleme, `.exe` yanındaki `icon.ico` / `<uygulama>.ico` algılama, yüksek çözünürlüklü `app.getFileIcon` ve PowerShell `[System.Drawing.Icon]::ExtractAssociatedIcon` yedek desteği.
-            - **Güvenilir Yayın Hattı:** `CSC_IDENTITY_AUTO_DISCOVERY=false`, 25 dakika zaman aşımı ve macOS runner hatalarının Windows yayınını engellememesi.
-            - **156+ Uygulamalık Katalog, Revo Tarzı 4 Adımlı Derin Kaldırıcı, win-forge Disk Temizleyici, Sürücü Envanteri & Başlangıç Yöneticisi.**
+            ### ✨ Öne Çıkanlar (v2.3.0)
+            - **Bağlı Çevre Birimleri & Ağ Algılama:** Monitör (`WmiMonitorID`), klavye, fare, oyun kolu (Xbox/DualSense/DualShock/8BitDo/PlayStation), ses aygıtları ve aktif ağ bağdaştırıcısı / ağ geçidi / Wi-Fi SSID bilgileri 10 saniyelik TTL önbellekle canlı olarak izlenir.
+            - **Güncelleme Sırasında Masaüstü Kısayol & İkon Koruma:** `winget upgrade` öncesinde eşleşen `.lnk` kısayolları ve özel ikon bilgileri yedeklenir; güncelleme sonrası silinen veya ikonu sıfırlanan kısayollar otomatik olarak geri yüklenir.
+            - **Hızlı Ayrık Yayın Hattı:** Windows yayın işi macOS kuyruğunu beklemeden doğrudan GitHub Releases sayfasını günceller; macOS paketleri hazır olduğunda aynı sürüme otomatik eklenir.
+            - **156+ Uygulamalık Katalog, Revo Tarzı 4 Adımlı Derin Kaldırıcı, win-forge Disk Temizleyici, Sürücü Envanteri, Başlangıç Yöneticisi & Genişletilmiş Windows Defender Kontrolleri.**
 
             ### 📦 İndirme Seçenekleri
             - **Windows 64-bit (`x64`):** `Setup.exe` (kurulumlu), `Portable.exe` (kurulumsuz), `.zip` (arşiv)
             - **Windows 32-bit (`ia32`):** `Setup.exe` (kurulumlu), `Portable.exe` (kurulumsuz), `.zip` (arşiv)
             - **macOS Apple Silicon (`arm64`) & Intel (`x64`):** `.dmg` ve `.zip` *(Not: WinGet/PowerShell/Defender modülleri Windows'a özeldir.)*
-          files: dist-artifacts/*
+          files: |
+            release/*.exe
+            release/*.zip
+
+  release-macos:
+    name: Build & Attach macOS (arm64 & x64)
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & Build
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Package macOS (arm64 & x64 - DMG & ZIP)
+        run: npx electron-builder --mac --arm64 --x64 --publish never
+
+      - name: Attach macOS artifacts to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            release/*.dmg
+            release/*.zip

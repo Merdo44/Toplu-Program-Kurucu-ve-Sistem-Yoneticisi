@@ -38,6 +38,19 @@ export interface HardwareSpecs {
   coolingDevices: string[];
 }
 
+export interface ConnectedPeripherals {
+  monitors: string[];
+  keyboards: string[];
+  mice: string[];
+  gamepads: string[];
+  audioDevices: string[];
+  networkInfo: {
+    adapter: string;
+    gateway: string;
+    wifiSsid: string;
+  };
+}
+
 export interface SystemTelemetry {
   hostname: string;
   osName: string;
@@ -55,7 +68,11 @@ export interface SystemTelemetry {
   isAdmin: boolean;
   disks: DiskInfo[];
   hardware: HardwareSpecs;
+  peripherals?: ConnectedPeripherals;
 }
+
+const PERIPHERALS_TTL_MS = 10_000;
+let peripheralsCache: { data: ConnectedPeripherals; expiresAt: number } | null = null;
 
 let staticInfoCache: {
   osName: string;
@@ -285,11 +302,135 @@ async function getDisks(): Promise<DiskInfo[]> {
   return Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
 }
 
+const GENERIC_PERIPHERAL_NOISE = [
+  /^HID uyumlu/i,
+  /^HID-compliant/i,
+  /^USB Giriş Aygıtı/i,
+  /^USB Input Device/i,
+  /^Generic /i,
+  /^Microsoft Akış/i,
+  /^NVIDIA Virtual Audio/i,
+  /^NVIDIA High Definition/i,
+  /^SteelSeries Sonar Virtual/i,
+];
+
+const GAMEPAD_MATCH = /Xbox|DualSense|DualShock|Gamepad|Controller|8BitDo|Joystick|PlayStation/i;
+const GAMEPAD_EXCLUDE = /Host Controller|Ethernet Controller|Storage Controller|SMBus|DRAM|LPC|PCI|Memory|Audio|SPI|flash|RAID|AHCI|SATA|NVMe|Virtual Gamepad Emulation/i;
+
+function normalizeStringList(value: string[] | string | null | undefined): string[] {
+  const arr = Array.isArray(value) ? value : value ? [value] : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of arr) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (GENERIC_PERIPHERAL_NOISE.some((re) => re.test(trimmed))) continue;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+async function getPeripherals(): Promise<ConnectedPeripherals> {
+  const now = Date.now();
+  if (peripheralsCache && peripheralsCache.expiresAt > now) {
+    return peripheralsCache.data;
+  }
+
+  const script = `
+    $monitors = @(Get-CimInstance -Namespace root\\wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | ForEach-Object {
+      if ($_.UserFriendlyName) {
+        $name = ($_.UserFriendlyName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ }) -join ''
+        if ($name) { $name.Trim() }
+      }
+    } | Where-Object { $_ } | Select-Object -Unique)
+
+    $pnp = @(Get-CimInstance Win32_PnPEntity -Filter "Status='OK'" -ErrorAction SilentlyContinue | Where-Object { $_.Name })
+    $keyboards = @($pnp | Where-Object { $_.PNPClass -eq 'Keyboard' } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
+    $mice = @($pnp | Where-Object { $_.PNPClass -eq 'Mouse' } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
+    $audioDevices = @($pnp | Where-Object { $_.PNPClass -in @('AudioEndpoint', 'MEDIA') } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
+    $gamepadCandidates = @($pnp | ForEach-Object { $_.Name.Trim() } | Where-Object { $_ -match 'Xbox|DualSense|DualShock|Gamepad|Controller|8BitDo|Joystick|PlayStation' } | Select-Object -Unique)
+
+    $net = Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled=True" -ErrorAction SilentlyContinue | Where-Object { $_.DefaultIPGateway } | Select-Object -First 1
+    if (-not $net) {
+      $net = Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled=True" -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+    $adapter = if ($net -and $net.Description) { $net.Description.Trim() } else { '' }
+    $gateway = if ($net -and $net.DefaultIPGateway -and $net.DefaultIPGateway.Count -gt 0) { [string]$net.DefaultIPGateway[0] } else { '' }
+
+    $wifiSsid = ''
+    try {
+      $wlan = netsh wlan show interfaces 2>$null
+      if ($wlan) {
+        $m = $wlan | Select-String '^\\s*SSID\\s*:\\s*(.+)$' | Select-Object -First 1
+        if ($m) { $wifiSsid = $m.Matches[0].Groups[1].Value.Trim() }
+      }
+    } catch {}
+
+    [PSCustomObject]@{
+      monitors = $monitors
+      keyboards = $keyboards
+      mice = $mice
+      gamepadCandidates = $gamepadCandidates
+      audioDevices = $audioDevices
+      networkInfo = [PSCustomObject]@{
+        adapter = $adapter
+        gateway = $gateway
+        wifiSsid = $wifiSsid
+      }
+    } | ConvertTo-Json -Depth 4 -Compress
+  `;
+
+  const res = await runPowerShell(script, { timeoutMs: 12000 });
+  const raw = parsePsJson<{
+    monitors?: string[] | string | null;
+    keyboards?: string[] | string | null;
+    mice?: string[] | string | null;
+    gamepadCandidates?: string[] | string | null;
+    audioDevices?: string[] | string | null;
+    networkInfo?: {
+      adapter?: string;
+      gateway?: string;
+      wifiSsid?: string;
+    };
+  }>(res.stdout, {});
+
+  const monitors = (Array.isArray(raw.monitors) ? raw.monitors : raw.monitors ? [raw.monitors] : [])
+    .map((m) => (typeof m === 'string' ? m.trim() : ''))
+    .filter(Boolean);
+  const keyboards = normalizeStringList(raw.keyboards);
+  const mice = normalizeStringList(raw.mice);
+  const audioDevices = normalizeStringList(raw.audioDevices);
+  const gamepads = normalizeStringList(raw.gamepadCandidates).filter(
+    (name) => GAMEPAD_MATCH.test(name) && !GAMEPAD_EXCLUDE.test(name)
+  );
+
+  const data: ConnectedPeripherals = {
+    monitors,
+    keyboards: keyboards.length > 0 ? keyboards : ['Standart Klavye'],
+    mice: mice.length > 0 ? mice : ['Standart Fare'],
+    gamepads,
+    audioDevices,
+    networkInfo: {
+      adapter: (raw.networkInfo?.adapter || '').trim(),
+      gateway: (raw.networkInfo?.gateway || '').trim(),
+      wifiSsid: (raw.networkInfo?.wifiSsid || '').trim(),
+    },
+  };
+
+  peripheralsCache = { data, expiresAt: Date.now() + PERIPHERALS_TTL_MS };
+  return data;
+}
+
 export async function getSystemTelemetry(): Promise<SystemTelemetry> {
-  const [cpuUsagePercent, staticInfo, disks] = await Promise.all([
+  const [cpuUsagePercent, staticInfo, disks, peripherals] = await Promise.all([
     sampleCpuUsage(),
     getStaticInfo(),
     getDisks(),
+    getPeripherals(),
   ]);
 
   const ramTotalBytes = os.totalmem();
@@ -314,6 +455,7 @@ export async function getSystemTelemetry(): Promise<SystemTelemetry> {
     isAdmin: staticInfo.isAdmin,
     disks,
     hardware: staticInfo.hardware,
+    peripherals,
   };
 }
 

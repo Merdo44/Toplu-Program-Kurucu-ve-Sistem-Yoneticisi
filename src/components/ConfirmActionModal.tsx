@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { AlertTriangle, ArrowUpCircle, Download, Trash2, X } from 'lucide-react';
 import { CatalogApp } from '../types/smp';
 import { AppIcon } from './AppIcon';
@@ -59,30 +59,25 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           confirmBtn: 'bg-rose-500 hover:bg-rose-600 text-white',
         };
 
-  return (
-    <AnimatePresence>
-      {operation && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={onCancel}
-            className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
-          />
+  if (!operation) return null;
 
-          <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 8 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className="relative z-10 w-full max-w-md glass-panel rounded-2xl border border-[var(--border-strong)] shadow-2xl overflow-hidden"
-          >
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+    >
+      <div
+        onClick={onCancel}
+        className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
+      />
+
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.16, ease: 'easeOut' }}
+        className="relative z-10 w-full max-w-md glass-panel rounded-2xl border border-[var(--border-strong)] shadow-2xl overflow-hidden"
+      >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 p-4 pb-3 border-b border-[var(--border-subtle)]">
               <div className="flex items-start gap-3 min-w-0">
@@ -160,8 +155,6 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
               </button>
             </div>
           </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+    </div>
   );
 };

@@ -45,11 +45,14 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
     cancelBatch,
   } = useApp();
 
-  const logEndRef = useRef<HTMLDivElement>(null);
+  const logContainerRef = useRef<HTMLDivElement>(null);
   const [confirmOp, setConfirmOp] = useState<ConfirmOperation | null>(null);
 
   useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = logContainerRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 64) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [batchLogs]);
 
   useEffect(() => {
@@ -190,13 +193,15 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                       className="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400"
                     />
                   </div>
-                  <div className="max-h-36 overflow-y-auto font-mono text-[10px] space-y-0.5 text-slate-300">
+                  <div
+                    ref={logContainerRef}
+                    className="max-h-36 overflow-y-auto font-mono text-[10px] space-y-0.5 text-slate-300"
+                  >
                     {batchLogs.map((l, i) => (
                       <div key={i} className="leading-relaxed break-words">
                         {l}
                       </div>
                     ))}
-                    <div ref={logEndRef} />
                   </div>
                 </div>
               )}

@@ -102,6 +102,25 @@ export interface HardwareSpecs {
   coolingDevices?: string[];
 }
 
+export interface PeripheralNetworkInfo {
+  adapter?: string;
+  gateway?: string;
+  gatewayIp?: string;
+  wifiSsid?: string;
+  ipAddress?: string;
+  connectionType?: string;
+}
+
+export interface ConnectedPeripherals {
+  monitors?: string[];
+  keyboards?: string[];
+  mice?: string[];
+  gamepads?: string[];
+  audioDevices?: string[];
+  networkInfo?: PeripheralNetworkInfo;
+  network?: PeripheralNetworkInfo;
+}
+
 export interface SystemTelemetry {
   hostname: string;
   osName: string;
@@ -119,6 +138,7 @@ export interface SystemTelemetry {
   isAdmin: boolean;
   disks: DiskInfo[];
   hardware?: HardwareSpecs;
+  peripherals?: ConnectedPeripherals;
 }
 
 export interface CleanerCategoryResult {

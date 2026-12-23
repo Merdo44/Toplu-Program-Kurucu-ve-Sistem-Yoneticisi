@@ -1,5 +1,9 @@
 import { ChildProcess } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
+  escapePsString,
   getWingetPath,
   isValidPackageId,
   isValidVersion,
@@ -41,6 +45,175 @@ export interface BatchProgressEvent {
 
 let activeBatchProcess: ChildProcess | null = null;
 let batchCancelled = false;
+
+interface DesktopShortcutSnapshotEntry {
+  originalPath: string;
+  backupPath: string;
+  iconLocation: string;
+  targetPath: string;
+  arguments: string;
+  workingDirectory: string;
+}
+
+interface DesktopShortcutSnapshot {
+  tempDir: string;
+  entries: DesktopShortcutSnapshotEntry[];
+}
+
+function getAppMatchTokens(appName: string): string[] {
+  const normalized = appName
+    .toLowerCase()
+    .replace(/[^a-z0-9çğıöşü]+/g, ' ')
+    .trim();
+  const stopWords = new Set(['for', 'the', 'and', 'windows', 'desktop', 'edition', 'x64', 'x86', 'app', 'pro', 'free']);
+  return normalized
+    .split(/\s+/)
+    .filter((token) => token.length >= 3 && !stopWords.has(token));
+}
+
+async function snapshotDesktopShortcuts(appName: string): Promise<DesktopShortcutSnapshot | null> {
+  const tokens = getAppMatchTokens(appName);
+  if (tokens.length === 0) return null;
+
+  const userDesktop = path.join(os.homedir(), 'Desktop');
+  const publicDesktop = 'C:\\Users\\Public\\Desktop';
+  const desktopDirs = [userDesktop, publicDesktop].filter((dir) => fs.existsSync(dir));
+  if (desktopDirs.length === 0) return null;
+
+  const matchingPaths: string[] = [];
+  for (const dir of desktopDirs) {
+    try {
+      const files = fs.readdirSync(dir);
+      for (const file of files) {
+        if (!file.toLowerCase().endsWith('.lnk')) continue;
+        const base = file.slice(0, -4).toLowerCase().replace(/[^a-z0-9çğıöşü]+/g, ' ');
+        if (tokens.some((token) => base.includes(token))) {
+          matchingPaths.push(path.join(dir, file));
+        }
+      }
+    } catch {
+      // Ignore unreadable desktop directories.
+    }
+  }
+
+  if (matchingPaths.length === 0) return null;
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smp-shortcut-backup-'));
+  const pathListPs = matchingPaths.map((p) => `'${escapePsString(p)}'`).join(',');
+  const script = `
+    $ws = New-Object -ComObject WScript.Shell
+    $paths = @(${pathListPs})
+    $items = @($paths | ForEach-Object {
+      try {
+        $lnk = $ws.CreateShortcut($_)
+        [PSCustomObject]@{
+          originalPath = $_
+          iconLocation = if ($lnk.IconLocation) { [string]$lnk.IconLocation } else { '' }
+          targetPath = if ($lnk.TargetPath) { [string]$lnk.TargetPath } else { '' }
+          arguments = if ($lnk.Arguments) { [string]$lnk.Arguments } else { '' }
+          workingDirectory = if ($lnk.WorkingDirectory) { [string]$lnk.WorkingDirectory } else { '' }
+        }
+      } catch {}
+    })
+    @($items) | ConvertTo-Json -Compress
+  `;
+
+  const res = await runPowerShell(script, { timeoutMs: 10000 });
+  const raw = parsePsJson<Array<Omit<DesktopShortcutSnapshotEntry, 'backupPath'>> | Omit<DesktopShortcutSnapshotEntry, 'backupPath'>>(
+    res.stdout,
+    []
+  );
+  const metadata = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const entries: DesktopShortcutSnapshotEntry[] = [];
+
+  for (let idx = 0; idx < metadata.length; idx++) {
+    const meta = metadata[idx];
+    if (!meta?.originalPath || !fs.existsSync(meta.originalPath)) continue;
+    const backupPath = path.join(tempDir, `${idx}_${path.basename(meta.originalPath)}`);
+    try {
+      fs.copyFileSync(meta.originalPath, backupPath);
+      entries.push({
+        originalPath: meta.originalPath,
+        backupPath,
+        iconLocation: meta.iconLocation || '',
+        targetPath: meta.targetPath || '',
+        arguments: meta.arguments || '',
+        workingDirectory: meta.workingDirectory || '',
+      });
+    } catch {
+      // Skip shortcuts that cannot be copied.
+    }
+  }
+
+  if (entries.length === 0) {
+    cleanupShortcutSnapshot({ tempDir, entries: [] });
+    return null;
+  }
+
+  return { tempDir, entries };
+}
+
+async function restoreDesktopShortcuts(snapshot: DesktopShortcutSnapshot): Promise<boolean> {
+  let restoredAny = false;
+
+  for (const entry of snapshot.entries) {
+    const existedNow = fs.existsSync(entry.originalPath);
+    if (!existedNow) {
+      try {
+        fs.copyFileSync(entry.backupPath, entry.originalPath);
+        restoredAny = true;
+      } catch {
+        continue;
+      }
+      continue;
+    }
+
+    const script = `
+      $ws = New-Object -ComObject WScript.Shell
+      $lnk = $ws.CreateShortcut('${escapePsString(entry.originalPath)}')
+      $origIcon = '${escapePsString(entry.iconLocation)}'
+      $origTarget = '${escapePsString(entry.targetPath)}'
+      $origArgs = '${escapePsString(entry.arguments)}'
+      $origWorkDir = '${escapePsString(entry.workingDirectory)}'
+      $curIcon = if ($lnk.IconLocation) { [string]$lnk.IconLocation } else { '' }
+      $curTarget = if ($lnk.TargetPath) { [string]$lnk.TargetPath } else { '' }
+      $changed = $false
+      if ($origIcon -and $curIcon -ne $origIcon) {
+        $lnk.IconLocation = $origIcon
+        $changed = $true
+      }
+      if ($origTarget -and $curTarget -and $curTarget -ne $origTarget -and (Test-Path -LiteralPath $origTarget)) {
+        $lnk.TargetPath = $origTarget
+        $changed = $true
+      }
+      if ($origArgs -and $lnk.Arguments -ne $origArgs) {
+        $lnk.Arguments = $origArgs
+        $changed = $true
+      }
+      if ($origWorkDir -and $lnk.WorkingDirectory -ne $origWorkDir) {
+        $lnk.WorkingDirectory = $origWorkDir
+        $changed = $true
+      }
+      if ($changed) { $lnk.Save(); 'RESTORED' } else { 'UNCHANGED' }
+    `;
+
+    const res = await runPowerShell(script, { timeoutMs: 10000 });
+    if (res.stdout.includes('RESTORED')) {
+      restoredAny = true;
+    }
+  }
+
+  return restoredAny;
+}
+
+function cleanupShortcutSnapshot(snapshot: DesktopShortcutSnapshot | null): void {
+  if (!snapshot) return;
+  try {
+    fs.rmSync(snapshot.tempDir, { recursive: true, force: true });
+  } catch {
+    // Ignore cleanup errors.
+  }
+}
 
 function parseWingetTableIds(output: string): { ids: string[]; names: string[] } {
   const ids = new Set<string>();
@@ -207,31 +380,59 @@ export async function runBatchOperation(
       args.push('--architecture', item.arch);
     }
 
-    const res = await runCommand(winget, args, {
-      timeoutMs: 600000,
-      onProcess: (p) => {
-        activeBatchProcess = p;
-      },
-      onStdoutLine: (line) => {
-        if (!line.startsWith('-') && line !== '/' && line !== '\\' && line !== '|') {
-          onProgress({ operation, status: 'item-log', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: basePercent, line });
-        }
-      },
-      onStderrLine: (line) => {
-        onProgress({ operation, status: 'item-log', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: basePercent, line: `[STDERR] ${line}` });
-      },
-    });
-    activeBatchProcess = null;
+    const shortcutSnapshot =
+      operation === 'upgrade' ? await snapshotDesktopShortcuts(item.name) : null;
+
+    let res: { code: number; stdout: string; stderr: string };
+    try {
+      res = await runCommand(winget, args, {
+        timeoutMs: 600000,
+        onProcess: (p) => {
+          activeBatchProcess = p;
+        },
+        onStdoutLine: (line) => {
+          if (!line.startsWith('-') && line !== '/' && line !== '\\' && line !== '|') {
+            onProgress({ operation, status: 'item-log', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: basePercent, line });
+          }
+        },
+        onStderrLine: (line) => {
+          onProgress({ operation, status: 'item-log', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: basePercent, line: `[STDERR] ${line}` });
+        },
+      });
+    } finally {
+      activeBatchProcess = null;
+    }
 
     if (batchCancelled) {
+      cleanupShortcutSnapshot(shortcutSnapshot);
       onProgress({ operation, status: 'cancelled', currentIndex: i + 1, total, percent: Math.round((i / Math.max(total, 1)) * 100), line: 'İşlem iptal edildi.', succeeded, failed });
       return { succeeded, failed, cancelled: true };
     }
 
     if (res.code === 0) {
+      if (shortcutSnapshot) {
+        try {
+          const restored = await restoreDesktopShortcuts(shortcutSnapshot);
+          if (restored) {
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              percent: Math.round(((i + 1) / total) * 100),
+              line: '✓ Masaüstü kısayolu ve ikonu korundu.',
+            });
+          }
+        } finally {
+          cleanupShortcutSnapshot(shortcutSnapshot);
+        }
+      }
       succeeded.push(item.name);
       onProgress({ operation, status: 'item-done', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: Math.round(((i + 1) / total) * 100), line: `✓ ${item.name} tamamlandı.` });
     } else {
+      cleanupShortcutSnapshot(shortcutSnapshot);
       const reason = `Çıkış kodu ${res.code}`;
       failed.push({ name: item.name, reason });
       onProgress({ operation, status: 'item-error', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: Math.round(((i + 1) / total) * 100), line: `✗ ${item.name} başarısız (${reason}).` });
