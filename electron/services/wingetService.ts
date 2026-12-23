@@ -239,6 +239,284 @@ interface DesktopShortcutSnapshot {
   entries: DesktopShortcutSnapshotEntry[];
 }
 
+interface DesktopIconPosition {
+  name: string;
+  x: number;
+  y: number;
+}
+
+const DESKTOP_ICON_CSHARP = `
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class DesktopIconHelper {
+  [DllImport("user32.dll", SetLastError = true)]
+  private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+  [DllImport("user32.dll", SetLastError = true)]
+  private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
+
+  [DllImport("user32.dll")]
+  private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+  [DllImport("user32.dll", SetLastError = true)]
+  private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+  [DllImport("user32.dll", CharSet = CharSet.Auto)]
+  private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern bool CloseHandle(IntPtr hObject);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern IntPtr VirtualAllocEx(IntPtr hProcess, IntPtr lpAddress, uint dwSize, uint flAllocationType, uint flProtect);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern bool VirtualFreeEx(IntPtr hProcess, IntPtr lpAddress, uint dwSize, uint dwFreeType);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern bool WriteProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, byte[] lpBuffer, uint nSize, out IntPtr lpNumberOfBytesWritten);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  private static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, byte[] lpBuffer, uint nSize, out IntPtr lpNumberOfBytesRead);
+
+  [StructLayout(LayoutKind.Sequential)]
+  private struct POINT {
+    public int X;
+    public int Y;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  private struct LVITEM {
+    public uint mask;
+    public int iItem;
+    public int iSubItem;
+    public uint state;
+    public uint stateMask;
+    public IntPtr pszText;
+    public int cchTextMax;
+    public int iImage;
+    public IntPtr lParam;
+    public int iIndent;
+    public int iGroupId;
+    public uint cColumns;
+    public IntPtr puColumns;
+    public IntPtr piColFmt;
+    public int iGroup;
+  }
+
+  private const uint LVM_FIRST = 0x1000;
+  private const uint LVM_GETITEMCOUNT = LVM_FIRST + 4;
+  private const uint LVM_GETITEMPOSITION = LVM_FIRST + 16;
+  private const uint LVM_SETITEMPOSITION = LVM_FIRST + 15;
+  private const uint LVM_GETITEMTEXTW = LVM_FIRST + 115;
+  private const uint PROCESS_VM_OPERATION = 0x0008;
+  private const uint PROCESS_VM_READ = 0x0010;
+  private const uint PROCESS_VM_WRITE = 0x0020;
+  private const uint MEM_COMMIT = 0x1000;
+  private const uint MEM_RELEASE = 0x8000;
+  private const uint PAGE_READWRITE = 0x04;
+  private const uint LVIF_TEXT = 0x0001;
+
+  public class IconEntry {
+    public string name { get; set; }
+    public int x { get; set; }
+    public int y { get; set; }
+  }
+
+  private static IntPtr GetDesktopListView() {
+    IntPtr progman = FindWindow("Progman", null);
+    IntPtr defView = IntPtr.Zero;
+    if (progman != IntPtr.Zero) {
+      defView = FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+    }
+    if (defView == IntPtr.Zero) {
+      EnumWindows((hwnd, lParam) => {
+        IntPtr found = FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (found != IntPtr.Zero) {
+          defView = found;
+          return false;
+        }
+        return true;
+      }, IntPtr.Zero);
+    }
+    if (defView == IntPtr.Zero) return IntPtr.Zero;
+    return FindWindowEx(defView, IntPtr.Zero, "SysListView32", null);
+  }
+
+  public static IconEntry[] GetPositions() {
+    List<IconEntry> result = new List<IconEntry>();
+    IntPtr lv = GetDesktopListView();
+    if (lv == IntPtr.Zero) return result.ToArray();
+
+    int count = (int)SendMessage(lv, LVM_GETITEMCOUNT, IntPtr.Zero, IntPtr.Zero);
+    if (count <= 0) return result.ToArray();
+
+    uint pid;
+    GetWindowThreadProcessId(lv, out pid);
+    if (pid == 0) return result.ToArray();
+
+    IntPtr hProc = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, false, pid);
+    if (hProc == IntPtr.Zero) return result.ToArray();
+
+    uint ptSize = (uint)Marshal.SizeOf(typeof(POINT));
+    uint lvItemSize = (uint)Marshal.SizeOf(typeof(LVITEM));
+    uint textBufBytes = 520; // 260 UTF-16 chars
+    IntPtr remotePt = IntPtr.Zero;
+    IntPtr remoteLv = IntPtr.Zero;
+    IntPtr remoteText = IntPtr.Zero;
+
+    try {
+      remotePt = VirtualAllocEx(hProc, IntPtr.Zero, ptSize, MEM_COMMIT, PAGE_READWRITE);
+      remoteLv = VirtualAllocEx(hProc, IntPtr.Zero, lvItemSize, MEM_COMMIT, PAGE_READWRITE);
+      remoteText = VirtualAllocEx(hProc, IntPtr.Zero, textBufBytes, MEM_COMMIT, PAGE_READWRITE);
+      if (remotePt == IntPtr.Zero || remoteLv == IntPtr.Zero || remoteText == IntPtr.Zero) {
+        return result.ToArray();
+      }
+
+      byte[] ptBuf = new byte[ptSize];
+      byte[] textBuf = new byte[textBufBytes];
+      byte[] lvBuf = new byte[lvItemSize];
+
+      for (int i = 0; i < count; i++) {
+        IntPtr read;
+        IntPtr written;
+
+        SendMessage(lv, LVM_GETITEMPOSITION, (IntPtr)i, remotePt);
+        if (!ReadProcessMemory(hProc, remotePt, ptBuf, ptSize, out read)) continue;
+        int x = BitConverter.ToInt32(ptBuf, 0);
+        int y = BitConverter.ToInt32(ptBuf, 4);
+
+        LVITEM lvi = new LVITEM();
+        lvi.mask = LVIF_TEXT;
+        lvi.iItem = i;
+        lvi.iSubItem = 0;
+        lvi.pszText = remoteText;
+        lvi.cchTextMax = 260;
+
+        IntPtr localPtr = Marshal.AllocHGlobal((int)lvItemSize);
+        try {
+          Marshal.StructureToPtr(lvi, localPtr, false);
+          Marshal.Copy(localPtr, lvBuf, 0, (int)lvItemSize);
+        } finally {
+          Marshal.FreeHGlobal(localPtr);
+        }
+
+        if (!WriteProcessMemory(hProc, remoteLv, lvBuf, lvItemSize, out written)) continue;
+        int len = (int)SendMessage(lv, LVM_GETITEMTEXTW, (IntPtr)i, remoteLv);
+        string name = "";
+        if (len > 0 && ReadProcessMemory(hProc, remoteText, textBuf, textBufBytes, out read)) {
+          int byteLen = Math.Min(len * 2, textBuf.Length);
+          name = Encoding.Unicode.GetString(textBuf, 0, byteLen).TrimEnd('\\0');
+        }
+        if (!string.IsNullOrEmpty(name)) {
+          result.Add(new IconEntry { name = name, x = x, y = y });
+        }
+      }
+    } finally {
+      if (remotePt != IntPtr.Zero) VirtualFreeEx(hProc, remotePt, 0, MEM_RELEASE);
+      if (remoteLv != IntPtr.Zero) VirtualFreeEx(hProc, remoteLv, 0, MEM_RELEASE);
+      if (remoteText != IntPtr.Zero) VirtualFreeEx(hProc, remoteText, 0, MEM_RELEASE);
+      CloseHandle(hProc);
+    }
+    return result.ToArray();
+  }
+
+  public static int SetPositions(string[] names, int[] xs, int[] ys) {
+    if (names == null || names.Length == 0) return 0;
+    IconEntry[] current = GetPositions();
+    if (current.Length == 0) return 0;
+
+    IntPtr lv = GetDesktopListView();
+    if (lv == IntPtr.Zero) return 0;
+
+    int restored = 0;
+    Dictionary<string, int> indexMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    for (int i = 0; i < current.Length; i++) {
+      if (!indexMap.ContainsKey(current[i].name)) {
+        indexMap[current[i].name] = i;
+      }
+    }
+
+    for (int j = 0; j < names.Length; j++) {
+      int idx;
+      if (indexMap.TryGetValue(names[j], out idx)) {
+        int lparam = (ys[j] << 16) | (xs[j] & 0xFFFF);
+        SendMessage(lv, LVM_SETITEMPOSITION, (IntPtr)idx, (IntPtr)lparam);
+        restored++;
+      }
+    }
+    return restored;
+  }
+}
+`;
+
+async function snapshotDesktopIconPositions(): Promise<DesktopIconPosition[]> {
+  try {
+    const script = `
+      try {
+        Add-Type -TypeDefinition @'
+${DESKTOP_ICON_CSHARP}
+'@ -ErrorAction Stop
+        $pos = [DesktopIconHelper]::GetPositions()
+        if ($pos) { @($pos) | ConvertTo-Json -Compress } else { '[]' }
+      } catch {
+        '[]'
+      }
+    `;
+    const res = await runPowerShell(script, { timeoutMs: 12000 });
+    const parsed = parsePsJson<DesktopIconPosition[] | DesktopIconPosition | null>(res.stdout, []);
+    const arr = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+    return arr.filter((p) => p && typeof p.name === 'string' && typeof p.x === 'number' && typeof p.y === 'number');
+  } catch {
+    return [];
+  }
+}
+
+async function restoreDesktopIconPositions(
+  positions: DesktopIconPosition[],
+  appName: string
+): Promise<boolean> {
+  if (positions.length === 0) return false;
+  const tokens = getAppMatchTokens(appName);
+  const targets =
+    tokens.length > 0
+      ? positions.filter((p) => {
+          const norm = p.name.toLowerCase().replace(/[^a-z0-9çğıöşü]+/g, ' ');
+          return tokens.some((t) => norm.includes(t));
+        })
+      : [];
+  if (targets.length === 0) return false;
+
+  try {
+    const namesPs = targets.map((t) => `'${escapePsString(t.name)}'`).join(',');
+    const xsPs = targets.map((t) => Math.round(t.x)).join(',');
+    const ysPs = targets.map((t) => Math.round(t.y)).join(',');
+    const script = `
+      try {
+        Add-Type -TypeDefinition @'
+${DESKTOP_ICON_CSHARP}
+'@ -ErrorAction Stop
+        $count = [DesktopIconHelper]::SetPositions(@(${namesPs}), @(${xsPs}), @(${ysPs}))
+        Write-Output "RESTORED:$count"
+      } catch {
+        Write-Output "RESTORED:0"
+      }
+    `;
+    const res = await runPowerShell(script, { timeoutMs: 12000 });
+    const match = res.stdout.match(/RESTORED:(\d+)/);
+    return match ? parseInt(match[1], 10) > 0 : false;
+  } catch {
+    return false;
+  }
+}
+
 function getAppMatchTokens(appName: string): string[] {
   const normalized = appName
     .toLowerCase()
@@ -394,13 +672,17 @@ function cleanupShortcutSnapshot(snapshot: DesktopShortcutSnapshot | null): void
   }
 }
 
-function parseWingetTableIds(output: string): { ids: string[]; names: string[] } {
+function parseWingetTableIds(
+  output: string,
+  skipUnknownVersion = false
+): { ids: string[]; names: string[] } {
   const ids = new Set<string>();
   const names = new Set<string>();
   const lines = output.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   let headerIdx = -1;
   let idStart = -1;
   let versionStart = -1;
+  let availableStart = -1;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -409,6 +691,8 @@ function parseWingetTableIds(output: string): { ids: string[]; names: string[] }
       idStart = line.indexOf('Id');
       const vIdx = line.search(/\b(Version|Sürüm)\b/);
       versionStart = vIdx > idStart ? vIdx : -1;
+      const aIdx = line.search(/\b(Available|Mevcut|Kullanılabilir)\b/);
+      availableStart = aIdx > versionStart && versionStart !== -1 ? aIdx : -1;
       break;
     }
   }
@@ -420,6 +704,16 @@ function parseWingetTableIds(output: string): { ids: string[]; names: string[] }
     if (!line || line.length < idStart + 2) continue;
     if (/^\d+\s+(upgrades?|package)/i.test(line.trim())) break;
     if (/^-+$/.test(line.trim())) continue;
+
+    if (skipUnknownVersion && versionStart !== -1 && line.length > versionStart) {
+      const verSlice =
+        availableStart > versionStart
+          ? line.slice(versionStart, availableStart).trim()
+          : line.slice(versionStart).trim().split(/\s+/)[0] || '';
+      if (/^unknown$/i.test(verSlice) || /^<\s*/.test(verSlice)) {
+        continue;
+      }
+    }
 
     const namePart = line.slice(0, idStart).trim();
     const rest = versionStart > idStart ? line.slice(idStart, versionStart).trim() : line.slice(idStart).trim().split(/\s+/)[0];
@@ -451,7 +745,7 @@ export async function getInstalledAndUpgradable(): Promise<InstalledStatusResult
   ]);
 
   const listParsed = parseWingetTableIds(listRes.stdout);
-  const upgradeParsed = parseWingetTableIds(upgradeRes.stdout);
+  const upgradeParsed = parseWingetTableIds(upgradeRes.stdout, true);
   const regNamesRaw = parsePsJson<string[] | string>(regRes.stdout, []);
   const regNames = Array.isArray(regNamesRaw) ? regNamesRaw : regNamesRaw ? [regNamesRaw] : [];
 
@@ -615,6 +909,8 @@ export async function runBatchOperation(
 
     const shortcutSnapshot =
       operation === 'upgrade' ? await snapshotDesktopShortcuts(item.name) : null;
+    const iconPositions =
+      operation === 'upgrade' ? await snapshotDesktopIconPositions() : [];
 
     let itemPercent = 2;
     let itemState: BatchItemState = 'pending';
@@ -695,14 +991,139 @@ export async function runBatchOperation(
       return { succeeded, warnings, failed, cancelled: true };
     }
 
-    const classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+    let classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
 
-    if (shortcutSnapshot) {
+    if (
+      operation === 'upgrade' &&
+      (classification.signedCode === -1978335090 || classification.signedCode === -1978335184) &&
+      !batchCancelled
+    ) {
+      const retryMsg = '↻ Farklı kurulum yöntemi tespit edildi, doğrudan kurulum ile yeniden deneniyor...';
+      onProgress({
+        operation,
+        status: 'item-log',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'installing',
+        itemPercent: 50,
+        percent: Math.min(99, Math.round(((i + 0.5) / Math.max(total, 1)) * 100)),
+        line: retryMsg,
+        lineTr: retryMsg,
+      });
+
+      const retryArgs: string[] = [
+        'install',
+        '--id',
+        targetId,
+        '--exact',
+        '--silent',
+        '--force',
+        '--accept-package-agreements',
+        '--accept-source-agreements',
+        '--disable-interactivity',
+      ];
+      if (item.source === 'msstore') {
+        retryArgs.push('--source', 'msstore');
+      }
+
+      lastMeaningfulLine = '';
+      itemPercent = 50;
+      itemState = 'installing';
+      try {
+        res = await runCommand(winget, retryArgs, {
+          timeoutMs: 600000,
+          onProcess: (p) => {
+            activeBatchProcess = p;
+          },
+          onStdoutLine: (line) => {
+            if (isSpinnerLine(line)) return;
+            lastMeaningfulLine = line.trim();
+            const next = parseWingetLineProgress(line, itemPercent, itemState);
+            itemPercent = next.itemPercent;
+            itemState = next.itemState;
+            const overallPercent = Math.min(
+              99,
+              Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+            );
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              itemState,
+              itemPercent,
+              percent: overallPercent,
+              line,
+              lineTr: translateWingetLine(line),
+            });
+          },
+          onStderrLine: (line) => {
+            if (isSpinnerLine(line)) return;
+            lastMeaningfulLine = line.trim();
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              itemState,
+              itemPercent,
+              percent: Math.min(
+                99,
+                Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+              ),
+              line: `[STDERR] ${line}`,
+              lineTr: `[HATA] ${translateWingetLine(line)}`,
+            });
+          },
+        });
+      } finally {
+        activeBatchProcess = null;
+      }
+
+      if (batchCancelled) {
+        cleanupShortcutSnapshot(shortcutSnapshot);
+        const cancelLine = 'İşlem iptal edildi.';
+        onProgress({
+          operation,
+          status: 'cancelled',
+          currentIndex: i + 1,
+          total,
+          itemState: 'error',
+          percent: Math.round((i / Math.max(total, 1)) * 100),
+          line: cancelLine,
+          lineTr: cancelLine,
+          succeeded,
+          warnings,
+          failed,
+        });
+        return { succeeded, warnings, failed, cancelled: true };
+      }
+
+      classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+    }
+
+    if (shortcutSnapshot || iconPositions.length > 0) {
       if (classification.pushToSucceeded) {
         try {
-          const restored = await restoreDesktopShortcuts(shortcutSnapshot);
-          if (restored) {
-            const msg = '✓ Masaüstü kısayolu ve ikonu korundu.';
+          let restoredShortcut = false;
+          if (shortcutSnapshot) {
+            restoredShortcut = await restoreDesktopShortcuts(shortcutSnapshot);
+          }
+          let restoredPos = false;
+          if (iconPositions.length > 0) {
+            if (restoredShortcut) {
+              await new Promise((r) => setTimeout(r, 500));
+            }
+            restoredPos = await restoreDesktopIconPositions(iconPositions, item.name);
+          }
+          if (restoredShortcut || restoredPos) {
+            const msg = '✓ Masaüstü kısayolu, ikonu ve konumu korundu.';
             onProgress({
               operation,
               status: 'item-log',

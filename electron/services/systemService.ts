@@ -316,6 +316,22 @@ async function getDisks(): Promise<DiskInfo[]> {
   return Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
 }
 
+const MONITOR_BRAND_MAP: Record<string, string> = {
+  AUS: 'ASUS',
+  MSI: 'MSI',
+  DEL: 'Dell',
+  SAM: 'Samsung',
+  GSM: 'LG',
+  AOC: 'AOC',
+  BNQ: 'BenQ',
+  ACR: 'Acer',
+  GIG: 'Gigabyte',
+  LEN: 'Lenovo',
+  HWP: 'HP',
+  PHL: 'Philips',
+  VSC: 'ViewSonic',
+};
+
 const GENERIC_PERIPHERAL_NOISE = [
   /^HID uyumlu/i,
   /^HID-uyumlu/i,
@@ -324,6 +340,8 @@ const GENERIC_PERIPHERAL_NOISE = [
   /^HID Keyboard/i,
   /^USB Giriş Aygıtı/i,
   /^USB Input Device/i,
+  /^USB Composite Device/i,
+  /^USB Bileşik Aygıt/i,
   /^Generic /i,
   /^Microsoft Akış/i,
   /^NVIDIA Virtual Audio/i,
@@ -331,9 +349,9 @@ const GENERIC_PERIPHERAL_NOISE = [
   /^SteelSeries Sonar Virtual/i,
 ];
 
-const BRAND_DEVICE_EXCLUDE = /Root Hub|USB Hub|Generic USB|Host Controller|Ethernet Controller|Network Controller|Storage Controller|SMBus|DRAM|LPC|PCI|Memory|SPI|flash|RAID|AHCI|SATA|NVMe|System|Virtual|Bluetooth|Wireless Receiver|Audio|Microphone|Headset|Sonar|RGB|LED|Lighting|AURA|Mystic Light/i;
-const KEYBOARD_MODEL_MATCH = /Apex|Keyboard|Klavye|Wooting|Keychron|K70|K65|K95|Huntsman|BlackWidow|DeathStalker|G915|G815|G715|G413|G513|Alloy|Huntsman|Ornata|Huntsman|Strafe|GMMK/i;
-const MOUSE_MODEL_MATCH = /Mouse|Fare|Superlight|DeathAdder|Viper|Basilisk|Rival|Aerox|Prime|Model O|Model D|Pulsar|Zowie|Lamzu|Finalmouse|G502|G305|G703|G903|G Pro|Mamba|Naga|Kone|Glorious|Pulsefire|Scimitar|Harpoon|Dark Core|Nightsword/i;
+const BRAND_DEVICE_EXCLUDE = /Root Hub|USB Hub|Generic USB|Composite|Host Controller|Ethernet Controller|Network Controller|Storage Controller|SMBus|DRAM|LPC|PCI|Memory|SPI|flash|RAID|AHCI|SATA|NVMe|System|Virtual|Bluetooth|Wireless Receiver|Audio|Microphone|Headset|Arctis|Nova Pro|Quadcast|Sonar|RGB|LED|Lighting|AURA|Mystic Light/i;
+const KEYBOARD_MODEL_MATCH = /Apex|Keyboard|Klavye|Wooting|Keychron|K70|K65|K95|Huntsman|BlackWidow|DeathStalker|G915|G815|G715|G413|G513|Alloy|Ornata|Strafe|GMMK|Ducky|Rk\d|Akko/i;
+const MOUSE_MODEL_MATCH = /Mouse|Fare|Superlight|DeathAdder|Viper|Basilisk|Rival|Aerox|Prime|Model O|Model D|Pulsar|Zowie|Lamzu|Finalmouse|G502|G305|G703|G903|G Pro|Mamba|Naga|Kone|Glorious|Pulsefire|Scimitar|Harpoon|Dark Core|Nightsword|Scyrox|Sora|Ninjutso|Hitscan|Maya|OP1|Beast X|Xlite|X2|G-Wolves|VGN|VXE|MCHOSE|WLMOUSE|Zaopin|Ajazz|Darmoshark|8K Dongle|4K Dongle/i;
 const GAMEPAD_MATCH = /Xbox|DualSense|DualShock|Gamepad|Controller|8BitDo|Switch Pro|Joystick|PlayStation/i;
 const GAMEPAD_EXCLUDE = /Host Controller|Ethernet Controller|Network Controller|Storage Controller|SMBus|DRAM|LPC|PCI|Memory|Audio|SPI|flash|RAID|AHCI|SATA|NVMe|Virtual Gamepad Emulation|HID-compliant system controller|HID uyumlu sistem denetleyicisi/i;
 
@@ -369,13 +387,27 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
 
   const script = `
     $monitors = @(Get-CimInstance -Namespace root\\wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | ForEach-Object {
-      if ($_.UserFriendlyName) {
-        $name = ($_.UserFriendlyName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ }) -join ''
-        if ($name) { $name.Trim() }
+      $mfr = if ($_.ManufacturerName) { (($_.ManufacturerName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ }) -join '').Trim() } else { '' }
+      $name = if ($_.UserFriendlyName) { (($_.UserFriendlyName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ }) -join '').Trim() } else { '' }
+      if ($name -or $mfr) {
+        [PSCustomObject]@{ mfr = $mfr; name = $name }
       }
-    } | Where-Object { $_ } | Select-Object -Unique)
+    })
 
-    $brandPattern = 'SteelSeries|Logitech|Razer|Corsair|HyperX|Wooting|Keychron|ASUS|ROG|MSI|Glorious|Pulsar|Zowie|Lamzu|Finalmouse|Redragon|Apex|G Pro|Superlight|DeathAdder|Viper|Basilisk|K70|Huntsman|BlackWidow|Xbox|DualSense|DualShock|PlayStation|8BitDo|Switch Pro|Gamepad|Controller'
+    $usbBusReported = @(Get-PnpDevice -Status OK -Class Mouse,Keyboard,HIDClass -ErrorAction SilentlyContinue |
+      Where-Object { $_.InstanceId -match '^USB\\\\VID_' } |
+      ForEach-Object {
+        $prop = Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_BusReportedDeviceDesc' -ErrorAction SilentlyContinue
+        $desc = if ($prop -and $prop.Data) { ([string]$prop.Data).Trim() } else { '' }
+        if ($desc) {
+          [PSCustomObject]@{
+            name = $desc
+            pnpClass = [string]$_.Class
+          }
+        }
+      } | Sort-Object name, pnpClass -Unique)
+
+    $brandPattern = 'SteelSeries|Logitech|Razer|Corsair|HyperX|Wooting|Keychron|ASUS|ROG|MSI|Glorious|Pulsar|Zowie|Lamzu|Finalmouse|Redragon|Scyrox|Ninjutso|Apex|G Pro|Superlight|DeathAdder|Viper|Basilisk|K70|Huntsman|BlackWidow|Xbox|DualSense|DualShock|PlayStation|8BitDo|Switch Pro|Gamepad|Controller'
     $pnp = @(Get-CimInstance Win32_PnPEntity -Filter "Status='OK'" -ErrorAction SilentlyContinue | Where-Object { $_.Name })
     $keyboards = @($pnp | Where-Object { $_.PNPClass -eq 'Keyboard' } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
     $mice = @($pnp | Where-Object { $_.PNPClass -eq 'Mouse' } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
@@ -429,6 +461,7 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
 
     [PSCustomObject]@{
       monitors = $monitors
+      usbBusReported = $usbBusReported
       keyboards = $keyboards
       mice = $mice
       brandedPeripherals = $brandedPeripherals
@@ -449,7 +482,8 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
 
   const res = await runPowerShell(script, { timeoutMs: 12000 });
   const raw = parsePsJson<{
-    monitors?: string[] | string | null;
+    monitors?: Array<{ mfr?: string; name?: string } | string> | { mfr?: string; name?: string } | string | null;
+    usbBusReported?: Array<{ name?: string; pnpClass?: string }> | { name?: string; pnpClass?: string } | null;
     keyboards?: string[] | string | null;
     mice?: string[] | string | null;
     brandedPeripherals?: Array<{ name?: string; pnpClass?: string }> | { name?: string; pnpClass?: string } | null;
@@ -467,9 +501,28 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
     };
   }>(res.stdout, {});
 
-  const monitors = (Array.isArray(raw.monitors) ? raw.monitors : raw.monitors ? [raw.monitors] : [])
-    .map((m) => (typeof m === 'string' ? m.trim() : ''))
-    .filter(Boolean);
+  const rawMonitors = Array.isArray(raw.monitors) ? raw.monitors : raw.monitors ? [raw.monitors] : [];
+  const monitors: string[] = [];
+  for (const entry of rawMonitors) {
+    if (typeof entry === 'string') {
+      const t = entry.trim();
+      if (t) addUnique(monitors, t);
+      continue;
+    }
+    const rawMfr = (entry?.mfr || '').trim().toUpperCase();
+    const mappedBrand = MONITOR_BRAND_MAP[rawMfr] || rawMfr;
+    const modelName = (entry?.name || '').trim();
+    if (!modelName) {
+      if (mappedBrand) addUnique(monitors, mappedBrand);
+      continue;
+    }
+    const full =
+      mappedBrand && !modelName.toLowerCase().includes(mappedBrand.toLowerCase())
+        ? `${mappedBrand} ${modelName}`
+        : modelName;
+    addUnique(monitors, full);
+  }
+
   const keyboards = normalizeStringList(raw.keyboards);
   const mice = normalizeStringList(raw.mice);
   const audioDevices = normalizeStringList(raw.audioDevices);
@@ -477,30 +530,33 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
     (name) => GAMEPAD_MATCH.test(name) && !GAMEPAD_EXCLUDE.test(name)
   );
 
-  const brandedList = Array.isArray(raw.brandedPeripherals)
-    ? raw.brandedPeripherals
-    : raw.brandedPeripherals
-      ? [raw.brandedPeripherals]
-      : [];
-  for (const entry of brandedList) {
-    const name = (entry?.name || '').trim();
-    if (!name) continue;
-    if (GENERIC_PERIPHERAL_NOISE.some((re) => re.test(name))) continue;
-    if (BRAND_DEVICE_EXCLUDE.test(name)) continue;
+  const classifyPeripheralList = (
+    list: Array<{ name?: string; pnpClass?: string }> | { name?: string; pnpClass?: string } | null | undefined
+  ) => {
+    const items = Array.isArray(list) ? list : list ? [list] : [];
+    for (const entry of items) {
+      const name = (entry?.name || '').trim();
+      if (!name) continue;
+      if (GENERIC_PERIPHERAL_NOISE.some((re) => re.test(name))) continue;
+      if (BRAND_DEVICE_EXCLUDE.test(name)) continue;
 
-    if (GAMEPAD_MATCH.test(name) && !GAMEPAD_EXCLUDE.test(name)) {
-      addUnique(gamepads, name);
-      continue;
+      if (GAMEPAD_MATCH.test(name) && !GAMEPAD_EXCLUDE.test(name)) {
+        addUnique(gamepads, name);
+        continue;
+      }
+      if (entry?.pnpClass === 'Keyboard' || KEYBOARD_MODEL_MATCH.test(name)) {
+        addUnique(keyboards, name);
+        continue;
+      }
+      if (entry?.pnpClass === 'Mouse' || MOUSE_MODEL_MATCH.test(name)) {
+        addUnique(mice, name);
+        continue;
+      }
     }
-    if (entry?.pnpClass === 'Keyboard' || KEYBOARD_MODEL_MATCH.test(name)) {
-      addUnique(keyboards, name);
-      continue;
-    }
-    if (entry?.pnpClass === 'Mouse' || MOUSE_MODEL_MATCH.test(name)) {
-      addUnique(mice, name);
-      continue;
-    }
-  }
+  };
+
+  classifyPeripheralList(raw.usbBusReported);
+  classifyPeripheralList(raw.brandedPeripherals);
 
   const rawDns = raw.networkInfo?.dnsServers;
   const dnsServers = (Array.isArray(rawDns) ? rawDns : rawDns ? [rawDns] : [])

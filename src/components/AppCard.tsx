@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpCircle, Check, Globe, Info, Package, Store } from 'lucide-react';
+import { ArrowUpCircle, Check, Globe, Info, Package, Star, Store } from 'lucide-react';
 import { CatalogApp } from '../types/smp';
 import { useApp } from '../context/AppContext';
+import { isRecommendedApp } from '../data/presets';
 
 export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React.memo(
   ({ app, enterIndex = 0 }) => {
@@ -27,6 +28,7 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
   const selected = isInQueue(app.id);
   const installed = isAppInstalled(app);
   const upgradable = isAppUpgradable(app);
+  const recommended = isRecommendedApp(app.name);
   const logoSrc = logoStage < logoCandidates.length ? logoCandidates[logoStage] : null;
 
   return (
@@ -76,22 +78,27 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
 
       <div className="flex items-center justify-between gap-2 pt-1 mt-auto border-t border-[var(--border-subtle)]">
         <div className="flex items-center gap-1.5 flex-wrap">
+          {recommended && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">
+              <Star className="w-2.5 h-2.5 fill-current" /> Önerilen
+            </span>
+          )}
           {installed && !upgradable && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
               <Check className="w-2.5 h-2.5" /> Yüklü
             </span>
           )}
           {upgradable && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/20">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/20">
               <ArrowUpCircle className="w-2.5 h-2.5" /> Güncelleme
             </span>
           )}
           {app.storeOnly ? (
-            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
+            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
               <Store className="w-2.5 h-2.5" /> Store
             </span>
           ) : app.hasDual ? (
-            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/12 text-cyan-300 border border-cyan-500/20">
+            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/12 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20">
               <Globe className="w-2.5 h-2.5" /> Çift Kaynak
             </span>
           ) : null}

@@ -1871,12 +1871,12 @@
     ]
   },
   {
-    "id": "ESET.NOD32",
+    "id": "ESET.Nod32",
     "name": "ESET NOD32",
     "category": "Security",
-    "wingetId": "ESET.NOD32",
+    "wingetId": "ESET.Nod32",
     "storeId": "XP9KF40VGV9PWM",
-    "normalId": "ESET.NOD32",
+    "normalId": "ESET.Nod32",
     "hasDual": true,
     "storeOnly": false,
     "downloadUrl": "",
@@ -1955,14 +1955,14 @@
     ]
   },
   {
-    "id": "AVAST.Avast",
+    "id": "XPDNZJFNCR1B07",
     "name": "Avast Free Antivirus",
     "category": "Security",
-    "wingetId": "AVAST.Avast",
+    "wingetId": "XPDNZJFNCR1B07",
     "storeId": "XPDNZJFNCR1B07",
-    "normalId": "AVAST.Avast",
-    "hasDual": true,
-    "storeOnly": false,
+    "normalId": "",
+    "hasDual": false,
+    "storeOnly": true,
     "downloadUrl": "",
     "exePath": "",
     "registryName": "",
@@ -2540,6 +2540,62 @@
       "Indirme ve yukleme hiz limitlerini ayarlayarak interneti kilitlememe",
       "Torrent icerisindeki istenmeyen dosyalari secip sadece gerekli kisimlari indirme",
       "Medya dosyalari inerken onizleme yapabilme yetenegi"
+    ]
+  },
+  {
+    "id": "BitTorrent.uTorrentWeb",
+    "name": "uTorrent Web",
+    "category": "Tools",
+    "wingetId": "BitTorrent.uTorrentWeb",
+    "storeId": "",
+    "normalId": "BitTorrent.uTorrentWeb",
+    "hasDual": false,
+    "storeOnly": false,
+    "downloadUrl": "https://www.utorrent.com/web/",
+    "exePath": "",
+    "registryName": "",
+    "serviceName": "",
+    "slug": "utorrent-web",
+    "domain": "utorrent.com",
+    "iconUrl": "",
+    "localLogo": "UTorrent_logo.png",
+    "description": "Tarayıcı tabanlı modern uTorrent Web istemcisi",
+    "details": "uTorrent Web; torrent dosyalarını doğrudan tarayıcınız üzerinden indirip anında oynatmanızı sağlayan modern ve hafif BitTorrent istemcisidir.",
+    "publisher": "BitTorrent",
+    "officialUrl": "https://www.utorrent.com/web/",
+    "features": [
+      "Tarayıcı üzerinden kolay ve modern yönetim arayüzü",
+      "Video ve ses dosyalarını indirirken anında oynatma",
+      "Hafif ve hızlı kurulum",
+      "Mıknatıs (magnet) bağlantılarını doğrudan destekleme"
+    ]
+  },
+  {
+    "id": "qBittorrent.qBittorrent",
+    "name": "qBittorrent",
+    "category": "Tools",
+    "wingetId": "qBittorrent.qBittorrent",
+    "storeId": "",
+    "normalId": "qBittorrent.qBittorrent",
+    "hasDual": false,
+    "storeOnly": false,
+    "downloadUrl": "",
+    "exePath": "",
+    "registryName": "",
+    "serviceName": "",
+    "slug": "qbittorrent",
+    "domain": "qbittorrent.org",
+    "iconUrl": "",
+    "localLogo": null,
+    "description": "Reklamsız, hafif ve açık kaynak torrent istemcisi",
+    "details": "qBittorrent, uTorrent yerine önerilen reklamsız, hızlı ve açık kaynaklı gelişmiş BitTorrent istemcisidir.",
+    "publisher": "The qBittorrent project",
+    "officialUrl": "https://www.qbittorrent.org",
+    "features": [
+      "Tamamen reklamsız ve açık kaynak",
+      "Dahili torrent arama motoru ve RSS",
+      "IP filtreleme ve şifreli bağlantı",
+      "Sıralı indirme ve bant genişliği yönetimi"
     ]
   },
   {
@@ -3772,34 +3828,6 @@
       "Huddles sesli/görüntülü anlık görüşme",
       "GitHub, Jira ve Google Drive entegrasyonu",
       "Gelişmiş dosya ve mesaj arama"
-    ]
-  },
-  {
-    "id": "qBittorrent.qBittorrent",
-    "name": "qBittorrent",
-    "category": "Games",
-    "wingetId": "qBittorrent.qBittorrent",
-    "storeId": "",
-    "normalId": "qBittorrent.qBittorrent",
-    "hasDual": false,
-    "storeOnly": false,
-    "downloadUrl": "",
-    "exePath": "",
-    "registryName": "",
-    "serviceName": "",
-    "slug": "qbittorrent",
-    "domain": "qbittorrent.org",
-    "iconUrl": "",
-    "localLogo": null,
-    "description": "Reklamsız, hafif ve açık kaynak torrent istemcisi",
-    "details": "qBittorrent, uTorrent yerine önerilen reklamsız, hızlı ve açık kaynaklı gelişmiş BitTorrent istemcisidir.",
-    "publisher": "The qBittorrent project",
-    "officialUrl": "https://www.qbittorrent.org",
-    "features": [
-      "Tamamen reklamsız ve açık kaynak",
-      "Dahili torrent arama motoru ve RSS",
-      "IP filtreleme ve şifreli bağlantı",
-      "Sıralı indirme ve bant genişliği yönetimi"
     ]
   },
   {

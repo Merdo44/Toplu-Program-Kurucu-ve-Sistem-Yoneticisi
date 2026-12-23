@@ -214,6 +214,7 @@ export interface CleanerFolderEntry {
   name: string;
   path: string;
   bytes: number;
+  drive?: string;
 }
 
 export interface CleanerSystemFileEntry {

@@ -200,13 +200,47 @@ function registerIpcHandlers(): void {
       try {
         const displays = screen.getAllDisplays();
         const primaryId = screen.getPrimaryDisplay().id;
-        const monitorDetails: MonitorDetail[] = displays.map((d, i) => ({
-          name: telemetry.peripherals!.monitors[i] || d.label || 'Monitör',
-          width: Math.round(d.size.width * d.scaleFactor),
-          height: Math.round(d.size.height * d.scaleFactor),
-          refreshRate: Math.round(d.displayFrequency || 0),
-          isPrimary: d.id === primaryId,
-        }));
+        const wmiMonitors = telemetry.peripherals!.monitors;
+        const usedIndices = new Set<number>();
+
+        const matchedNames: Array<string | null> = displays.map((d) => {
+          const label = (d.label || '').trim().toLowerCase();
+          if (!label) return null;
+          for (let j = 0; j < wmiMonitors.length; j++) {
+            if (usedIndices.has(j)) continue;
+            const wmiName = wmiMonitors[j].trim();
+            const wmiLower = wmiName.toLowerCase();
+            if (!wmiLower) continue;
+            if (
+              wmiLower.includes(label) ||
+              label.includes(wmiLower) ||
+              label.split(/\s+/).some((tok) => tok.length >= 5 && wmiLower.includes(tok)) ||
+              wmiLower.split(/\s+/).some((tok) => tok.length >= 5 && label.includes(tok))
+            ) {
+              usedIndices.add(j);
+              return wmiName;
+            }
+          }
+          return null;
+        });
+
+        const monitorDetails: MonitorDetail[] = displays.map((d, i) => {
+          let name = matchedNames[i];
+          if (!name) {
+            const unusedIdx = wmiMonitors.findIndex((_m, j) => !usedIndices.has(j));
+            if (unusedIdx !== -1) {
+              usedIndices.add(unusedIdx);
+              name = wmiMonitors[unusedIdx];
+            }
+          }
+          return {
+            name: name || d.label || 'Monitör',
+            width: Math.round(d.size.width * d.scaleFactor),
+            height: Math.round(d.size.height * d.scaleFactor),
+            refreshRate: Math.round(d.displayFrequency || 0),
+            isPrimary: d.id === primaryId,
+          };
+        });
         telemetry.peripherals.monitorDetails = monitorDetails;
       } catch {}
     }

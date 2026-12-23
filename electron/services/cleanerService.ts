@@ -13,6 +13,7 @@ export interface CleanerCategoryResult {
 }
 
 export interface TopFolderEntry {
+  drive: string;
   name: string;
   path: string;
   bytes: number;
@@ -67,6 +68,20 @@ function getFirefoxCachePaths(localAppData: string): CategoryPathSpec[] {
   return specs;
 }
 
+function getEpicWebCachePaths(localAppData: string): CategoryPathSpec[] {
+  const savedDir = path.join(localAppData, 'EpicGamesLauncher', 'Saved');
+  if (!fs.existsSync(savedDir)) return [];
+  const specs: CategoryPathSpec[] = [];
+  try {
+    for (const entry of fs.readdirSync(savedDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && /^webcache/i.test(entry.name)) {
+        specs.push({ p: path.join(savedDir, entry.name), f: '*' });
+      }
+    }
+  } catch {}
+  return specs;
+}
+
 function buildCategoryDefs(): CategoryDef[] {
   const local = process.env.LOCALAPPDATA || '';
   const roaming = process.env.APPDATA || '';
@@ -101,7 +116,7 @@ function buildCategoryDefs(): CategoryDef[] {
     {
       id: 'browsers',
       name: 'Tarayıcı Önbellekleri',
-      description: 'Chrome, Edge, Brave, Opera ve Firefox önbellek verileri',
+      description: 'Yalnızca geçici önbellek (Cache) silinir — şifreler, yer imleri, oturumlar ve arama geçmişi ASLA silinmez.',
       requiresAdmin: false,
       safety: 'safe',
       getPaths: () => [
@@ -112,6 +127,21 @@ function buildCategoryDefs(): CategoryDef[] {
         { p: path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data', 'Default', 'Cache'), f: '*' },
         { p: path.join(roaming, 'Opera Software', 'Opera Stable', 'Cache'), f: '*' },
         ...getFirefoxCachePaths(local),
+      ],
+    },
+    {
+      id: 'app-caches',
+      name: 'Uygulama Önbellekleri',
+      description: 'Discord, Spotify, Steam, VS Code ve Epic Games geçici önbellekleri',
+      requiresAdmin: false,
+      safety: 'safe',
+      getPaths: () => [
+        { p: path.join(roaming, 'discord', 'Cache'), f: '*' },
+        { p: path.join(roaming, 'discord', 'Code Cache'), f: '*' },
+        { p: path.join(local, 'Spotify', 'Storage'), f: '*' },
+        { p: path.join(local, 'Steam', 'htmlcache'), f: '*' },
+        { p: path.join(roaming, 'Code', 'CachedData'), f: '*' },
+        ...getEpicWebCachePaths(local),
       ],
     },
     {
@@ -262,40 +292,64 @@ async function getSystemFilesInfo(): Promise<SystemFilesInfo> {
   };
 }
 
-async function getTopFoldersC(): Promise<TopFolderEntry[]> {
-  const minBytes = 100 * 1024 * 1024; // 100 MB
-  const root = 'C:\\';
-  let entries: fs.Dirent[] = [];
-  try {
-    entries = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+async function getFixedDrives(): Promise<string[]> {
+  const script = `
+    $drives = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -ErrorAction SilentlyContinue | ForEach-Object { $_.DeviceID })
+    @($drives) | ConvertTo-Json -Compress
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 8000 });
+  const parsed = parsePsJson<string[] | string | null>(res.stdout, []);
+  const arr = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  const valid = arr
+    .map((d) => (typeof d === 'string' ? d.trim() : ''))
+    .filter((d) => /^[A-Z]:$/i.test(d))
+    .map((d) => `${d.toUpperCase()}\\`);
+  return valid.length > 0 ? valid : ['C:\\'];
+}
 
-  const dirs: string[] = [];
-  for (const e of entries) {
-    if (!e.isDirectory() || e.isSymbolicLink()) continue;
-    const fullPath = path.join(root, e.name);
+async function getTopFoldersAllDrives(): Promise<TopFolderEntry[]> {
+  const minBytes = 100 * 1024 * 1024; // 100 MB
+  const drives = await getFixedDrives();
+
+  const targets: Array<{ drive: string; fullPath: string }> = [];
+  for (const root of drives) {
+    const driveLabel = root.slice(0, 2).toUpperCase();
+    let entries: fs.Dirent[] = [];
     try {
-      const lstat = fs.lstatSync(fullPath);
-      if (lstat.isSymbolicLink()) continue;
-      // Skip known reparse points / inaccessible system pseudo dirs
-      if (/^(System Volume Information|\$Recycle\.Bin|Documents and Settings|Recovery)$/i.test(e.name)) {
-        continue;
-      }
-      dirs.push(fullPath);
-    } catch {}
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const e of entries) {
+      if (!e.isDirectory() || e.isSymbolicLink()) continue;
+      const fullPath = path.join(root, e.name);
+      try {
+        const lstat = fs.lstatSync(fullPath);
+        if (lstat.isSymbolicLink()) continue;
+        // Skip known reparse points / inaccessible system pseudo dirs
+        if (/^(System Volume Information|\$Recycle\.Bin|Documents and Settings|Recovery|Config\.Msi)$/i.test(e.name)) {
+          continue;
+        }
+        targets.push({ drive: driveLabel, fullPath });
+      } catch {}
+    }
   }
 
   const results: TopFolderEntry[] = [];
   const limit = 4;
   let idx = 0;
-  const workers = Array.from({ length: Math.min(limit, dirs.length) }, async () => {
-    while (idx < dirs.length) {
-      const fullPath = dirs[idx++];
-      const { bytes } = await getFolderSizeRobocopy(fullPath, 8000);
+  const workers = Array.from({ length: Math.min(limit, targets.length) }, async () => {
+    while (idx < targets.length) {
+      const target = targets[idx++];
+      const { bytes } = await getFolderSizeRobocopy(target.fullPath, 8000);
       if (bytes >= minBytes) {
-        results.push({ name: path.basename(fullPath), path: fullPath, bytes });
+        results.push({
+          drive: target.drive,
+          name: path.basename(target.fullPath),
+          path: target.fullPath,
+          bytes,
+        });
       }
     }
   });
@@ -350,7 +404,7 @@ export async function scanCleanerCategories(): Promise<CleanerScanReport> {
         };
       })
     ),
-    getTopFoldersC(),
+    getTopFoldersAllDrives(),
     getSystemFilesInfo(),
     Promise.resolve(checkWuActiveWarning()),
   ]);

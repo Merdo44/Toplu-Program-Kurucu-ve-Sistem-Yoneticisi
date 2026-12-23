@@ -40,8 +40,8 @@ export const TitleBar: React.FC = () => {
           <span className="font-display font-semibold text-sm tracking-tight">
             System Manager Pro
           </span>
-          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/20">
-            v2.5.0
+          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20">
+            v2.6.0
           </span>
         </div>
       </div>
@@ -52,8 +52,8 @@ export const TitleBar: React.FC = () => {
           title={telemetry?.isAdmin ? 'Yönetici olarak çalışıyor' : 'Yönetici olarak yeniden başlat'}
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
             telemetry?.isAdmin
-              ? 'bg-emerald-500/12 text-emerald-400 border-emerald-500/25 cursor-default'
-              : 'bg-amber-500/12 text-amber-400 border-amber-500/25 hover:bg-amber-500/20 cursor-pointer'
+              ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25 cursor-default'
+              : 'bg-amber-500/12 text-amber-700 dark:text-amber-400 border-amber-500/25 hover:bg-amber-500/20 cursor-pointer'
           }`}
         >
           {telemetry?.isAdmin ? (
@@ -71,7 +71,7 @@ export const TitleBar: React.FC = () => {
 
         <button
           onClick={() => setQueueOpen(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-blue-500/15 text-blue-400 border border-blue-500/25 hover:bg-blue-500/25 transition"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/25 hover:bg-blue-500/25 transition"
         >
           <ListChecks className="w-3.5 h-3.5" />
           <span>Kuyruk</span>

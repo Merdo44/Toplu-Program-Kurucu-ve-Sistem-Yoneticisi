@@ -56,7 +56,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
               title={collapsed ? item.label : undefined}
               className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                 active
-                  ? 'text-blue-400'
+                  ? 'text-blue-700 dark:text-blue-400'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5'
               }`}
             >
@@ -72,7 +72,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
                 <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
               )}
               {!collapsed && item.id === 'catalog' && (queue.length > 0 || upgradeCount > 0) && (
-                <span className="relative z-10 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300">
+                <span className="relative z-10 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/25">
                   {queue.length > 0 ? queue.length : upgradeCount}
                 </span>
               )}

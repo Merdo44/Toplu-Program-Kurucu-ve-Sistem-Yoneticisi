@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v2.5.0
+# 🚀 System Manager Pro v2.6.0
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v2.5.0-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v2.6.0-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -60,16 +60,24 @@ En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Topl
 
 | Platform | Mimari | Kurulumlu | Taşınabilir (Kurulumsuz) | Arşiv |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.5.0-x64-Setup.exe` | `SystemManagerPro-2.5.0-x64-Portable.exe` | `SystemManagerPro-2.5.0-x64.zip` |
-| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.5.0-x86-Setup.exe` | `SystemManagerPro-2.5.0-x86-Portable.exe` | `SystemManagerPro-2.5.0-x86.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.5.0-mac-arm64.dmg` | — | `SystemManagerPro-2.5.0-mac-arm64.zip` |
-| **macOS** | Intel (`x64`) | `SystemManagerPro-2.5.0-mac-x64.dmg` | — | `SystemManagerPro-2.5.0-mac-x64.zip` |
+| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.6.0-x64-Setup.exe` | `SystemManagerPro-2.6.0-x64-Portable.exe` | `SystemManagerPro-2.6.0-x64.zip` |
+| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.6.0-x86-Setup.exe` | `SystemManagerPro-2.6.0-x86-Portable.exe` | `SystemManagerPro-2.6.0-x86.zip` |
+| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.6.0-mac-arm64.dmg` | — | `SystemManagerPro-2.6.0-mac-arm64.zip` |
+| **macOS** | Intel (`x64`) | `SystemManagerPro-2.6.0-mac-x64.dmg` | — | `SystemManagerPro-2.6.0-mac-x64.zip` |
 
 > **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde tüm paketleri otomatik derleyip yayınlar.
 
 ---
 
-## ✨ Neler Yeni? (v2.5.0)
+## ✨ Neler Yeni? (v2.6.0)
+
+- **📌 Masaüstü İkon `(X, Y)` Konumu Koruma:** Win32 `SysListView32` ile güncelleme öncesi ikon koordinatları yedeklenir ve güncelleme sonrası tam eski yerine geri konur.
+- **🖥️ Doğru Monitör & Gerçek Fare/Klavye Markaları:** `d.label` eşleştirmesiyle monitör/Hz tersliği düzeltildi (`ASUS VG27AQL3A · 180 Hz`, `MSI MAG272CQR · 165 Hz`); `DEVPKEY_Device_BusReportedDeviceDesc` ile gerçek fare/klavye adı (`SteelSeries Apex Pro`, `SCYROX 8K Dongle`).
+- **⚡ Akıllı Güncelleme Retry & Sahte Güncelleme Temizliği:** `Unknown` sürümler filtrelenir; `0x8A15008E` / `0x8A150030` hatalarında otomatik `--force` kurulum denenir.
+- **☀️ Açık Tema Kontrastı & Kuyruk `×` Düzeltmesi:** Tüm rozet/sekme/sayaç renkleri beyaz temada tam okunaklı hale getirildi; `Reorder.Item` içindeki `×` kaldırma butonu düzeltildi.
+- **⭐ Önerilen Rozeti & Disk Temizleyici:** 12 temel uygulamaya *Önerilen* rozeti/sekmesi, `qBittorrent` (`Araçlar`) + `uTorrent Web`, özel Fluent checkbox'lar, tüm disklerde (`C:`, `D:`...) tarama, *Uygulama Önbellekleri* kategorisi ve *şifre/geçmiş silinmez* güvence notu.
+
+### v2.5.0 Öne Çıkanlar
 
 - **🛠️ Kuyruk & "Temizle" Donma Hatası Düzeltildi:** `QueueDrawer` içindeki çıkış kilitlenmesi kaldırıldı, `TitleBar` (`z-[80]`) artık her zaman en üstte ve tıklanabilir.
 - **📊 Satır İçi Canlı İlerleme Çubuğu:** Kuyruktaki her uygulama için **yeşil 0→100%** dolgu, **sarı uyarı** (zaten güncel / yeniden başlatma) ve **kırmızı hata** (hata verdiği yüzdede durur).

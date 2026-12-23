@@ -39,7 +39,7 @@ function getProgressVisuals(entry?: ItemProgressEntry) {
       pct: Math.max(pct, 100),
       fillClass: 'bg-amber-500/20',
       stripClass: 'bg-amber-400',
-      badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/35',
+      badgeClass: 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/35',
       badgeText: 'Uyarı',
     };
   }
@@ -48,7 +48,7 @@ function getProgressVisuals(entry?: ItemProgressEntry) {
       pct,
       fillClass: 'bg-rose-500/25',
       stripClass: 'bg-rose-500',
-      badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/35',
+      badgeClass: 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/35',
       badgeText: 'Hata',
     };
   }
@@ -57,7 +57,7 @@ function getProgressVisuals(entry?: ItemProgressEntry) {
       pct: 100,
       fillClass: 'bg-emerald-500/20',
       stripClass: 'bg-emerald-400',
-      badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35',
+      badgeClass: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/35',
       badgeText: '100% ✓',
     };
   }
@@ -65,7 +65,7 @@ function getProgressVisuals(entry?: ItemProgressEntry) {
     pct,
     fillClass: 'bg-emerald-500/20',
     stripClass: 'bg-emerald-400',
-    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
     badgeText: `${pct}%`,
   };
 }
@@ -140,7 +140,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                   {queue.length > 0 && !batchRunning && (
                     <button
                       onClick={clearQueue}
-                      className="text-[11px] px-2 py-1 rounded-lg text-rose-400 hover:bg-rose-500/10 transition"
+                      className="text-[11px] px-2 py-1 rounded-lg text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 transition"
                       title="Yalnızca seçimi temizle"
                     >
                       Temizle
@@ -217,12 +217,15 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                           )}
                           {item.app.hasDual && item.app.storeId && (
                             <button
-                              onClick={() =>
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setQueueItemSource(
                                   item.app.id,
                                   item.source === 'winget' ? 'msstore' : 'winget'
-                                )
-                              }
+                                );
+                              }}
                               title={
                                 item.source === 'msstore'
                                   ? 'Microsoft Store (değiştir)'
@@ -230,8 +233,8 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                               }
                               className={`relative z-10 p-1 rounded-lg border text-[10px] transition shrink-0 ${
                                 item.source === 'msstore'
-                                  ? 'bg-indigo-500/20 border-indigo-500/30 text-indigo-300'
-                                  : 'bg-cyan-500/15 border-cyan-500/30 text-cyan-300'
+                                  ? 'bg-indigo-500/15 dark:bg-indigo-500/20 border-indigo-500/30 text-indigo-700 dark:text-indigo-300'
+                                  : 'bg-cyan-500/15 border-cyan-500/30 text-cyan-700 dark:text-cyan-300'
                               }`}
                             >
                               {item.source === 'msstore' ? (
@@ -242,10 +245,15 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                             </button>
                           )}
                           <button
-                            onClick={() => removeFromQueue(item.app.id)}
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeFromQueue(item.app.id);
+                            }}
                             disabled={batchRunning}
                             title="Kuyruktan çıkar"
-                            className="relative z-10 p-1 rounded-lg text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition disabled:opacity-40 shrink-0"
+                            className="relative z-10 p-1 rounded-lg text-[var(--text-muted)] hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-500/10 transition disabled:opacity-40 shrink-0"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -334,7 +342,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                     <button
                       onClick={() => setConfirmOp('upgrade')}
                       disabled={queue.length === 0}
-                      className="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
+                      className="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
                     >
                       <ArrowUpCircle className="w-3.5 h-3.5" /> Güncelle
                     </button>
@@ -342,7 +350,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                     <button
                       onClick={() => setConfirmOp('uninstall')}
                       disabled={queue.length === 0}
-                      className="w-full py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
+                      className="w-full py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
                     >
                       <Trash2 className="w-3.5 h-3.5" /> Bilgisayardan Kaldır
                     </button>

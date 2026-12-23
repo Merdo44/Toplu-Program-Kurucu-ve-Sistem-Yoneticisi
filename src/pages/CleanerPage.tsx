@@ -2,10 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   CheckSquare,
   FolderOpen,
   HardDrive,
+  Info,
   Loader2,
   Search,
   ShieldCheck,
@@ -170,7 +172,7 @@ export const CleanerPage: React.FC = () => {
         >
           <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
           <div>
-            <div className="text-sm font-semibold text-emerald-300">
+            <div className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
               {formatBytes(lastFreed)} disk alanı başarıyla temizlendi!
             </div>
             <div className="text-xs text-[var(--text-secondary)]">
@@ -189,7 +191,7 @@ export const CleanerPage: React.FC = () => {
         >
           <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <div>
-            <div className="text-sm font-semibold text-amber-300">
+            <div className="text-sm font-semibold text-amber-700 dark:text-amber-300">
               Windows Update Son 2 Saat İçinde Aktifti
             </div>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -198,6 +200,14 @@ export const CleanerPage: React.FC = () => {
           </div>
         </motion.div>
       )}
+
+      {/* Browser cache safety note */}
+      <div className="glass-card rounded-2xl px-4 py-3 border border-cyan-500/25 bg-cyan-500/5 flex items-start gap-2.5">
+        <Info className="w-4 h-4 text-cyan-700 dark:text-cyan-300 shrink-0 mt-0.5" />
+        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+          Tarayıcı önbelleği temizlenirken yalnızca geçici Cache dosyaları silinir; şifreleriniz, açık oturumlarınız, yer imleriniz ve arama geçmişiniz korunur.
+        </p>
+      </div>
 
       {safeCategories.length === 0 && !scanning ? (
         <div className="glass-card rounded-2xl p-14 flex flex-col items-center justify-center text-center gap-4">
@@ -245,7 +255,7 @@ export const CleanerPage: React.FC = () => {
                 </button>
                 <button
                   onClick={handleSelectSafeOnly}
-                  className="glass-card px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10 transition"
+                  className="glass-card px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 transition"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Sadece Güvenlileri Seç
@@ -271,17 +281,29 @@ export const CleanerPage: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => {
-                        const next = new Set(selectedIds);
-                        if (checked) next.delete(cat.id);
-                        else next.add(cat.id);
-                        setSelectedIds(next);
-                      }}
-                      className="mt-1"
-                    />
+                    <div className="relative mt-0.5 shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = new Set(selectedIds);
+                          if (checked) next.delete(cat.id);
+                          else next.add(cat.id);
+                          setSelectedIds(next);
+                        }}
+                        className="sr-only peer"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className={`w-[18px] h-[18px] rounded-[6px] flex items-center justify-center border transition-all duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-500/60 ${
+                          checked
+                            ? 'bg-gradient-to-br from-cyan-500 to-blue-600 border-cyan-400 text-white shadow-[0_0_10px_-2px_rgba(6,182,212,0.7)]'
+                            : 'border-[var(--border-strong)] bg-white/10 dark:bg-white/5 hover:border-cyan-500/50'
+                        }`}
+                      >
+                        {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                      </span>
+                    </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -289,14 +311,14 @@ export const CleanerPage: React.FC = () => {
                           <span
                             className={`text-[10px] px-2 py-0.5 rounded-full border shrink-0 font-medium ${
                               isSafe
-                                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                                : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300'
                             }`}
                           >
                             {isSafe ? '🟢 Güvenli' : '🟡 Koşullu'}
                           </span>
                         </div>
-                        <span className="text-sm font-bold text-cyan-400 tabular-nums shrink-0">
+                        <span className="text-sm font-bold text-cyan-700 dark:text-cyan-300 tabular-nums shrink-0">
                           {formatBytes(cat.bytes)}
                         </span>
                       </div>
@@ -345,7 +367,7 @@ export const CleanerPage: React.FC = () => {
                           Hazırda bekletme sistem dosyası
                         </div>
                       </div>
-                      <span className="text-xs font-bold text-indigo-300 tabular-nums">
+                      <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
                         {formatBytes(hiberFile.bytes)}
                       </span>
                     </div>
@@ -358,7 +380,7 @@ export const CleanerPage: React.FC = () => {
                           Sanal bellek disk alanı
                         </div>
                       </div>
-                      <span className="text-xs font-bold text-indigo-300 tabular-nums">
+                      <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
                         {formatBytes(pageFile.bytes)}
                       </span>
                     </div>
@@ -371,7 +393,7 @@ export const CleanerPage: React.FC = () => {
                         className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-center justify-between"
                       >
                         <div className="text-xs font-mono font-semibold truncate">{sf.name}</div>
-                        <span className="text-xs font-bold text-indigo-300 tabular-nums">
+                        <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
                           {formatBytes(sf.bytes)}
                         </span>
                       </div>
@@ -387,7 +409,12 @@ export const CleanerPage: React.FC = () => {
                       <div key={folder.path} className="space-y-1">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="flex items-center gap-1.5 min-w-0 font-medium">
-                            <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                            <FolderOpen className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                            {folder.drive && (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 shrink-0">
+                                {folder.drive}
+                              </span>
+                            )}
                             <span className="truncate">{folder.path || folder.name}</span>
                           </span>
                           <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums shrink-0">

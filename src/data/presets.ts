@@ -11,6 +11,25 @@ export const CATEGORY_LABELS: Record<AppCategory | 'All', string> = {
   Runtimes: 'Runtime & C++',
 };
 
+export const RECOMMENDED_APP_NAMES = new Set<string>([
+  'Visual C++ 2015-2022 (x64)',
+  'Visual C++ 2015-2022 (x86)',
+  '.NET Desktop Runtime 8.0 (x64)',
+  '.NET Desktop Runtime 9.0 (x64)',
+  'Java Runtime Environment',
+  '7-Zip',
+  'VLC Media Player',
+  'Everything',
+  'Microsoft PowerToys',
+  'qBittorrent',
+  'Google Chrome',
+  'NanaZip',
+]);
+
+export function isRecommendedApp(name: string): boolean {
+  return RECOMMENDED_APP_NAMES.has(name);
+}
+
 export interface BundlePreset {
   id: string;
   name: string;
