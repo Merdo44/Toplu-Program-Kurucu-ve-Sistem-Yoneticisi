@@ -449,7 +449,8 @@ declare global {
           blockedByTamperProtection?: boolean;
           error?: string;
         }>;
-        openSecurity: () => Promise<boolean>;
+        openSecurity: (section?: 'home' | 'virus' | 'ransomware' | 'appbrowser') =>
+          Promise<boolean>;
         scan: (
           scanType: 'QuickScan' | 'FullScan' | 'CustomScan',
           customPath?: string

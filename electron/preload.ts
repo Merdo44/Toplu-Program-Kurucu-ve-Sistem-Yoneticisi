@@ -51,7 +51,8 @@ const api = {
     setRealTime: (enabled: boolean) => ipcRenderer.invoke('defender:setRealTime', enabled),
     setSetting: (setting: 'realTime' | 'ransomware' | 'cloud' | 'samples' | 'pua', enabled: boolean) =>
       ipcRenderer.invoke('defender:setSetting', setting, enabled),
-    openSecurity: () => ipcRenderer.invoke('defender:openSecurity'),
+    openSecurity: (section?: 'home' | 'virus' | 'ransomware' | 'appbrowser') =>
+      ipcRenderer.invoke('defender:openSecurity', section),
     onLog: (cb: (line: string) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, line: string) => cb(line);
       ipcRenderer.on('defender:log', handler);

@@ -20,6 +20,7 @@ import { DefenderStatus } from '../types/smp';
 import { useApp } from '../context/AppContext';
 
 type DefenderSettingKey = 'realTime' | 'ransomware' | 'cloud' | 'samples' | 'pua';
+type SecuritySection = 'home' | 'virus' | 'ransomware' | 'appbrowser';
 
 interface ProtectionToggleItem {
   key: DefenderSettingKey;
@@ -27,6 +28,8 @@ interface ProtectionToggleItem {
   description: string;
   Icon: React.ComponentType<{ className?: string }>;
   accent: string;
+  tamperLocked?: boolean;
+  securitySection?: SecuritySection;
   getValue: (s: DefenderStatus | null) => boolean;
 }
 
@@ -38,6 +41,8 @@ const PROTECTION_TOGGLES: ProtectionToggleItem[] = [
       'Kötü amaçlı yazılımların çalışmadan önce tespit edilmesini ve engellenmesini sağlar. Tamper Protection açıksa Windows Güvenliği üzerinden değiştirilmelidir.',
     Icon: ShieldCheck,
     accent: 'text-emerald-400',
+    tamperLocked: true,
+    securitySection: 'virus',
     getValue: (s) => Boolean(s?.realTimeProtectionEnabled),
   },
   {
@@ -47,6 +52,8 @@ const PROTECTION_TOGGLES: ProtectionToggleItem[] = [
       'Önemli klasörlerinizi yetkisiz uygulamalara ve fidye yazılımı şifreleme girişimlerine karşı korur.',
     Icon: Lock,
     accent: 'text-cyan-400',
+    tamperLocked: true,
+    securitySection: 'ransomware',
     getValue: (s) => Boolean(s?.controlledFolderAccess),
   },
   {
@@ -56,6 +63,7 @@ const PROTECTION_TOGGLES: ProtectionToggleItem[] = [
       'Yeni ve gelişmekte olan tehditlere karşı gerçek zamanlı bulut koruması ve daha hızlı tespit sunar.',
     Icon: Cloud,
     accent: 'text-blue-400',
+    tamperLocked: false,
     getValue: (s) => Boolean(s?.cloudProtection),
   },
   {
@@ -65,6 +73,7 @@ const PROTECTION_TOGGLES: ProtectionToggleItem[] = [
       'Şüpheli dosyaları Microsoft\'a otomatik göndererek korumanızın hızlıca güncellenmesine yardımcı olur.',
     Icon: UploadCloud,
     accent: 'text-indigo-400',
+    tamperLocked: false,
     getValue: (s) => Boolean(s?.sampleSubmission),
   },
   {
@@ -74,6 +83,8 @@ const PROTECTION_TOGGLES: ProtectionToggleItem[] = [
       'Reklam yazılımı, paketlenmiş ek araçlar ve düşük itibarlı istenmeyen yazılımları engeller.',
     Icon: ShieldBan,
     accent: 'text-amber-400',
+    tamperLocked: true,
+    securitySection: 'appbrowser',
     getValue: (s) => Boolean(s?.puaProtection),
   },
 ];
@@ -209,8 +220,8 @@ export const SecurityPage: React.FC = () => {
     }
   };
 
-  const handleOpenSecurity = async () => {
-    await window.smp?.defender.openSecurity();
+  const handleOpenSecurity = async (section: SecuritySection = 'home') => {
+    await window.smp?.defender.openSecurity(section);
   };
 
   const fmtTime = (sec: number) => {
@@ -232,7 +243,7 @@ export const SecurityPage: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={handleOpenSecurity}
+            onClick={() => handleOpenSecurity('home')}
             className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
           >
             <ExternalLink className="w-3.5 h-3.5" />
@@ -301,20 +312,29 @@ export const SecurityPage: React.FC = () => {
       {/* Tamper Protection Banner */}
       {status?.isTamperProtected && (
         <div className="rounded-2xl p-3.5 bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-200 leading-relaxed">
+            <div className="text-xs text-amber-700 dark:text-amber-200 leading-relaxed">
               <strong className="font-semibold">Kurcalamaya Karşı Koruma (Tamper Protection) etkin:</strong>{' '}
-              Gerçek Zamanlı Koruma ve PUA gibi ayarlar Windows tarafından dış uygulamalara kilitlidir. Değiştirmek için Windows Güvenliği içinden kapatabilirsiniz.
+              Windows, üçüncü parti uygulamaların <strong>Gerçek Zamanlı Koruma</strong>, <strong>Fidye Yazılımı Koruması</strong> ve <strong>PUA</strong> ayarlarını değiştirmesini engeller. Bulut Koruması ve Otomatik Örnek Gönderimi doğrudan değiştirilebilir.
             </div>
           </div>
-          <button
-            onClick={handleOpenSecurity}
-            className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-200 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            Windows Güvenliği'ni Aç
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={loadStatus}
+              className="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Durumu Yenile
+            </button>
+            <button
+              onClick={() => handleOpenSecurity('virus')}
+              className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Kurcalamaya Karşı Korumayı Yönet
+            </button>
+          </div>
         </div>
       )}
 
@@ -323,6 +343,7 @@ export const SecurityPage: React.FC = () => {
         {PROTECTION_TOGGLES.map((item) => {
           const isEnabled = item.getValue(status);
           const isBusy = togglingKey === item.key;
+          const isLocked = Boolean(status?.isTamperProtected && item.tamperLocked);
           return (
             <div
               key={item.key}
@@ -333,8 +354,14 @@ export const SecurityPage: React.FC = () => {
                   <item.Icon className={`w-4 h-4 ${isEnabled ? item.accent : 'text-[var(--text-muted)]'}`} />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold flex items-center gap-2">
+                  <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
                     <span>{item.title}</span>
+                    {isLocked && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                        <Lock className="w-2.5 h-2.5" />
+                        Tamper Korumalı
+                      </span>
+                    )}
                     {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-relaxed">
@@ -343,25 +370,47 @@ export const SecurityPage: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isEnabled}
-                aria-label={item.title}
-                disabled={status === null || togglingKey !== null}
-                onClick={() => handleToggleSetting(item)}
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                  isEnabled
-                    ? 'bg-emerald-500 border-emerald-400'
-                    : 'bg-slate-600/60 border-white/15'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                    isEnabled ? 'translate-x-6' : 'translate-x-1'
+              <div className="flex items-center gap-2.5 shrink-0">
+                {isLocked && item.securitySection && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSecurity(item.securitySection)}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1 transition"
+                  >
+                    <span>Windows'ta Aç</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isEnabled}
+                  aria-label={item.title}
+                  title={
+                    isLocked
+                      ? 'Tamper Protection etkin — bu ayar yalnızca Windows Güvenliği üzerinden değiştirilebilir.'
+                      : undefined
+                  }
+                  disabled={status === null || togglingKey !== null || isLocked}
+                  onClick={() => handleToggleSetting(item)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition ${
+                    isLocked
+                      ? 'opacity-55 cursor-not-allowed'
+                      : 'cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                  } ${
+                    isEnabled
+                      ? 'bg-emerald-500 border-emerald-400'
+                      : 'bg-slate-600/60 border-white/15'
                   }`}
-                />
-              </button>
+                >
+                  <span
+                    className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                      isEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
           );
         })}

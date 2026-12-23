@@ -29,6 +29,8 @@ const SETTING_LABELS: Record<DefenderSettingKey, string> = {
   pua: 'İstenmeyen Uygulama (PUA) Koruması',
 };
 
+const TAMPER_PROTECTED_KEYS = new Set<DefenderSettingKey>(['realTime', 'ransomware', 'pua']);
+
 let activeScanProc: ChildProcess | null = null;
 let scanCancelled = false;
 
@@ -172,6 +174,17 @@ export async function setDefenderSetting(
   error?: string;
 }> {
   const label = SETTING_LABELS[setting] || 'Windows Defender ayarı';
+
+  const before = await getDefenderStatus();
+  if (before.available && before.isTamperProtected && TAMPER_PROTECTED_KEYS.has(setting)) {
+    return {
+      success: false,
+      actualValue: readDefenderSettingValue(before, setting),
+      blockedByTamperProtection: true,
+      error: `Kurcalamaya Karşı Koruma (Tamper Protection) etkin olduğu için ${label} dış uygulamalardan değiştirilemez. Windows Güvenliği içinden değiştirin.`,
+    };
+  }
+
   let command: string;
   switch (setting) {
     case 'realTime':
@@ -205,7 +218,7 @@ export async function setDefenderSetting(
   const res = await runPowerShell(script, { timeoutMs: 20000 });
   if (res.code === 0 && res.stdout.includes('OK')) {
     // Allow Defender service a moment to apply policy, then read back the actual state.
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await new Promise((resolve) => setTimeout(resolve, 800));
     const after = await getDefenderStatus();
     const actualValue = readDefenderSettingValue(after, setting);
     if (actualValue === enabled) {
@@ -272,9 +285,19 @@ export async function setRealTimeProtection(
   return setDefenderSetting('realTime', enabled);
 }
 
-export async function openWindowsSecurity(): Promise<boolean> {
+export type WindowsSecuritySection = 'home' | 'virus' | 'ransomware' | 'appbrowser';
+
+export async function openWindowsSecurity(
+  section: WindowsSecuritySection = 'home'
+): Promise<boolean> {
+  const uriMap: Record<WindowsSecuritySection, string> = {
+    home: 'windowsdefender:',
+    virus: 'windowsdefender://threatsettings',
+    ransomware: 'windowsdefender://ransomwareprotection',
+    appbrowser: 'windowsdefender://appbrowser',
+  };
   try {
-    await shell.openExternal('windowsdefender:');
+    await shell.openExternal(uriMap[section] || uriMap.home);
     return true;
   } catch {
     return false;

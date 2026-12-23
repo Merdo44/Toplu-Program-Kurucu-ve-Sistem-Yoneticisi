@@ -109,24 +109,106 @@ function buildTextReport(
   return lines.join('\n');
 }
 
-const SpecRow: React.FC<{ label: string; value: string; mono?: boolean }> = ({
-  label,
-  value,
-  mono = false,
-}) => (
-  <div className="flex items-center gap-2 min-w-0">
-    <span className="text-[11px] font-medium text-[var(--text-secondary)] w-[112px] shrink-0 text-right truncate">
-      {label}
-    </span>
-    <div
-      className={`flex-1 min-w-0 px-2.5 py-1 rounded-md border border-[var(--border-subtle)] bg-black/[0.04] dark:bg-black/30 text-[12px] text-[var(--text-primary)] truncate ${
-        mono ? 'font-mono tracking-wide' : ''
-      }`}
-      title={value}
-    >
-      {value}
+const SMART_DESCRIPTIONS: Record<string, string> = {
+  '01': 'Disk denetleyicisinden gelen kritik donanım, yedek alan veya sıcaklık uyarı bayrağı. 0 olması sağlıklıdır.',
+  '02': 'Tüm sıcaklık sensörlerinden hesaplanan birleşik sürücü sıcaklığı.',
+  '03': 'Kalan kullanılabilir yedek NAND blok oranı (%). Eşiğin altına inmesi kritik kabul edilir.',
+  '04': 'Üreticinin belirlediği minimum yedek alan eşiği (%).',
+  '05': 'Tahmini NAND ömrü kullanım yüzdesi. 100 - Kullanma Yüzdesi = Sağlık %.',
+  '06': 'Ana bilgisayardan okunan toplam veri birimi (1 birim = 512.000 bayt).',
+  '07': 'Ana bilgisayardan yazılan toplam veri birimi (1 birim = 512.000 bayt).',
+  '08': 'Sürücüye gönderilen toplam okuma komutu sayısı.',
+  '09': 'Sürücüye gönderilen toplam yazma komutu sayısı.',
+  '0A': 'Denetleyicinin G/Ç komutlarını işlemekle meşgul olduğu toplam süre (dakika).',
+  '0B': 'Sürücünün toplam güç açma/kapama döngüsü sayısı.',
+  '0C': 'Sürücünün toplam enerjilendirilmiş (çalışır) süresi (saat).',
+  '0D': 'Düzenli kapatma komutu gelmeden gerçekleşen ani güç kesintisi sayısı.',
+  '0E': 'Okunan/yazılan veride kurtarılamayan medya ve veri bütünlüğü hatası sayısı.',
+  '0F': 'Sürücü yaşamı boyunca hata günlüğüne kaydedilen toplam kayıt sayısı.',
+  '10': 'Uyarı sıcaklık eşiğinin üzerinde geçirilen toplam süre (dakika).',
+  '11': 'Kritik sıcaklık eşiğinin üzerinde geçirilen toplam süre (dakika).',
+  '12': 'NVMe denetleyici veya birincil bölge sıcaklık sensörü (Sensör 1).',
+  '13': 'NVMe NAND bellek / ikincil bölge sıcaklık sensörü (Sensör 2).',
+  '05_ATA': 'Bozulduğu için yedek alana taşınan sektör sayısı.',
+  C5: 'Kararsız ve yeniden eşlenmeyi bekleyen sektör sayısı.',
+  C6: 'Donanım tarafından düzeltilemeyen okuma/yazma sektör sayısı.',
+  C7: 'Kablo veya SATA arayüzü kaynaklı CRC iletişim hatası sayısı.',
+  E7: 'Üretici tarafından raporlanan kalan tahmini SSD ömrü (%).',
+};
+
+function formatTrDecimal(value: number, digits = 1): string {
+  return value.toLocaleString('tr-TR', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+function formatGbWithTb(gb: number | null): string {
+  if (gb === null || !Number.isFinite(gb)) return '----';
+  const tb = gb / 1000;
+  return `${Math.round(gb).toLocaleString('tr-TR')} GB (${formatTrDecimal(tb, 1)} TB)`;
+}
+
+function formatPowerOnDuration(hours: number): string {
+  const days = Math.floor(hours / 24);
+  const remHours = Math.round(hours % 24);
+  const years = Math.floor(days / 365);
+  const months = Math.floor((days % 365) / 30);
+  const parts: string[] = [];
+  if (years > 0) parts.push(`${years} yıl`);
+  if (months > 0) parts.push(`${months} ay`);
+  const approx = parts.length > 0 ? ` (~${parts.join(' ')})` : '';
+  return `${days.toLocaleString('tr-TR')} gün ${remHours} saat${approx}`;
+}
+
+const HoverTip: React.FC<{
+  content: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  align?: 'left' | 'right' | 'center';
+}> = ({ content, children, className = '', align = 'center' }) => {
+  const alignCls =
+    align === 'right'
+      ? 'right-0'
+      : align === 'left'
+      ? 'left-0'
+      : 'left-1/2 -translate-x-1/2';
+  return (
+    <div className={`relative group ${className}`}>
+      {children}
+      {content && (
+        <div
+          role="tooltip"
+          className={`pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-150 absolute z-30 bottom-full mb-2 ${alignCls} w-max max-w-[280px] rounded-xl border border-slate-300/60 dark:border-sky-400/30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-3 py-2 text-[11px] leading-relaxed text-slate-800 dark:text-slate-100 shadow-2xl`}
+        >
+          {content}
+        </div>
+      )}
     </div>
-  </div>
+  );
+};
+
+const SpecRow: React.FC<{
+  label: string;
+  value: string;
+  mono?: boolean;
+  tooltip?: React.ReactNode;
+}> = ({ label, value, mono = false, tooltip }) => (
+  <HoverTip content={tooltip} align="right" className="w-full">
+    <div className="flex items-center gap-2 min-w-0">
+      <span className="text-[11px] font-medium text-[var(--text-secondary)] w-[112px] shrink-0 text-right truncate">
+        {label}
+      </span>
+      <div
+        className={`flex-1 min-w-0 px-2.5 py-1 rounded-md border border-[var(--border-subtle)] bg-black/[0.04] dark:bg-black/30 text-[12px] text-[var(--text-primary)] truncate ${
+          mono ? 'font-mono tracking-wide' : ''
+        } ${tooltip ? 'cursor-help hover:border-sky-500/45 transition-colors' : ''}`}
+        title={typeof tooltip === 'string' ? tooltip : value}
+      >
+        {value}
+      </div>
+    </div>
+  </HoverTip>
 );
 
 export const DiskHealthPage: React.FC = () => {
@@ -401,42 +483,90 @@ export const DiskHealthPage: React.FC = () => {
           <div className="px-6 pb-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left Column: Health & Temperature Glossy Badges */}
             <div className="lg:col-span-2 flex flex-row lg:flex-col items-center justify-center gap-4">
-              <div className="w-full max-w-[148px] text-center">
-                <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5">
-                  Sağlık Durumu
-                </div>
-                <div
-                  className={`relative overflow-hidden rounded-lg border bg-gradient-to-b py-3 px-2 ${healthCardClasses(
-                    activeDisk.healthStatus
-                  )}`}
-                >
-                  <div className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/50 to-transparent pointer-events-none" />
-                  <div className="relative text-lg font-extrabold leading-tight drop-shadow-sm">
-                    {activeDisk.healthLabel}
-                  </div>
-                  {activeDisk.healthPercent !== null && (
-                    <div className="relative text-base font-bold tabular-nums mt-0.5">
-                      {activeDisk.healthPercent} %
+              {(() => {
+                const wearAttr = activeDisk.attributes.find((a) => a.id === '05');
+                const spareAttr = activeDisk.attributes.find((a) => a.id === '03');
+                const threshAttr = activeDisk.attributes.find((a) => a.id === '04');
+                const healthTip =
+                  activeDisk.smartProtocol === 'nvme'
+                    ? `Kullanma Yüzdesi: ${wearAttr?.humanValue || '—'} · Kalan Yedek: ${
+                        spareAttr?.humanValue || '—'
+                      } (Eşik: ${threshAttr?.humanValue || '—'})`
+                    : `Durum: ${activeDisk.healthLabel}${
+                        activeDisk.healthPercent !== null ? ` (%${activeDisk.healthPercent})` : ''
+                      }`;
+                return (
+                  <HoverTip content={healthTip} align="left" className="w-full max-w-[164px]">
+                    <div className="w-full text-center cursor-help">
+                      <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5">
+                        Sağlık Durumu
+                      </div>
+                      <div
+                        className={`relative overflow-hidden rounded-lg border bg-gradient-to-b py-3.5 px-2.5 ${healthCardClasses(
+                          activeDisk.healthStatus
+                        )}`}
+                      >
+                        <div className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/50 to-transparent pointer-events-none" />
+                        <div className="relative text-lg font-extrabold leading-tight drop-shadow-sm">
+                          {activeDisk.healthLabel}
+                        </div>
+                        {activeDisk.healthPercent !== null && (
+                          <div className="relative text-3xl font-black tracking-tight tabular-nums leading-none mt-1">
+                            {activeDisk.healthPercent} %
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-              </div>
+                  </HoverTip>
+                );
+              })()}
 
-              <div className="w-full max-w-[148px] text-center">
-                <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5">
-                  Sıcaklık
-                </div>
-                <div
-                  className={`relative overflow-hidden rounded-full border bg-gradient-to-b py-2 px-3 ${tempPillClasses(
-                    activeDisk.temperatureC
-                  )}`}
-                >
-                  <div className="absolute inset-x-2 top-0 h-1/2 rounded-full bg-gradient-to-b from-white/55 to-transparent pointer-events-none" />
-                  <div className="relative text-lg font-extrabold tabular-nums">
-                    {formatTemp(activeDisk.temperatureC, tempUnit)}
-                  </div>
-                </div>
-              </div>
+              {(() => {
+                const sensorAttrs = activeDisk.attributes.filter(
+                  (a) => a.name.startsWith('Temperature Sensor')
+                );
+                const sensorText =
+                  sensorAttrs.length > 0
+                    ? sensorAttrs
+                        .map(
+                          (s, i) =>
+                            `Sensör ${i + 1}: ${
+                              s.humanValue && s.humanValue.endsWith('°C')
+                                ? formatTemp(
+                                    Number(s.humanValue.replace(/[^0-9-]/g, '')),
+                                    tempUnit
+                                  )
+                                : s.humanValue || '—'
+                            }`
+                        )
+                        .join(' · ')
+                    : '';
+                const tempTip =
+                  activeDisk.temperatureC !== null
+                    ? `${formatTemp(activeDisk.temperatureC, tempUnit === 'C' ? 'F' : 'C')}${
+                        sensorText ? ` · ${sensorText}` : ''
+                      }`
+                    : undefined;
+                return (
+                  <HoverTip content={tempTip} align="left" className="w-full max-w-[164px]">
+                    <div className="w-full text-center cursor-help">
+                      <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5">
+                        Sıcaklık
+                      </div>
+                      <div
+                        className={`relative overflow-hidden rounded-full border bg-gradient-to-b py-2 px-3 ${tempPillClasses(
+                          activeDisk.temperatureC
+                        )}`}
+                      >
+                        <div className="absolute inset-x-2 top-0 h-1/2 rounded-full bg-gradient-to-b from-white/55 to-transparent pointer-events-none" />
+                        <div className="relative text-lg font-extrabold tabular-nums">
+                          {formatTemp(activeDisk.temperatureC, tempUnit)}
+                        </div>
+                      </div>
+                    </div>
+                  </HoverTip>
+                );
+              })()}
             </div>
 
             {/* Center Column: 7 CrystalDiskInfo Spec Rows */}
@@ -456,43 +586,99 @@ export const DiskHealthPage: React.FC = () => {
 
             {/* Right Column: 5 CrystalDiskInfo Counters */}
             <div className="lg:col-span-4 space-y-1.5">
-              <SpecRow
-                label="Okunan Toplamı"
-                value={
-                  activeDisk.totalHostReadsGb !== null
-                    ? `${activeDisk.totalHostReadsGb} GB`
-                    : '----'
-                }
-                mono
-              />
-              <SpecRow
-                label="Yazılan Toplamı"
-                value={
-                  activeDisk.totalHostWritesGb !== null
-                    ? `${activeDisk.totalHostWritesGb} GB`
-                    : '----'
-                }
-                mono
-              />
-              <SpecRow label="Çevirme Oranı" value={activeDisk.rotationRate} mono />
-              <SpecRow
-                label="Çalıştırılma Sayısı"
-                value={
-                  activeDisk.powerOnCount !== null
-                    ? `${activeDisk.powerOnCount} kez`
-                    : '----'
-                }
-                mono
-              />
-              <SpecRow
-                label="Çalışma Süresi"
-                value={
+              {(() => {
+                const daysActive =
+                  activeDisk.powerOnHours && activeDisk.powerOnHours > 0
+                    ? activeDisk.powerOnHours / 24
+                    : 0;
+                const readTip =
+                  activeDisk.totalHostReadsGb !== null ? (
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-sky-600 dark:text-sky-300">
+                        Okunan Toplamı
+                      </div>
+                      <div>
+                        {formatTrDecimal(activeDisk.totalHostReadsGb / 1000, 2)} TB ·{' '}
+                        {formatTrDecimal(activeDisk.totalHostReadsGb / 1024, 2)} TiB
+                      </div>
+                      {daysActive > 0 && (
+                        <div className="text-[var(--text-muted)]">
+                          Ortalama:{' '}
+                          {formatTrDecimal(activeDisk.totalHostReadsGb / daysActive, 1)} GB/gün
+                        </div>
+                      )}
+                    </div>
+                  ) : undefined;
+                const writeTip =
+                  activeDisk.totalHostWritesGb !== null ? (
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-sky-600 dark:text-sky-300">
+                        Yazılan Toplamı
+                      </div>
+                      <div>
+                        {formatTrDecimal(activeDisk.totalHostWritesGb / 1000, 2)} TB ·{' '}
+                        {formatTrDecimal(activeDisk.totalHostWritesGb / 1024, 2)} TiB
+                      </div>
+                      {daysActive > 0 && (
+                        <div className="text-[var(--text-muted)]">
+                          Ortalama:{' '}
+                          {formatTrDecimal(activeDisk.totalHostWritesGb / daysActive, 1)} GB/gün
+                        </div>
+                      )}
+                    </div>
+                  ) : undefined;
+                const powerCountTip =
+                  activeDisk.powerOnCount !== null &&
+                  activeDisk.powerOnCount > 0 &&
                   activeDisk.powerOnHours !== null
-                    ? `${activeDisk.powerOnHours} saat`
-                    : '----'
-                }
-                mono
-              />
+                    ? `Ortalama: ~${formatTrDecimal(
+                        activeDisk.powerOnHours / activeDisk.powerOnCount,
+                        1
+                      )} saat / açılış`
+                    : undefined;
+                const powerHoursTip =
+                  activeDisk.powerOnHours !== null
+                    ? formatPowerOnDuration(activeDisk.powerOnHours)
+                    : undefined;
+
+                return (
+                  <>
+                    <SpecRow
+                      label="Okunan Toplamı"
+                      value={formatGbWithTb(activeDisk.totalHostReadsGb)}
+                      mono
+                      tooltip={readTip}
+                    />
+                    <SpecRow
+                      label="Yazılan Toplamı"
+                      value={formatGbWithTb(activeDisk.totalHostWritesGb)}
+                      mono
+                      tooltip={writeTip}
+                    />
+                    <SpecRow label="Çevirme Oranı" value={activeDisk.rotationRate} mono />
+                    <SpecRow
+                      label="Çalıştırılma Sayısı"
+                      value={
+                        activeDisk.powerOnCount !== null
+                          ? `${activeDisk.powerOnCount.toLocaleString('tr-TR')} kez`
+                          : '----'
+                      }
+                      mono
+                      tooltip={powerCountTip}
+                    />
+                    <SpecRow
+                      label="Çalışma Süresi"
+                      value={
+                        activeDisk.powerOnHours !== null
+                          ? `${activeDisk.powerOnHours.toLocaleString('tr-TR')} saat`
+                          : '----'
+                      }
+                      mono
+                      tooltip={powerHoursTip}
+                    />
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -536,10 +722,17 @@ export const DiskHealthPage: React.FC = () => {
                   ) : (
                     activeDisk.attributes.map((attr) => {
                       const rawDisplay = rawMode === 'hex' ? attr.rawHex : attr.rawDec;
+                      const attrDesc =
+                        SMART_DESCRIPTIONS[
+                          activeDisk.smartProtocol === 'ata' && attr.id === '05'
+                            ? '05_ATA'
+                            : attr.id
+                        ];
                       return (
                         <tr
                           key={attr.id}
-                          className="hover:bg-sky-500/[0.08] transition-colors"
+                          title={attrDesc || attr.name}
+                          className="hover:bg-sky-500/[0.08] transition-colors cursor-help"
                         >
                           <td className="py-1.5 pl-4 pr-2 text-center">
                             <StatusOrb status={attr.status} size="sm" />

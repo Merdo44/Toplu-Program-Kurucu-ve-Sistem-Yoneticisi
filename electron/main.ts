@@ -336,7 +336,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('defender:setSetting', (_e, setting: DefenderSettingKey, enabled: boolean) =>
     setDefenderSetting(setting, Boolean(enabled))
   );
-  ipcMain.handle('defender:openSecurity', () => openWindowsSecurity());
+  ipcMain.handle(
+    'defender:openSecurity',
+    (_e, section?: 'home' | 'virus' | 'ransomware' | 'appbrowser') => openWindowsSecurity(section)
+  );
 
   // Native icon extraction
   const extractIconViaPowerShell = async (targetPath: string): Promise<string | null> => {
