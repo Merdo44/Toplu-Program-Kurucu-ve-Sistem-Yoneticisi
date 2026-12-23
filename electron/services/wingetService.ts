@@ -1,4 +1,5 @@
 import { ChildProcess } from 'child_process';
+import { app } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -672,14 +673,77 @@ function cleanupShortcutSnapshot(snapshot: DesktopShortcutSnapshot | null): void
   }
 }
 
-const confirmedUpToDateIds = new Set<string>();
+interface UpgradedCacheEntry {
+  availableVersion: string;
+  upgradedAt: number;
+}
+
+const lastKnownAvailableVersions = new Map<string, string>();
+let upgradedCacheLoaded = false;
+let upgradedVersionCache: Record<string, UpgradedCacheEntry> = {};
+
+function getUpgradedCachePath(): string | null {
+  try {
+    if (app && typeof app.getPath === 'function') {
+      return path.join(app.getPath('userData'), 'upgraded-cache.json');
+    }
+  } catch {}
+  return null;
+}
+
+function loadUpgradedCache(): Record<string, UpgradedCacheEntry> {
+  if (upgradedCacheLoaded) return upgradedVersionCache;
+  upgradedCacheLoaded = true;
+  const cachePath = getUpgradedCachePath();
+  if (!cachePath) return upgradedVersionCache;
+  try {
+    if (fs.existsSync(cachePath)) {
+      const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        upgradedVersionCache = parsed as Record<string, UpgradedCacheEntry>;
+      }
+    }
+  } catch {
+    upgradedVersionCache = {};
+  }
+  return upgradedVersionCache;
+}
+
+function saveUpgradedCache(): void {
+  const cachePath = getUpgradedCachePath();
+  if (!cachePath) return;
+  try {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    fs.writeFileSync(cachePath, JSON.stringify(upgradedVersionCache, null, 2), 'utf8');
+  } catch {}
+}
+
+function recordUpgradedId(id: string): void {
+  const key = id.toLowerCase();
+  const cache = loadUpgradedCache();
+  cache[key] = {
+    availableVersion: lastKnownAvailableVersions.get(key) || '*',
+    upgradedAt: Date.now(),
+  };
+  saveUpgradedCache();
+}
+
+function clearUpgradedId(id: string): void {
+  const key = id.toLowerCase();
+  const cache = loadUpgradedCache();
+  if (key in cache) {
+    delete cache[key];
+    saveUpgradedCache();
+  }
+}
 
 function parseWingetTableIds(
   output: string,
   skipUnknownVersion = false
-): { ids: string[]; names: string[] } {
+): { ids: string[]; names: string[]; availableVersions: Record<string, string> } {
   const ids = new Set<string>();
   const names = new Set<string>();
+  const availableVersions: Record<string, string> = {};
   const lines = output.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   let headerIdx = -1;
   let idStart = -1;
@@ -699,7 +763,7 @@ function parseWingetTableIds(
     }
   }
 
-  if (headerIdx === -1) return { ids: [], names: [] };
+  if (headerIdx === -1) return { ids: [], names: [], availableVersions: {} };
 
   for (let i = headerIdx + 2; i < lines.length; i++) {
     const line = lines[i];
@@ -727,13 +791,19 @@ function parseWingetTableIds(
 
     if (idToken && isValidPackageId(idToken) && !idToken.startsWith('---')) {
       ids.add(idToken);
+      if (availableStart !== -1 && line.length > availableStart) {
+        const availToken = line.slice(availableStart).trim().split(/\s+/)[0]?.trim();
+        if (availToken) {
+          availableVersions[idToken.toLowerCase()] = availToken;
+        }
+      }
     }
     if (namePart && namePart.length > 1) {
       names.add(namePart);
     }
   }
 
-  return { ids: Array.from(ids), names: Array.from(names) };
+  return { ids: Array.from(ids), names: Array.from(names), availableVersions };
 }
 
 export async function getInstalledAndUpgradable(): Promise<InstalledStatusResult> {
@@ -761,10 +831,30 @@ export async function getInstalledAndUpgradable(): Promise<InstalledStatusResult
     if (typeof n === 'string' && n.trim()) allInstalledNames.add(n.trim());
   }
 
+  for (const [k, v] of Object.entries(upgradeParsed.availableVersions)) {
+    lastKnownAvailableVersions.set(k, v);
+  }
+  const cache = loadUpgradedCache();
+  let cacheDirty = false;
+  const filteredUpgradableIds = upgradeParsed.ids.filter((id) => {
+    const key = id.toLowerCase();
+    const cached = cache[key];
+    if (!cached) return true;
+    const curAvail = upgradeParsed.availableVersions[key];
+    if (cached.availableVersion === '*' || (curAvail && cached.availableVersion === curAvail)) {
+      return false;
+    }
+    // A newer version has been released since the last upgrade — prune stale entry.
+    delete cache[key];
+    cacheDirty = true;
+    return true;
+  });
+  if (cacheDirty) saveUpgradedCache();
+
   return {
     installedIds: Array.from(allInstalledIds),
     installedNames: Array.from(allInstalledNames),
-    upgradableIds: upgradeParsed.ids.filter((id) => !confirmedUpToDateIds.has(id.toLowerCase())),
+    upgradableIds: filteredUpgradableIds,
     checkedAt: new Date().toISOString(),
   };
 }
@@ -1381,6 +1471,11 @@ export async function runBatchOperation(
     }
 
     if (classification.kind === 'done') {
+      if (operation === 'upgrade') {
+        recordUpgradedId(targetId);
+      } else if (operation === 'uninstall') {
+        clearUpgradedId(targetId);
+      }
       succeeded.push(item.name);
       const msg = `✓ ${item.name} tamamlandı.`;
       onProgress({
@@ -1398,7 +1493,7 @@ export async function runBatchOperation(
       });
     } else if (classification.kind === 'warning') {
       if (operation === 'upgrade' && classification.signedCode === -1978335189) {
-        confirmedUpToDateIds.add(targetId.toLowerCase());
+        recordUpgradedId(targetId);
       }
       if (classification.pushToSucceeded) {
         succeeded.push(item.name);
