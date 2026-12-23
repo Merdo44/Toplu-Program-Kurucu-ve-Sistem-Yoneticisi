@@ -1,4 +1,6 @@
 import { shell } from 'electron';
+import fs from 'fs';
+import path from 'path';
 import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
 
 export interface DriverEntry {
@@ -288,4 +290,145 @@ export async function openWindowsOptionalUpdates(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export interface DriverBackupResult {
+  success: boolean;
+  count: number;
+  totalBytes: number;
+  destDir: string;
+  error?: string;
+}
+
+export interface DriverRestoreResult {
+  success: boolean;
+  message: string;
+  error?: string;
+}
+
+export async function backupDrivers(
+  destDir: string,
+  onLog: (line: string) => void
+): Promise<DriverBackupResult> {
+  const base = (destDir || '').trim();
+  if (!base || !fs.existsSync(base)) {
+    return {
+      success: false,
+      count: 0,
+      totalBytes: 0,
+      destDir: base,
+      error: 'Geçerli bir hedef klasör seçin.',
+    };
+  }
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const targetDir = path.join(base, `SMP-DriverBackup-${dateStamp}`);
+  try {
+    fs.mkdirSync(targetDir, { recursive: true });
+  } catch (err) {
+    return {
+      success: false,
+      count: 0,
+      totalBytes: 0,
+      destDir: targetDir,
+      error: (err as Error).message,
+    };
+  }
+
+  onLog(`Sürücüler yedekleniyor: ${targetDir}`);
+  const escapedTarget = targetDir.replace(/'/g, "''");
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    try {
+      $exported = Export-WindowsDriver -Online -Destination '${escapedTarget}' -ErrorAction Stop
+      $count = @($exported).Count
+      $bytes = (Get-ChildItem -LiteralPath '${escapedTarget}' -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+      if (-not $bytes) { $bytes = 0 }
+      [PSCustomObject]@{
+        success = $true
+        count = [int]$count
+        totalBytes = [int64]$bytes
+        destDir = '${escapedTarget}'
+      } | ConvertTo-Json -Compress
+    } catch {
+      [PSCustomObject]@{
+        success = $false
+        count = 0
+        totalBytes = 0
+        destDir = '${escapedTarget}'
+        error = [string]$_.Exception.Message
+      } | ConvertTo-Json -Compress
+    }
+  `;
+
+  let jsonLine = '';
+  const res = await runPowerShell(script, {
+    timeoutMs: 300000,
+    onStdoutLine: (line) => {
+      if (line.trim().startsWith('{')) jsonLine = line.trim();
+      else if (line.trim()) onLog(line.trim());
+    },
+    onStderrLine: (line) => onLog(`STDERR: ${line}`),
+  });
+
+  const parsed = parsePsJson<DriverBackupResult>(jsonLine || res.stdout, {
+    success: false,
+    count: 0,
+    totalBytes: 0,
+    destDir: targetDir,
+    error: res.stderr.trim() || 'Sürücü yedekleme başarısız (Yönetici yetkisi gerekli).',
+  });
+  if (parsed.success) {
+    onLog(`✓ ${parsed.count} sürücü paketi başarıyla yedeklendi.`);
+  } else {
+    onLog(`✗ Hata: ${parsed.error || 'Bilinmeyen hata'}`);
+  }
+  return parsed;
+}
+
+export async function restoreDrivers(
+  sourceDir: string,
+  onLog: (line: string) => void
+): Promise<DriverRestoreResult> {
+  const src = (sourceDir || '').trim();
+  if (!src || !fs.existsSync(src)) {
+    return { success: false, message: '', error: 'Geçerli bir yedek klasörü seçin.' };
+  }
+
+  onLog(`Sürücü yedeği taranıyor: ${src}`);
+  const escapedSrc = src.replace(/'/g, "''");
+  const script = `
+    $ErrorActionPreference = 'Continue'
+    $infs = @(Get-ChildItem -LiteralPath '${escapedSrc}' -Filter '*.inf' -Recurse -File -ErrorAction SilentlyContinue)
+    if ($infs.Count -eq 0) {
+      Write-Output 'NO_INF'
+      exit 1
+    }
+    Write-Output "FOUND_INF:$($infs.Count)"
+    pnputil /add-driver "${src.replace(/"/g, '')}\\*.inf" /subdirs /install
+  `;
+
+  const res = await runPowerShell(script, {
+    timeoutMs: 300000,
+    onStdoutLine: (line) => {
+      const t = line.trim();
+      if (!t) return;
+      if (t === 'NO_INF') onLog('✗ Seçilen klasörde .inf sürücü dosyası bulunamadı.');
+      else if (t.startsWith('FOUND_INF:')) onLog(`${t.slice(10)} adet sürücü (.inf) bulundu, yükleniyor...`);
+      else onLog(t);
+    },
+    onStderrLine: (line) => onLog(`STDERR: ${line}`),
+  });
+
+  if (res.stdout.includes('NO_INF')) {
+    return { success: false, message: '', error: 'Seçilen klasörde .inf sürücü dosyası bulunamadı.' };
+  }
+  if (res.code === 0) {
+    onLog('✓ Sürücü geri yükleme işlemi tamamlandı.');
+    return { success: true, message: 'Sürücüler başarıyla yüklendi.' };
+  }
+  return {
+    success: false,
+    message: '',
+    error: res.stderr.trim() || 'Bazı sürücüler yüklenemedi (Yönetici yetkisi gerekli).',
+  };
 }

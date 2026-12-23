@@ -15,9 +15,18 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { CleanerScanReport, LargeFileCategory, LargeFileEntry } from '../types/smp';
+import { CleanerScanReport, LargeFileCategory, LargeFileEntry, TreemapNode } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
+
+const TREEMAP_COLORS = [
+  'from-blue-600/80 to-indigo-700/80 border-blue-400/40',
+  'from-cyan-600/80 to-teal-700/80 border-cyan-400/40',
+  'from-violet-600/80 to-purple-700/80 border-violet-400/40',
+  'from-emerald-600/80 to-green-700/80 border-emerald-400/40',
+  'from-amber-600/80 to-orange-700/80 border-amber-400/40',
+  'from-rose-600/80 to-pink-700/80 border-rose-400/40',
+];
 
 const MIN_FOLDER_BYTES = 100 * 1024 * 1024; // 100 MB
 
@@ -60,6 +69,37 @@ export const CleanerPage: React.FC = () => {
   const [selectedGame, setSelectedGame] = useState<string>('all');
   const [scanningLarge, setScanningLarge] = useState(false);
   const [trashingPath, setTrashingPath] = useState<string | null>(null);
+  const [treemapPath, setTreemapPath] = useState('C:\\');
+  const [treemapNodes, setTreemapNodes] = useState<TreemapNode[]>([]);
+  const [scanningTreemap, setScanningTreemap] = useState(false);
+
+  const handleScanTreemap = async (targetPath?: string) => {
+    if (!window.smp?.cleaner?.scanTreemap) return;
+    const nextPath = targetPath ?? treemapPath;
+    setScanningTreemap(true);
+    try {
+      const nodes = await window.smp.cleaner.scanTreemap(nextPath);
+      setTreemapPath(nextPath);
+      setTreemapNodes(Array.isArray(nodes) ? nodes : []);
+    } catch {
+      pushToast('Disk haritası taranamadı', 'error');
+    } finally {
+      setScanningTreemap(false);
+    }
+  };
+
+  const treemapUpPath = useMemo(() => {
+    const clean = treemapPath.replace(/[\\/]+$/, '');
+    if (clean.length <= 2) return null;
+    const idx = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'));
+    if (idx <= 2) return `${clean.slice(0, 2)}\\`;
+    return clean.slice(0, idx);
+  }, [treemapPath]);
+
+  const totalTreemapBytes = useMemo(
+    () => treemapNodes.reduce((acc, n) => acc + (n.bytes || 0), 0),
+    [treemapNodes]
+  );
 
   const handleScanLargeFiles = async (overrideMb?: number) => {
     if (!window.smp?.cleaner) return;
@@ -773,6 +813,96 @@ export const CleanerPage: React.FC = () => {
             </div>
           );
         })()}
+      </div>
+
+      {/* Visual Disk Map (WizTree Treemap) */}
+      <div className="glass-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-display font-bold flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-cyan-400" />
+              <span>Görsel Disk Haritası (WizTree Treemap)</span>
+            </h2>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5 font-mono truncate max-w-xl">
+              {treemapPath}
+              {totalTreemapBytes > 0 ? ` · ${formatBytes(totalTreemapBytes)}` : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['C:\\', 'D:\\', 'E:\\'].map((drv) => (
+              <button
+                key={drv}
+                onClick={() => handleScanTreemap(drv)}
+                disabled={scanningTreemap}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border transition ${
+                  treemapPath.toUpperCase().startsWith(drv.slice(0, 2))
+                    ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                    : 'glass-card text-[var(--text-secondary)]'
+                }`}
+              >
+                {drv.slice(0, 2)}
+              </button>
+            ))}
+            {treemapUpPath && (
+              <button
+                onClick={() => handleScanTreemap(treemapUpPath)}
+                disabled={scanningTreemap}
+                className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:border-cyan-500/40"
+              >
+                ↑ Yukarı
+              </button>
+            )}
+            <button
+              onClick={() => handleScanTreemap()}
+              disabled={scanningTreemap}
+              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {scanningTreemap ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+              Haritayı Tara
+            </button>
+          </div>
+        </div>
+
+        {treemapNodes.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {treemapNodes.slice(0, 14).map((node, i) => {
+              const pct = totalTreemapBytes > 0 ? Math.max(2, (node.bytes / totalTreemapBytes) * 100) : 10;
+              const basisPct = Math.min(100, Math.max(14, Math.round(pct * 1.6)));
+              const colorCls = TREEMAP_COLORS[i % TREEMAP_COLORS.length];
+              return (
+                <div
+                  key={`${node.path}-${i}`}
+                  onClick={() => {
+                    if (!node.isFileGroup) handleScanTreemap(node.path);
+                  }}
+                  title={`${node.path} — ${formatBytes(node.bytes)} (%${pct.toFixed(1)})`}
+                  style={{ flexBasis: `${basisPct}%`, flexGrow: Math.max(1, Math.round(pct)) }}
+                  className={`rounded-xl border bg-gradient-to-br ${colorCls} text-white p-3 min-w-[130px] flex flex-col justify-between gap-2 transition hover:brightness-110 ${
+                    node.isFileGroup ? 'cursor-default opacity-90' : 'cursor-pointer'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-xs font-bold truncate">{node.name}</span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.smp?.cleaner.revealFile(node.path);
+                      }}
+                      title="Klasörde Aç"
+                      className="p-1 rounded-md bg-black/25 hover:bg-black/40 shrink-0"
+                    >
+                      <FolderOpen className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2 text-[11px] font-mono">
+                    <span className="font-bold">{formatBytes(node.bytes)}</span>
+                    <span className="opacity-85">%{pct.toFixed(1)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

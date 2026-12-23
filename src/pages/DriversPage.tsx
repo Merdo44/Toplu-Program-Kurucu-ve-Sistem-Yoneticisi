@@ -68,6 +68,47 @@ export const DriversPage: React.FC = () => {
   const [selectedUpdateIds, setSelectedUpdateIds] = useState<Set<string>>(new Set());
   const [updateLogs, setUpdateLogs] = useState<string[]>([]);
   const logContainerRef = useRef<HTMLDivElement>(null);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [lastBackupInfo, setLastBackupInfo] = useState<{ count: number; totalBytes: number; destDir: string } | null>(null);
+
+  const handleBackupDrivers = async () => {
+    if (!window.smp?.system?.selectFolder || !window.smp?.drivers?.backup) return;
+    const folder = await window.smp.system.selectFolder();
+    if (!folder) return;
+    setBackingUp(true);
+    setUpdateLogs([]);
+    try {
+      const res = await window.smp.drivers.backup(folder);
+      if (res.success) {
+        setLastBackupInfo({ count: res.count, totalBytes: res.totalBytes, destDir: res.destDir });
+        pushToast('Sürücü yedeği tamamlandı', 'success', `${res.count} sürücü (${formatBytes(res.totalBytes)}) kaydedildi.`);
+      } else {
+        pushToast('Yedekleme başarısız', 'error', res.error);
+      }
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const handleRestoreDrivers = async () => {
+    if (!window.smp?.system?.selectFolder || !window.smp?.drivers?.restore) return;
+    const folder = await window.smp.system.selectFolder();
+    if (!folder) return;
+    setRestoring(true);
+    setUpdateLogs([]);
+    try {
+      const res = await window.smp.drivers.restore(folder);
+      if (res.success) {
+        pushToast('Sürücüler geri yüklendi', 'success', res.message);
+        await loadDrivers();
+      } else {
+        pushToast('Geri yükleme başarısız', 'error', res.error);
+      }
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   const loadDrivers = async (notify = false) => {
     if (!window.smp) return;
@@ -302,6 +343,39 @@ export const DriversPage: React.FC = () => {
             className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Yenile
+          </button>
+        </div>
+      </div>
+
+      {/* Driver Backup & Restore Center */}
+      <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold flex items-center gap-2">
+            <Download className="w-4 h-4 text-emerald-500" />
+            <span>Sürücü Yedekleme & Geri Yükleme Merkezi</span>
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            {lastBackupInfo
+              ? `Son yedek: ${lastBackupInfo.count} sürücü (${formatBytes(lastBackupInfo.totalBytes)}) · ${lastBackupInfo.destDir}`
+              : 'Format öncesi tüm sürücüleri tek klasöre yedekleyin (Export-WindowsDriver) veya yedekten yükleyin (pnputil).'}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleBackupDrivers}
+            disabled={backingUp || restoring}
+            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+          >
+            {backingUp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            Tüm Sürücüleri Yedekle
+          </button>
+          <button
+            onClick={handleRestoreDrivers}
+            disabled={backingUp || restoring}
+            className="glass-card px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 disabled:opacity-50 transition"
+          >
+            {restoring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            Yedekten Geri Yükle
           </button>
         </div>
       </div>

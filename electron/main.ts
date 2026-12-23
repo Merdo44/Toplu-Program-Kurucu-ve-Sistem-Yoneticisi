@@ -10,7 +10,24 @@ import {
   runBatchOperation,
 } from './services/wingetService';
 import { getSystemTelemetry, isRunningAsAdmin, MonitorDetail } from './services/systemService';
-import { cleanSelectedCategories, scanCleanerCategories, scanLargeFiles } from './services/cleanerService';
+import {
+  cleanSelectedCategories,
+  scanCleanerCategories,
+  scanLargeFiles,
+  scanTreemapFolder,
+} from './services/cleanerService';
+import {
+  cleanStandbyMemory,
+  getProcessList,
+  getSensorSnapshot,
+  killProcess,
+} from './services/monitorService';
+import {
+  applyPrivacyProfile,
+  getPrivacyState,
+  setPrivacyToggle,
+  setServiceState,
+} from './services/privacyService';
 import {
   addCustomGame,
   clearNvidiaShaderCache,
@@ -27,6 +44,7 @@ import {
 } from './services/optimizerService';
 import {
   DnsPreset,
+  getActiveConnections,
   getNetworkAndRepairState,
   openSystemRestoreUi,
   RepairTool,
@@ -47,10 +65,12 @@ import {
   updateDefenderSignatures,
 } from './services/defenderService';
 import {
+  backupDrivers,
   getDriverHealthAndUpdates,
   getSystemDrivers,
   installDriverUpdates,
   openWindowsOptionalUpdates,
+  restoreDrivers,
 } from './services/driverService';
 import { getStartupItems, StartupItem, toggleStartupItem } from './services/startupService';
 import { getDiskHealthList } from './services/diskHealthService';
@@ -343,6 +363,27 @@ function registerIpcHandlers(): void {
   ipcMain.handle('cleaner:scanLargeFiles', (_e, minSizeMb?: number) =>
     scanLargeFiles(typeof minSizeMb === 'number' ? minSizeMb : 100)
   );
+  ipcMain.handle('cleaner:scanTreemap', (_e, rootPath: string) => scanTreemapFolder(rootPath));
+
+  // Monitor (Sensors, Processes & RAM Cleaner)
+  ipcMain.handle('monitor:sensors', () => getSensorSnapshot());
+  ipcMain.handle('monitor:processes', () => getProcessList());
+  ipcMain.handle('monitor:killProcess', (_e, pid: number) => killProcess(pid));
+  ipcMain.handle('monitor:cleanRam', () => cleanStandbyMemory());
+
+  // Privacy & Windows Services
+  ipcMain.handle('privacy:state', () => getPrivacyState());
+  ipcMain.handle('privacy:setToggle', (_e, id: string, enabled: boolean) =>
+    setPrivacyToggle(id, Boolean(enabled))
+  );
+  ipcMain.handle('privacy:applyProfile', (_e, profile: 'recommended' | 'default') =>
+    applyPrivacyProfile(profile === 'default' ? 'default' : 'recommended')
+  );
+  ipcMain.handle(
+    'privacy:setService',
+    (_e, name: string, action: 'start' | 'stop' | 'disable' | 'manual' | 'auto') =>
+      setServiceState(name, action)
+  );
   ipcMain.handle('cleaner:revealFile', (_e, filePath: string) => {
     if (typeof filePath === 'string' && filePath && fs.existsSync(filePath)) {
       shell.showItemInFolder(filePath);
@@ -462,6 +503,7 @@ function registerIpcHandlers(): void {
     runSpeedTest((ev) => mainWindow?.webContents.send('network:speedProgress', ev))
   );
   ipcMain.handle('network:diagnose', () => runSystemDiagnostics());
+  ipcMain.handle('network:connections', () => getActiveConnections());
   ipcMain.handle('network:openRestoreUi', () => openSystemRestoreUi());
   ipcMain.handle('network:runRepair', (_e, tool: RepairTool) =>
     runRepairTool(tool, (line) => mainWindow?.webContents.send('network:log', line))
@@ -597,6 +639,12 @@ function registerIpcHandlers(): void {
   ipcMain.handle('drivers:checkUpdates', () => getDriverHealthAndUpdates());
   ipcMain.handle('drivers:installUpdates', (_e, updateIds: string[]) =>
     installDriverUpdates(updateIds, (line) => mainWindow?.webContents.send('drivers:log', line))
+  );
+  ipcMain.handle('drivers:backup', (_e, destDir: string) =>
+    backupDrivers(destDir, (line) => mainWindow?.webContents.send('drivers:log', line))
+  );
+  ipcMain.handle('drivers:restore', (_e, sourceDir: string) =>
+    restoreDrivers(sourceDir, (line) => mainWindow?.webContents.send('drivers:log', line))
   );
   ipcMain.handle('drivers:openOptionalUpdates', () => openWindowsOptionalUpdates());
   ipcMain.handle('drivers:export', async (_e, content: string, ext: 'json' | 'csv') => {

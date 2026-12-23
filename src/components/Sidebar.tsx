@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import {
+  Activity,
   LayoutDashboard,
   Package,
   Trash2,
@@ -9,6 +10,7 @@ import {
   Gauge,
   Wifi,
   Shield,
+  SlidersHorizontal,
   Cpu,
   Power,
   Settings,
@@ -30,9 +32,11 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'uninstaller', label: 'Derin Kaldırıcı', icon: Trash2 },
   { id: 'cleaner', label: 'Disk Temizleyici', icon: Sparkles },
   { id: 'diskHealth', label: 'Disk Sağlığı', icon: HardDrive },
+  { id: 'monitor', label: 'Sistem İzleyici', icon: Activity },
   { id: 'optimizer', label: 'Optimizasyon', icon: Gauge },
   { id: 'network', label: 'Ağ & Onarım', icon: Wifi },
   { id: 'security', label: 'Güvenlik', icon: Shield },
+  { id: 'privacy', label: 'Gizlilik & Servisler', icon: SlidersHorizontal },
   { id: 'drivers', label: 'Sürücüler', icon: Cpu },
   { id: 'startup', label: 'Başlangıç', icon: Power },
   { id: 'settings', label: 'Ayarlar', icon: Settings },

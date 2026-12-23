@@ -30,6 +30,7 @@ import {
   RepairTool,
   SpeedTestProgressEvent,
   SpeedTestResult,
+  TcpConnectionEntry,
 } from '../types/smp';
 import { useApp } from '../context/AppContext';
 
@@ -241,6 +242,45 @@ export const NetworkPage: React.FC = () => {
   const [logs, setLogs] = useState<string[]>([]);
   const [repairPercent, setRepairPercent] = useState<number | null>(null);
   const [lastRepairNotice, setLastRepairNotice] = useState<string | null>(null);
+  const [connections, setConnections] = useState<TcpConnectionEntry[]>([]);
+  const [loadingConns, setLoadingConns] = useState(false);
+  const [connFilter, setConnFilter] = useState<'ALL' | 'Established' | 'Listen'>('ALL');
+  const [connQuery, setConnQuery] = useState('');
+
+  const handleLoadConnections = async () => {
+    if (!window.smp?.network?.connections) return;
+    setLoadingConns(true);
+    try {
+      const list = await window.smp.network.connections();
+      setConnections(Array.isArray(list) ? list : []);
+    } catch {
+      pushToast('Ağ bağlantıları okunamadı', 'error');
+    } finally {
+      setLoadingConns(false);
+    }
+  };
+
+  const handleKillConnProc = async (conn: TcpConnectionEntry) => {
+    if (!window.smp?.monitor?.killProcess) return;
+    const ok = window.confirm(`"${conn.processName}" (PID: ${conn.pid}) sürecini sonlandırmak istiyor musunuz?`);
+    if (!ok) return;
+    const res = await window.smp.monitor.killProcess(conn.pid);
+    if (res.success) {
+      setConnections((prev) => prev.filter((c) => c.pid !== conn.pid));
+      pushToast('Süreç sonlandırıldı', 'success', conn.processName);
+    } else {
+      pushToast('Süreç sonlandırılamadı', 'error', res.error);
+    }
+  };
+
+  const filteredConnections = connections.filter((c) => {
+    if (connFilter !== 'ALL' && c.state !== connFilter) return false;
+    const q = connQuery.trim().toLowerCase();
+    if (!q) return true;
+    return `${c.processName} ${c.pid} ${c.localAddress}:${c.localPort} ${c.remoteAddress}:${c.remotePort}`
+      .toLowerCase()
+      .includes(q);
+  });
   const logBoxRef = useRef<HTMLDivElement>(null);
   const [speedResult, setSpeedResult] = useState<SpeedTestResult | null>(null);
   const [speedLive, setSpeedLive] = useState<SpeedTestProgressEvent | null>(null);
@@ -896,6 +936,104 @@ export const NetworkPage: React.FC = () => {
               ))}
             </div>
           </div>
+        )}
+      </div>
+
+      {/* Live TCP Connections & Port Monitor (TCPView) */}
+      <div className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-semibold flex items-center gap-2">
+              <Activity className="w-4 h-4 text-cyan-400" />
+              <span>Canlı Ağ Bağlantıları & Port Monitörü (TCPView)</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              Hangi uygulamanın hangi IP ve porta bağlandığını görün, gerekirse süreci sonlandırın
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['ALL', 'Established', 'Listen'] as const).map((st) => (
+              <button
+                key={st}
+                onClick={() => setConnFilter(st)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                  connFilter === st
+                    ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                    : 'glass-card text-[var(--text-secondary)]'
+                }`}
+              >
+                {st === 'ALL' ? 'Tümü' : st === 'Established' ? 'ESTABLISHED' : 'LISTEN'}
+              </button>
+            ))}
+            <button
+              onClick={handleLoadConnections}
+              disabled={loadingConns}
+              className="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingConns ? 'animate-spin' : ''}`} />
+              Bağlantıları Tara
+            </button>
+          </div>
+        </div>
+
+        {connections.length > 0 && (
+          <>
+            <input
+              value={connQuery}
+              onChange={(e) => setConnQuery(e.target.value)}
+              spellCheck={false}
+              placeholder="Süreç, IP veya port ara..."
+              className="glass-card px-3 py-1.5 rounded-xl text-xs outline-none w-full max-w-sm focus:ring-2 focus:ring-cyan-500/40"
+            />
+            <div className="max-h-72 overflow-y-auto rounded-xl border border-[var(--border-subtle)]">
+              <table className="w-full text-[11px] text-left">
+                <thead className="sticky top-0 bg-[var(--bg-panel)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="py-2 px-3">Uygulama</th>
+                    <th className="py-2 px-2">PID</th>
+                    <th className="py-2 px-2">Yerel</th>
+                    <th className="py-2 px-2">Uzak</th>
+                    <th className="py-2 px-2">Durum</th>
+                    <th className="py-2 px-3 text-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredConnections.map((c, idx) => (
+                    <tr
+                      key={`${c.pid}-${c.localPort}-${c.remoteAddress}-${c.remotePort}-${idx}`}
+                      className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-white/[0.03]"
+                    >
+                      <td className="py-1.5 px-3 font-semibold truncate max-w-[160px]">{c.processName}</td>
+                      <td className="py-1.5 px-2 font-mono text-[var(--text-muted)]">{c.pid}</td>
+                      <td className="py-1.5 px-2 font-mono">{c.localAddress}:{c.localPort}</td>
+                      <td className="py-1.5 px-2 font-mono">{c.remoteAddress}:{c.remotePort}</td>
+                      <td className="py-1.5 px-2">
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] border font-medium ${
+                            c.state === 'Established'
+                              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-blue-500/15 border-blue-500/30 text-blue-700 dark:text-blue-300'
+                          }`}
+                        >
+                          {c.state}
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-3 text-right">
+                        {c.pid > 4 && (
+                          <button
+                            onClick={() => handleKillConnProc(c)}
+                            className="px-2 py-0.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-[10px] font-semibold"
+                          >
+                            Sonlandır
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

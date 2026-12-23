@@ -736,3 +736,53 @@ export async function runSystemDiagnostics(): Promise<DiagnosticFinding[]> {
 
   return findings;
 }
+
+export interface TcpConnectionEntry {
+  pid: number;
+  processName: string;
+  exePath: string;
+  localAddress: string;
+  localPort: number;
+  remoteAddress: string;
+  remotePort: number;
+  state: 'Established' | 'Listen' | 'TimeWait' | 'CloseWait' | string;
+}
+
+export async function getActiveConnections(): Promise<TcpConnectionEntry[]> {
+  const script = `
+    $ErrorActionPreference = 'SilentlyContinue'
+    $procMap = @{}
+    Get-Process | ForEach-Object {
+      $p = ''
+      try { $p = $_.Path } catch {}
+      $procMap[[int]$_.Id] = @{ name = [string]$_.ProcessName; path = if ($p) { [string]$p } else { '' } }
+    }
+    $conns = Get-NetTCPConnection -State Established,Listen,TimeWait,CloseWait -ErrorAction SilentlyContinue |
+      Sort-Object @{ Expression = {
+        switch ($_.State) {
+          'Established' { 0 }
+          'Listen' { 1 }
+          default { 2 }
+        }
+      }}, LocalPort |
+      Select-Object -First 150 |
+      ForEach-Object {
+        $info = $procMap[[int]$_.OwningProcess]
+        [PSCustomObject]@{
+          pid = [int]$_.OwningProcess
+          processName = if ($info) { $info.name } else { "PID $($_.OwningProcess)" }
+          exePath = if ($info) { $info.path } else { '' }
+          localAddress = [string]$_.LocalAddress
+          localPort = [int]$_.LocalPort
+          remoteAddress = [string]$_.RemoteAddress
+          remotePort = [int]$_.RemotePort
+          state = [string]$_.State
+        }
+      }
+    @($conns) | ConvertTo-Json -Compress
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 12000 });
+  const parsed = parsePsJson<TcpConnectionEntry[] | TcpConnectionEntry | null>(res.stdout, []);
+  const arr = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  return arr.filter((c) => c && typeof c.localPort === 'number');
+}

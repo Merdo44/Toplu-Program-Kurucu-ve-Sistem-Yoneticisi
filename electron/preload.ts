@@ -42,8 +42,23 @@ const api = {
     scan: () => ipcRenderer.invoke('cleaner:scan'),
     clean: (ids: string[]) => ipcRenderer.invoke('cleaner:clean', ids),
     scanLargeFiles: (minSizeMb?: number) => ipcRenderer.invoke('cleaner:scanLargeFiles', minSizeMb),
+    scanTreemap: (rootPath: string) => ipcRenderer.invoke('cleaner:scanTreemap', rootPath),
     revealFile: (filePath: string) => ipcRenderer.invoke('cleaner:revealFile', filePath),
     trashFile: (filePath: string) => ipcRenderer.invoke('cleaner:trashFile', filePath),
+  },
+  monitor: {
+    sensors: () => ipcRenderer.invoke('monitor:sensors'),
+    processes: () => ipcRenderer.invoke('monitor:processes'),
+    killProcess: (pid: number) => ipcRenderer.invoke('monitor:killProcess', pid),
+    cleanRam: () => ipcRenderer.invoke('monitor:cleanRam'),
+  },
+  privacy: {
+    state: () => ipcRenderer.invoke('privacy:state'),
+    setToggle: (id: string, enabled: boolean) => ipcRenderer.invoke('privacy:setToggle', id, enabled),
+    applyProfile: (profile: 'recommended' | 'default') =>
+      ipcRenderer.invoke('privacy:applyProfile', profile),
+    setService: (name: string, action: 'start' | 'stop' | 'disable' | 'manual' | 'auto') =>
+      ipcRenderer.invoke('privacy:setService', name, action),
   },
   app: {
     checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
@@ -89,6 +104,7 @@ const api = {
       return () => ipcRenderer.removeListener('network:speedProgress', handler);
     },
     diagnose: () => ipcRenderer.invoke('network:diagnose'),
+    connections: () => ipcRenderer.invoke('network:connections'),
     openRestoreUi: () => ipcRenderer.invoke('network:openRestoreUi'),
     runRepair: (tool: 'flushdns' | 'winsock' | 'sfc' | 'dism' | 'restorePoint') =>
       ipcRenderer.invoke('network:runRepair', tool),
@@ -127,6 +143,8 @@ const api = {
     list: () => ipcRenderer.invoke('drivers:list'),
     checkUpdates: () => ipcRenderer.invoke('drivers:checkUpdates'),
     installUpdates: (updateIds: string[]) => ipcRenderer.invoke('drivers:installUpdates', updateIds),
+    backup: (destDir: string) => ipcRenderer.invoke('drivers:backup', destDir),
+    restore: (sourceDir: string) => ipcRenderer.invoke('drivers:restore', sourceDir),
     openOptionalUpdates: () => ipcRenderer.invoke('drivers:openOptionalUpdates'),
     onLog: (cb: (line: string) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, line: string) => cb(line);

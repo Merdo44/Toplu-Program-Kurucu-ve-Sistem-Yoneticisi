@@ -537,15 +537,127 @@ export interface AppUpdateInfo {
   releaseUrl: string;
 }
 
+export interface GpuSensorInfo {
+  name: string;
+  tempC: number;
+  fanPercent: number;
+  powerWatts: number;
+  clockCoreMhz: number;
+  clockMemMhz: number;
+  utilPercent: number;
+  vramUsedMb: number;
+  vramTotalMb: number;
+}
+
+export interface DiskSensorEntry {
+  model: string;
+  driveLetters: string;
+  tempC: number | null;
+  healthPercent: number | null;
+  healthStatus: 'good' | 'caution' | 'bad' | 'unknown';
+}
+
+export interface SensorSnapshot {
+  timestamp: string;
+  cpuModel: string;
+  cpuCores: number;
+  cpuUsagePercent: number;
+  cpuClockMhz: number;
+  cpuTempC: number | null;
+  ramTotalBytes: number;
+  ramUsedBytes: number;
+  ramFreeBytes: number;
+  ramStandbyBytes: number;
+  ramUsedPercent: number;
+  uptimeSeconds: number;
+  gpu: GpuSensorInfo | null;
+  disks: DiskSensorEntry[];
+}
+
+export interface ProcessEntry {
+  pid: number;
+  name: string;
+  memoryBytes: number;
+  cpuSeconds: number;
+  exePath: string;
+  description: string;
+}
+
+export interface RamCleanResult {
+  success: boolean;
+  beforeUsedBytes: number;
+  afterUsedBytes: number;
+  freedBytes: number;
+  trimmedProcesses: number;
+  error?: string;
+}
+
+export interface TreemapNode {
+  name: string;
+  path: string;
+  bytes: number;
+  isFileGroup?: boolean;
+}
+
+export interface TcpConnectionEntry {
+  pid: number;
+  processName: string;
+  exePath: string;
+  localAddress: string;
+  localPort: number;
+  remoteAddress: string;
+  remotePort: number;
+  state: string;
+}
+
+export interface PrivacyToggleItem {
+  id: string;
+  title: string;
+  description: string;
+  enabled: boolean;
+  requiresAdmin: boolean;
+}
+
+export interface ManagedServiceItem {
+  name: string;
+  displayName: string;
+  description: string;
+  status: 'Running' | 'Stopped' | 'Unknown';
+  startType: 'Automatic' | 'Manual' | 'Disabled' | 'Unknown';
+  safety: 'safe' | 'caution';
+}
+
+export interface PrivacyAndServicesState {
+  toggles: PrivacyToggleItem[];
+  services: ManagedServiceItem[];
+  scorePercent: number;
+}
+
+export interface DriverBackupResult {
+  success: boolean;
+  count: number;
+  totalBytes: number;
+  destDir: string;
+  error?: string;
+}
+
+export interface DriverRestoreResult {
+  success: boolean;
+  message: string;
+  error?: string;
+}
+
 export type PageId =
   | 'dashboard'
   | 'catalog'
   | 'uninstaller'
   | 'cleaner'
   | 'diskHealth'
+  | 'monitor'
   | 'optimizer'
   | 'network'
   | 'security'
+  | 'privacy'
   | 'drivers'
   | 'startup'
   | 'settings';
@@ -602,8 +714,29 @@ declare global {
         scan: () => Promise<CleanerScanReport>;
         clean: (ids: string[]) => Promise<CleanExecutionResult>;
         scanLargeFiles: (minSizeMb?: number) => Promise<LargeFileEntry[]>;
+        scanTreemap: (rootPath: string) => Promise<TreemapNode[]>;
         revealFile: (filePath: string) => Promise<boolean>;
         trashFile: (filePath: string) => Promise<{ success: boolean; error?: string }>;
+      };
+      monitor: {
+        sensors: () => Promise<SensorSnapshot>;
+        processes: () => Promise<ProcessEntry[]>;
+        killProcess: (pid: number) => Promise<{ success: boolean; error?: string }>;
+        cleanRam: () => Promise<RamCleanResult>;
+      };
+      privacy: {
+        state: () => Promise<PrivacyAndServicesState>;
+        setToggle: (id: string, enabled: boolean) => Promise<{ success: boolean; error?: string }>;
+        applyProfile: (profile: 'recommended' | 'default') => Promise<{
+          success: boolean;
+          applied: number;
+          failed: number;
+          state: PrivacyAndServicesState;
+        }>;
+        setService: (
+          name: string,
+          action: 'start' | 'stop' | 'disable' | 'manual' | 'auto'
+        ) => Promise<{ success: boolean; error?: string }>;
       };
       app: {
         checkUpdate: () => Promise<AppUpdateInfo>;
@@ -633,6 +766,7 @@ declare global {
         speedTest: () => Promise<SpeedTestResult>;
         onSpeedProgress: (cb: (ev: SpeedTestProgressEvent) => void) => () => void;
         diagnose: () => Promise<DiagnosticFinding[]>;
+        connections: () => Promise<TcpConnectionEntry[]>;
         openRestoreUi: () => Promise<boolean>;
         runRepair: (tool: RepairTool) => Promise<{ success: boolean; message: string }>;
         onLog: (cb: (line: string) => void) => () => void;
@@ -673,6 +807,8 @@ declare global {
         export: (content: string, ext: 'json' | 'csv') => Promise<{ saved: boolean; path?: string }>;
         checkUpdates: () => Promise<DriverUpdateReport>;
         installUpdates: (ids: string[]) => Promise<{ success: boolean; installedCount: number; message?: string; failed?: string[] }>;
+        backup: (destDir: string) => Promise<DriverBackupResult>;
+        restore: (sourceDir: string) => Promise<DriverRestoreResult>;
         openOptionalUpdates: () => Promise<boolean>;
         onLog: (cb: (line: string) => void) => () => void;
       };

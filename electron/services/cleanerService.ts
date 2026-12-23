@@ -693,3 +693,79 @@ export async function scanLargeFiles(minSizeMb = 100): Promise<LargeFileEntry[]>
     };
   });
 }
+
+export interface TreemapNode {
+  name: string;
+  path: string;
+  bytes: number;
+  isFileGroup?: boolean;
+}
+
+export async function scanTreemapFolder(rootPath: string): Promise<TreemapNode[]> {
+  const cleanRoot = (rootPath || '').trim();
+  if (!cleanRoot || !fs.existsSync(cleanRoot)) return [];
+
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(cleanRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const skipDirs = new Set([
+    'system volume information',
+    '$recycle.bin',
+    'documents and settings',
+    'recovery',
+    'config.msi',
+  ]);
+
+  const dirs: string[] = [];
+  let directFileBytes = 0;
+
+  for (const e of entries) {
+    if (e.isSymbolicLink()) continue;
+    const full = path.join(cleanRoot, e.name);
+    if (e.isDirectory()) {
+      if (skipDirs.has(e.name.toLowerCase())) continue;
+      try {
+        if (fs.lstatSync(full).isSymbolicLink()) continue;
+        dirs.push(full);
+      } catch {}
+    } else if (e.isFile()) {
+      try {
+        directFileBytes += fs.statSync(full).size;
+      } catch {}
+    }
+  }
+
+  const nodes: TreemapNode[] = [];
+  let idx = 0;
+  const workerCount = Math.min(4, dirs.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (idx < dirs.length) {
+      const target = dirs[idx++];
+      const { bytes } = await getFolderSizeRobocopy(target, 6000);
+      if (bytes > 0) {
+        nodes.push({
+          name: path.basename(target),
+          path: target,
+          bytes,
+        });
+      }
+    }
+  });
+  await Promise.all(workers);
+
+  if (directFileBytes > 1024 * 1024) {
+    nodes.push({
+      name: 'Doğrudan Dosyalar',
+      path: cleanRoot,
+      bytes: directFileBytes,
+      isFileGroup: true,
+    });
+  }
+
+  nodes.sort((a, b) => b.bytes - a.bytes);
+  return nodes.slice(0, 18);
+}
