@@ -7,6 +7,7 @@ import { QueueDrawer } from './components/QueueDrawer';
 import { AppDetailModal } from './components/AppDetailModal';
 import { AdminPromptModal } from './components/AdminPromptModal';
 import { BatchSummaryModal } from './components/BatchSummaryModal';
+import { DeepUninstallWizardModal } from './components/DeepUninstallWizardModal';
 import { ToastStack } from './components/ToastStack';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DashboardPage } from './pages/DashboardPage';
@@ -19,7 +20,7 @@ import { StartupPage } from './pages/StartupPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const Shell: React.FC = () => {
-  const { activePage } = useApp();
+  const { activePage, pendingDeepCleanApp, clearPendingDeepCleanApp, refreshInstalledStatus } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
@@ -81,6 +82,12 @@ const Shell: React.FC = () => {
       <AppDetailModal />
       <AdminPromptModal />
       <BatchSummaryModal />
+      <DeepUninstallWizardModal
+        program={pendingDeepCleanApp}
+        initialStep={2}
+        onClose={clearPendingDeepCleanApp}
+        onCompleted={() => refreshInstalledStatus()}
+      />
       <ToastStack />
     </div>
   );

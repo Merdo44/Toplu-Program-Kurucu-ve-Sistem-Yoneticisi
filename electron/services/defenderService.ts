@@ -9,6 +9,7 @@ export interface DefenderStatus {
   available: boolean;
   realTimeProtectionEnabled: boolean;
   antivirusEnabled: boolean;
+  isTamperProtected: boolean;
   controlledFolderAccess: boolean;
   cloudProtection: boolean;
   sampleSubmission: boolean;
@@ -40,6 +41,7 @@ export async function getDefenderStatus(): Promise<DefenderStatus> {
         available = $true
         realTimeProtectionEnabled = [bool]$s.RealTimeProtectionEnabled
         antivirusEnabled = [bool]$s.AntivirusEnabled
+        isTamperProtected = [bool]$s.IsTamperProtected
         controlledFolderAccess = if ($p) { [bool]([int]$p.EnableControlledFolderAccess -eq 1) } else { $false }
         cloudProtection = if ($p) { [bool]([int]$p.MAPSReporting -gt 0) } else { $false }
         sampleSubmission = if ($p) { [bool](@([int]1, [int]3) -contains [int]$p.SubmitSamplesConsent) } else { $false }
@@ -52,7 +54,7 @@ export async function getDefenderStatus(): Promise<DefenderStatus> {
       } | ConvertTo-Json -Compress
     } catch {
       [PSCustomObject]@{
-        available = $false; realTimeProtectionEnabled = $false; antivirusEnabled = $false;
+        available = $false; realTimeProtectionEnabled = $false; antivirusEnabled = $false; isTamperProtected = $false;
         controlledFolderAccess = $false; cloudProtection = $false; sampleSubmission = $false; puaProtection = $false;
         signatureVersion = ''; signatureLastUpdated = ''; quickScanAgeDays = -1; fullScanAgeDays = -1; engineVersion = ''
       } | ConvertTo-Json -Compress
@@ -63,6 +65,7 @@ export async function getDefenderStatus(): Promise<DefenderStatus> {
     available: false,
     realTimeProtectionEnabled: false,
     antivirusEnabled: false,
+    isTamperProtected: false,
     controlledFolderAccess: false,
     cloudProtection: false,
     sampleSubmission: false,
@@ -144,10 +147,30 @@ export async function startDefenderScan(
   return { success: ok, cancelled: false, threatsFound };
 }
 
+function readDefenderSettingValue(status: DefenderStatus, setting: DefenderSettingKey): boolean {
+  switch (setting) {
+    case 'realTime':
+      return Boolean(status.realTimeProtectionEnabled);
+    case 'ransomware':
+      return Boolean(status.controlledFolderAccess);
+    case 'cloud':
+      return Boolean(status.cloudProtection);
+    case 'samples':
+      return Boolean(status.sampleSubmission);
+    case 'pua':
+      return Boolean(status.puaProtection);
+  }
+}
+
 export async function setDefenderSetting(
   setting: DefenderSettingKey,
   enabled: boolean
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{
+  success: boolean;
+  actualValue?: boolean;
+  blockedByTamperProtection?: boolean;
+  error?: string;
+}> {
   const label = SETTING_LABELS[setting] || 'Windows Defender ayarı';
   let command: string;
   switch (setting) {
@@ -155,7 +178,7 @@ export async function setDefenderSetting(
       command = `Set-MpPreference -DisableRealtimeMonitoring ${enabled ? '$false' : '$true'} -ErrorAction Stop`;
       break;
     case 'ransomware':
-      command = `Set-MpPreference -EnableControlledFolderAccess '${enabled ? 'Enabled' : 'Disabled'}' -ErrorAction Stop`;
+      command = `Set-MpPreference -EnableControlledFolderAccess ${enabled ? 1 : 0} -ErrorAction Stop`;
       break;
     case 'cloud':
       command = `Set-MpPreference -MAPSReporting '${enabled ? 'Advanced' : 'Disabled'}' -ErrorAction Stop`;
@@ -164,7 +187,7 @@ export async function setDefenderSetting(
       command = `Set-MpPreference -SubmitSamplesConsent '${enabled ? 'SendSafeSamples' : 'NeverSend'}' -ErrorAction Stop`;
       break;
     case 'pua':
-      command = `Set-MpPreference -PUAProtection '${enabled ? 'Enabled' : 'Disabled'}' -ErrorAction Stop`;
+      command = `Set-MpPreference -PUAProtection ${enabled ? 1 : 0} -ErrorAction Stop`;
       break;
     default:
       return { success: false, error: 'Geçersiz Defender ayarı belirtildi.' };
@@ -181,7 +204,27 @@ export async function setDefenderSetting(
   `;
   const res = await runPowerShell(script, { timeoutMs: 20000 });
   if (res.code === 0 && res.stdout.includes('OK')) {
-    return { success: true };
+    // Allow Defender service a moment to apply policy, then read back the actual state.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const after = await getDefenderStatus();
+    const actualValue = readDefenderSettingValue(after, setting);
+    if (actualValue === enabled) {
+      return { success: true, actualValue };
+    }
+    if (after.isTamperProtected) {
+      return {
+        success: false,
+        actualValue,
+        blockedByTamperProtection: true,
+        error: `Kurcalamaya Karşı Koruma (Tamper Protection) etkin olduğu için Windows bu değişikliği yoksaydı (${label}). Windows Güvenliği ayarlarından değiştirin.`,
+      };
+    }
+    return {
+      success: false,
+      actualValue,
+      blockedByTamperProtection: false,
+      error: `${label} değiştirilemedi (Windows mevcut değeri korudu). Yönetici yetkisi veya Windows Güvenliği ayarlarını kontrol edin.`,
+    };
   }
   const raw = `${res.stderr}\n${res.stdout}`.toLowerCase();
   if (
@@ -192,6 +235,7 @@ export async function setDefenderSetting(
   ) {
     return {
       success: false,
+      blockedByTamperProtection: true,
       error: `Kurcalamaya Karşı Koruma (Tamper Protection) etkin olduğu için ${label} uygulama içinden değiştirilemez. Windows Güvenliği ayarlarından yönetin.`,
     };
   }
@@ -219,7 +263,12 @@ export async function setDefenderSetting(
 
 export async function setRealTimeProtection(
   enabled: boolean
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{
+  success: boolean;
+  actualValue?: boolean;
+  blockedByTamperProtection?: boolean;
+  error?: string;
+}> {
   return setDefenderSetting('realTime', enabled);
 }
 

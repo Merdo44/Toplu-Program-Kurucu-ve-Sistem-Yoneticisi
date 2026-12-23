@@ -7,6 +7,7 @@ import {
   BatchProgressEvent,
   BatchSummary,
   CatalogApp,
+  InstalledProgram,
   InstalledStatusResult,
   PageId,
   QueueItem,
@@ -42,6 +43,10 @@ interface AppContextValue {
   refreshInstalledStatus: (notify?: boolean) => Promise<void>;
   isAppInstalled: (app: CatalogApp) => boolean;
   isAppUpgradable: (app: CatalogApp) => boolean;
+  catalogInstalledCount: number;
+  catalogUpgradableCount: number;
+  pendingDeepCleanApp: InstalledProgram | null;
+  clearPendingDeepCleanApp: () => void;
   queue: QueueItem[];
   isQueueOpen: boolean;
   setQueueOpen: (open: boolean) => void;
@@ -93,6 +98,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [itemProgressMap, setItemProgressMap] = useState<Record<string, ItemProgressEntry>>({});
   const [lastBatchSummary, setLastBatchSummary] = useState<BatchSummary | null>(null);
   const [selectedDetailApp, setSelectedDetailApp] = useState<CatalogApp | null>(null);
+  const [pendingDeepCleanApp, setPendingDeepCleanApp] = useState<InstalledProgram | null>(null);
+  const clearPendingDeepCleanApp = useCallback(() => setPendingDeepCleanApp(null), []);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastCounter = useRef(0);
   const queueRef = useRef<QueueItem[]>([]);
@@ -165,8 +172,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await window.smp.winget.status();
       setInstalledStatus(res);
       if (notify) {
-        const upCount = res?.upgradableIds?.length ?? 0;
-        const instCount = res?.installedIds?.length ?? 0;
+        const upSet = new Set((res?.upgradableIds || []).map((s) => s.toLowerCase()));
+        const instSet = new Set((res?.installedIds || []).map((s) => s.toLowerCase()));
+        const instNames = (res?.installedNames || []).map((s) => s.toLowerCase());
+        const upCount = catalog.filter((app) => {
+          const ids = [app.wingetId, app.normalId, app.storeId].filter(Boolean).map((x) => x.toLowerCase());
+          return ids.some((id) => upSet.has(id));
+        }).length;
+        const instCount = catalog.filter((app) => {
+          const ids = [app.wingetId, app.normalId, app.storeId].filter(Boolean).map((x) => x.toLowerCase());
+          if (ids.some((id) => instSet.has(id))) return true;
+          const checkNames = [app.registryName, app.name].filter(Boolean).map((x) => x.toLowerCase());
+          return checkNames.some((n) => n.length >= 3 && instNames.some((inName) => inName === n || inName.startsWith(n + ' ')));
+        }).length;
         pushToast(
           'Liste yenilendi',
           'success',
@@ -178,7 +196,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setIsCheckingStatus(false);
     }
-  }, [pushToast]);
+  }, [catalog, pushToast]);
 
   // Initial telemetry + polling + status scan
   useEffect(() => {
@@ -394,37 +412,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const targetApps = appsSnapshot.filter((a) =>
               succeededNames.has(a.name.toLowerCase().trim())
             );
-            (async () => {
-              let totalDeleted = 0;
-              let totalFreed = 0;
-              for (const app of targetApps) {
-                try {
-                  const found = await window.smp!.uninstaller.scanLeftovers(
-                    app.name,
-                    app.publisher || '',
-                    app.exePath || ''
-                  );
-                  if (found && found.length > 0) {
-                    const res = await window.smp!.uninstaller.deleteLeftovers(found);
-                    totalDeleted += res?.deletedCount ?? 0;
-                    totalFreed += res?.freedBytes ?? 0;
-                  }
-                } catch {}
-              }
-              const formatBytes = (b: number) => {
-                if (b <= 0) return '0 B';
-                const units = ['B', 'KB', 'MB', 'GB'];
-                const i = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
-                return `${(b / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-              };
-              pushToast(
-                'Derin temizlik tamamlandı',
-                totalDeleted > 0 ? 'success' : 'info',
-                totalDeleted > 0
-                  ? `${totalDeleted} kalıntı silindi (${formatBytes(totalFreed)} alan açıldı)`
-                  : 'Kaldırılan uygulamalara ait kalıntı bulunamadı.'
-              );
-            })();
+            const firstApp = targetApps[0];
+            if (firstApp) {
+              setPendingDeepCleanApp({
+                id: firstApp.id,
+                displayName: firstApp.name,
+                publisher: firstApp.publisher || '',
+                version: '',
+                installLocation: firstApp.exePath || '',
+                uninstallString: '',
+                quietUninstallString: '',
+                estimatedSizeKb: 0,
+                registryKey: `catalog-deep-${firstApp.id}`,
+                exePath: firstApp.exePath || undefined,
+              });
+            }
           } else {
             deepCleanRef.current = false;
           }
@@ -467,6 +469,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return ids.some((id) => upgradableIdSet.has(id));
     },
     [installedStatus, upgradableIdSet]
+  );
+
+  const catalogInstalledCount = useMemo(
+    () => catalog.filter(isAppInstalled).length,
+    [catalog, isAppInstalled]
+  );
+
+  const catalogUpgradableCount = useMemo(
+    () => catalog.filter(isAppUpgradable).length,
+    [catalog, isAppUpgradable]
   );
 
   const getDefaultSourceForApp = useCallback(
@@ -612,6 +624,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshInstalledStatus,
         isAppInstalled,
         isAppUpgradable,
+        catalogInstalledCount,
+        catalogUpgradableCount,
+        pendingDeepCleanApp,
+        clearPendingDeepCleanApp,
         queue,
         isQueueOpen,
         setQueueOpen,

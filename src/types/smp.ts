@@ -239,6 +239,7 @@ export interface DefenderStatus {
   available: boolean;
   realTimeProtectionEnabled: boolean;
   antivirusEnabled: boolean;
+  isTamperProtected?: boolean;
   signatureVersion: string;
   signatureLastUpdated: string;
   quickScanAgeDays: number;
@@ -394,11 +395,21 @@ declare global {
       defender: {
         status: () => Promise<DefenderStatus>;
         updateSignatures: () => Promise<boolean>;
-        setRealTime: (enabled: boolean) => Promise<{ success: boolean; error?: string }>;
+        setRealTime: (enabled: boolean) => Promise<{
+          success: boolean;
+          actualValue?: boolean;
+          blockedByTamperProtection?: boolean;
+          error?: string;
+        }>;
         setSetting: (
           setting: 'realTime' | 'ransomware' | 'cloud' | 'samples' | 'pua',
           enabled: boolean
-        ) => Promise<{ success: boolean; error?: string }>;
+        ) => Promise<{
+          success: boolean;
+          actualValue?: boolean;
+          blockedByTamperProtection?: boolean;
+          error?: string;
+        }>;
         openSecurity: () => Promise<boolean>;
         scan: (
           scanType: 'QuickScan' | 'FullScan' | 'CustomScan',

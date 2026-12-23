@@ -1225,6 +1225,123 @@ export async function runBatchOperation(
       classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
     }
 
+    if (operation === 'uninstall' && classification.kind === 'error' && !batchCancelled) {
+      const retryMsg = '↻ Standart kaldırma başarısız oldu, zorunlu kaldırma ile yeniden deneniyor...';
+      onProgress({
+        operation,
+        status: 'item-log',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'installing',
+        itemPercent: 40,
+        percent: Math.min(99, Math.round(((i + 0.4) / Math.max(total, 1)) * 100)),
+        line: retryMsg,
+        lineTr: retryMsg,
+      });
+
+      const isMsi1603 =
+        classification.signedCode === -1978335184 ||
+        classification.signedCode === 1603 ||
+        /\b1603\b/.test(lastMeaningfulLine);
+
+      const retryArgs: string[] = [
+        'uninstall',
+        '--id',
+        targetId,
+        '--exact',
+        '--silent',
+        '--force',
+        '--accept-source-agreements',
+      ];
+      if (!isMsi1603) {
+        retryArgs.push('--disable-interactivity');
+      }
+      if (isStore) {
+        retryArgs.push('--source', 'msstore');
+      }
+
+      lastMeaningfulLine = '';
+      itemPercent = 40;
+      itemState = 'installing';
+      try {
+        res = await runCommand(winget, retryArgs, {
+          timeoutMs: 600000,
+          onProcess: (p) => {
+            activeBatchProcess = p;
+          },
+          onStdoutLine: (line) => {
+            if (isSpinnerLine(line)) return;
+            lastMeaningfulLine = line.trim();
+            const next = parseWingetLineProgress(line, itemPercent, itemState);
+            itemPercent = next.itemPercent;
+            itemState = next.itemState;
+            const overallPercent = Math.min(
+              99,
+              Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+            );
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              itemState,
+              itemPercent,
+              percent: overallPercent,
+              line,
+              lineTr: translateWingetLine(line),
+            });
+          },
+          onStderrLine: (line) => {
+            if (isSpinnerLine(line)) return;
+            lastMeaningfulLine = line.trim();
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              itemState,
+              itemPercent,
+              percent: Math.min(
+                99,
+                Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+              ),
+              line: `[STDERR] ${line}`,
+              lineTr: `[HATA] ${translateWingetLine(line)}`,
+            });
+          },
+        });
+      } finally {
+        activeBatchProcess = null;
+      }
+
+      if (batchCancelled) {
+        cleanupShortcutSnapshot(shortcutSnapshot);
+        const cancelLine = 'İşlem iptal edildi.';
+        onProgress({
+          operation,
+          status: 'cancelled',
+          currentIndex: i + 1,
+          total,
+          itemState: 'error',
+          percent: Math.round((i / Math.max(total, 1)) * 100),
+          line: cancelLine,
+          lineTr: cancelLine,
+          succeeded,
+          warnings,
+          failed,
+        });
+        return { succeeded, warnings, failed, cancelled: true };
+      }
+
+      classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+    }
+
     if (shortcutSnapshot || iconPositions.length > 0) {
       if (classification.pushToSucceeded) {
         try {

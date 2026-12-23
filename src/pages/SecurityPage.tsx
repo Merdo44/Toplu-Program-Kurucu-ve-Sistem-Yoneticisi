@@ -166,26 +166,44 @@ export const SecurityPage: React.FC = () => {
     setTogglingKey(item.key);
     try {
       const res = await window.smp.defender.setSetting(item.key, next);
+      if (typeof res?.actualValue === 'boolean') {
+        setStatus((prev) => {
+          if (!prev) return prev;
+          switch (item.key) {
+            case 'realTime':
+              return { ...prev, realTimeProtectionEnabled: res.actualValue! };
+            case 'ransomware':
+              return { ...prev, controlledFolderAccess: res.actualValue! };
+            case 'cloud':
+              return { ...prev, cloudProtection: res.actualValue! };
+            case 'samples':
+              return { ...prev, sampleSubmission: res.actualValue! };
+            case 'pua':
+              return { ...prev, puaProtection: res.actualValue! };
+          }
+        });
+      }
       if (res?.success) {
         pushToast(
           next ? `${item.title} açıldı` : `${item.title} kapatıldı`,
           next ? 'success' : 'warning'
         );
-        await loadStatus();
       } else {
         pushToast(
-          'Değişiklik engellendi',
+          res?.blockedByTamperProtection ? 'Tamper Protection Etkin' : 'Değişiklik engellendi',
           'warning',
           res?.error ||
             'Kurcalamaya Karşı Koruma (Tamper Protection) veya yönetici izni bu değişikliği engelliyor.'
         );
       }
+      await loadStatus();
     } catch {
       pushToast(
         'İşlem başarısız',
         'error',
         'Windows Güvenliği ayarlarını manuel olarak kontrol edin.'
       );
+      await loadStatus();
     } finally {
       setTogglingKey(null);
     }
@@ -279,6 +297,26 @@ export const SecurityPage: React.FC = () => {
           </button>
         )}
       </div>
+
+      {/* Tamper Protection Banner */}
+      {status?.isTamperProtected && (
+        <div className="rounded-2xl p-3.5 bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-200 leading-relaxed">
+              <strong className="font-semibold">Kurcalamaya Karşı Koruma (Tamper Protection) etkin:</strong>{' '}
+              Gerçek Zamanlı Koruma ve PUA gibi ayarlar Windows tarafından dış uygulamalara kilitlidir. Değiştirmek için Windows Güvenliği içinden kapatabilirsiniz.
+            </div>
+          </div>
+          <button
+            onClick={handleOpenSecurity}
+            className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-200 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Windows Güvenliği'ni Aç
+          </button>
+        </div>
+      )}
 
       {/* 5-Item Protection Toggle Panel */}
       <div className="glass-card rounded-2xl divide-y divide-[var(--border-subtle)] overflow-hidden">

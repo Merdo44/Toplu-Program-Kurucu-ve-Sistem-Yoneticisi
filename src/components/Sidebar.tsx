@@ -36,8 +36,8 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   collapsed,
   onToggle,
 }) => {
-  const { activePage, setActivePage, queue, installedStatus } = useApp();
-  const upgradeCount = installedStatus?.upgradableIds.length ?? 0;
+  const { activePage, setActivePage, queue, catalogUpgradableCount } = useApp();
+  const upgradeCount = catalogUpgradableCount;
 
   return (
     <motion.aside
