@@ -85,7 +85,7 @@ export interface SystemTelemetry {
   peripherals?: ConnectedPeripherals;
 }
 
-const PERIPHERALS_TTL_MS = 10_000;
+const PERIPHERALS_TTL_MS = 2_500;
 let peripheralsCache: { data: ConnectedPeripherals; expiresAt: number } | null = null;
 
 let staticInfoCache: {

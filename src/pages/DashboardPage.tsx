@@ -75,7 +75,7 @@ const CircularGauge: React.FC<{
 };
 
 export const DashboardPage: React.FC = () => {
-  const { telemetry, catalog, installedStatus, setActivePage, isAppInstalled } = useApp();
+  const { telemetry, catalog, setActivePage, isAppInstalled, isAppUpgradable } = useApp();
   const [defender, setDefender] = useState<DefenderStatus | null>(null);
 
   useEffect(() => {
@@ -85,9 +85,7 @@ export const DashboardPage: React.FC = () => {
   const disks = Array.isArray(telemetry?.disks) ? telemetry.disks : [];
   const primaryDisk = disks[0];
   const installedCount = catalog.filter(isAppInstalled).length;
-  const upgradableCount = Array.isArray(installedStatus?.upgradableIds)
-    ? installedStatus.upgradableIds.length
-    : 0;
+  const upgradableCount = catalog.filter(isAppUpgradable).length;
 
   return (
     <div className="space-y-5">
@@ -580,20 +578,41 @@ export const DashboardPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Klavye & Fare */}
+                {/* Klavye */}
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-                  <div className="flex flex-col items-center gap-1 shrink-0 mt-0.5">
-                    <Keyboard className="w-4 h-4 text-indigo-400" />
-                    <Mouse className="w-3.5 h-3.5 text-violet-400" />
+                  <Keyboard className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">Klavye</div>
+                    {keyboards.length > 0 ? (
+                      <div className="space-y-0.5 mt-0.5">
+                        {keyboards.map((k, i) => (
+                          <div key={`${k}-${i}`} className="text-xs font-semibold truncate" title={k}>
+                            {k}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">Algılanmadı</div>
+                    )}
                   </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-[11px] text-[var(--text-muted)]">Klavye & Fare</div>
-                    <div className="text-xs font-semibold truncate" title={keyboards.join(', ')}>
-                      {keyboards.length > 0 ? keyboards.join(', ') : 'Klavye algılanmadı'}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-secondary)] truncate" title={mice.join(', ')}>
-                      {mice.length > 0 ? mice.join(', ') : 'Fare algılanmadı'}
-                    </div>
+                </div>
+
+                {/* Fare */}
+                <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+                  <Mouse className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">Fare</div>
+                    {mice.length > 0 ? (
+                      <div className="space-y-0.5 mt-0.5">
+                        {mice.map((m, i) => (
+                          <div key={`${m}-${i}`} className="text-xs font-semibold truncate" title={m}>
+                            {m}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">Algılanmadı</div>
+                    )}
                   </div>
                 </div>
 

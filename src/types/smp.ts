@@ -300,10 +300,12 @@ export interface StartupItem {
   id: string;
   name: string;
   command: string;
-  location: 'HKCU' | 'HKLM' | 'HKLM32' | 'FolderUser' | 'FolderCommon';
+  location: 'HKCU' | 'HKLM' | 'HKLM32' | 'FolderUser' | 'FolderCommon' | 'UWP' | 'Task';
   locationLabel: string;
   enabled: boolean;
   registryName?: string;
+  registryPath?: string;
+  taskPath?: string;
   exePath?: string;
 }
 

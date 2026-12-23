@@ -40,10 +40,51 @@ export interface StartupItem {
   name: string;
   command: string;
   exePath: string;
-  location: 'HKCU' | 'HKLM' | 'HKLM32' | 'FolderUser' | 'FolderCommon';
+  location: 'HKCU' | 'HKLM' | 'HKLM32' | 'FolderUser' | 'FolderCommon' | 'UWP' | 'Task';
   locationLabel: string;
   enabled: boolean;
   registryName?: string;
+  registryPath?: string;
+  taskPath?: string;
+}
+
+const FRIENDLY_UWP_NAMES: Record<string, string> = {
+  'Microsoft.YourPhone': 'Telefon Bağlantısı (Phone Link)',
+  'SpotifyAB.SpotifyMusic': 'Spotify',
+  MSTeams: 'Microsoft Teams',
+  '5319275A.WhatsAppDesktop': 'WhatsApp',
+  WhatsApp: 'WhatsApp',
+  Copilot: 'Copilot',
+  'Microsoft.Copilot': 'Copilot',
+  'Microsoft.WindowsTerminal': 'Windows Terminal',
+  'Microsoft.GamingApp': 'Xbox',
+  'Microsoft.CommandPalette': 'Command Palette',
+  'Microsoft.6365217CE6EB4': 'Microsoft Defender',
+  'MicrosoftWindows.CrossDevice': 'Cihazlar Arası Deneyim (Cross Device)',
+  'LocalSend.App': 'LocalSend',
+  'AppUp.IntelArcSoftware': 'Intel Arc Software',
+  'SAMSUNGELECTRONICSCoLtd.SamsungNotes': 'Samsung Notes',
+};
+
+function normalizeUwpName(rawName: string): string {
+  const trimmed = (rawName || '').trim();
+  if (!trimmed) return '';
+  if (FRIENDLY_UWP_NAMES[trimmed]) return FRIENDLY_UWP_NAMES[trimmed];
+  const lower = trimmed.toLowerCase();
+  for (const [key, friendly] of Object.entries(FRIENDLY_UWP_NAMES)) {
+    if (key.toLowerCase() === lower || lower.startsWith(`${key.toLowerCase()}_`)) {
+      return friendly;
+    }
+  }
+  const stripped = trimmed
+    .replace(/_[0-9a-z]{13}$/i, '')
+    .replace(/^MicrosoftWindows\./i, '')
+    .replace(/^Microsoft\./i, '')
+    .replace(/^[0-9A-Fa-f]{6,}\./, '')
+    .replace(/^[A-Za-z0-9]+(AB|CoLtd|Corp|Inc|LLC)\./i, '')
+    .replace(/^AppUp\./i, '')
+    .trim();
+  return stripped || trimmed;
 }
 
 export async function getStartupItems(): Promise<StartupItem[]> {
@@ -105,25 +146,131 @@ export async function getStartupItems(): Promise<StartupItem[]> {
       }
     }
 
+    # Layer 4: UWP / Microsoft Store StartupTasks
+    $uwpBase = 'HKCU:\\SOFTWARE\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData'
+    if (Test-Path -LiteralPath $uwpBase) {
+      $appxMap = @{}
+      Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_.PackageFamilyName) {
+          $appxMap[$_.PackageFamilyName] = @{
+            Name = [string]$_.Name
+            InstallLocation = [string]$_.InstallLocation
+          }
+        }
+      }
+
+      Get-ChildItem -LiteralPath $uwpBase -ErrorAction SilentlyContinue | ForEach-Object {
+        $pkgFamily = $_.PSChildName
+        $pkgDir = $_.PSPath
+        Get-ChildItem -LiteralPath $pkgDir -ErrorAction SilentlyContinue | ForEach-Object {
+          $subKey = $_.PSChildName
+          $props = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+          if ($null -eq $props -or $null -eq $props.State) { return }
+          $stateVal = 0
+          try { $stateVal = [int]$props.State } catch { return }
+          $appInfo = $appxMap[$pkgFamily]
+          $displayName = if ($appInfo -and $appInfo.Name) { $appInfo.Name } else { $pkgFamily }
+          $installLoc = if ($appInfo -and $appInfo.InstallLocation) { $appInfo.InstallLocation } else { '' }
+          $exeGuess = ''
+          if ($installLoc -and (Test-Path -LiteralPath $installLoc)) {
+            $exeFile = Get-ChildItem -LiteralPath $installLoc -Filter '*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($exeFile) { $exeGuess = $exeFile.FullName }
+          }
+          $regPath = "$uwpBase\\$pkgFamily\\$subKey"
+          $items += [PSCustomObject]@{
+            id = "UWP::$pkgFamily::$subKey"
+            name = $displayName
+            command = if ($exeGuess) { $exeGuess } elseif ($installLoc) { $installLoc } else { $pkgFamily }
+            location = 'UWP'
+            locationLabel = 'Microsoft Store (UWP)'
+            enabled = [bool]($stateVal -eq 2)
+            registryName = $subKey
+            registryPath = $regPath
+          }
+        }
+      }
+    }
+
+    # Layer 5: Logon Scheduled Tasks
+    Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {
+      $_.TaskPath -notlike '\\Microsoft\\Windows\\*' -and ($_.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })
+    } | ForEach-Object {
+      $firstAction = $_.Actions | Select-Object -First 1
+      $execCmd = if ($firstAction -and $firstAction.Execute) { [string]$firstAction.Execute } else { '' }
+      $items += [PSCustomObject]@{
+        id = "Task::$($_.TaskPath)$($_.TaskName)"
+        name = [string]$_.TaskName
+        command = $execCmd
+        location = 'Task'
+        locationLabel = 'Zamanlanmış Görev (Oturum)'
+        enabled = [bool]($_.State -ne 'Disabled')
+        registryName = [string]$_.TaskName
+        taskPath = [string]$_.TaskPath
+      }
+    }
+
     @($items) | ConvertTo-Json -Compress
   `;
 
-  const res = await runPowerShell(script, { timeoutMs: 15000 });
+  const res = await runPowerShell(script, { timeoutMs: 25000 });
   const parsed = parsePsJson<Array<Omit<StartupItem, 'exePath'>> | Omit<StartupItem, 'exePath'> | null>(res.stdout, []);
   const arr = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
-  return arr.map((it) => {
+  const seen = new Set<string>();
+  const out: StartupItem[] = [];
+
+  for (const it of arr) {
     const rawName = it.registryName || it.name || '';
-    return {
+    const displayName =
+      it.location === 'UWP'
+        ? normalizeUwpName(it.name || rawName)
+        : normalizeStartupName(it.name || rawName);
+    const dedupKey = `${displayName.toLowerCase()}::${it.location}`;
+    if (!displayName || seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    out.push({
       ...it,
-      name: normalizeStartupName(it.name || rawName),
+      name: displayName,
       registryName: rawName,
       exePath: extractExePath(it.command || ''),
-    };
-  });
+    });
+  }
+
+  return out;
 }
 
 export async function toggleStartupItem(item: StartupItem, enabled: boolean): Promise<{ success: boolean; error?: string }> {
-  const approvedMap: Record<StartupItem['location'], string> = {
+  if (item.location === 'UWP') {
+    if (!item.registryPath) {
+      return { success: false, error: 'UWP kayıt defteri yolu bulunamadı.' };
+    }
+    const uwpState = enabled ? 2 : 1;
+    const script = `
+      Set-ItemProperty -LiteralPath '${escapePsString(item.registryPath)}' -Name 'State' -Value ${uwpState} -Type DWord -ErrorAction Stop
+      Write-Output 'OK'
+    `;
+    const res = await runPowerShell(script, { timeoutMs: 10000 });
+    if (res.code === 0 && res.stdout.includes('OK')) {
+      return { success: true };
+    }
+    return { success: false, error: res.stderr.trim() || 'UWP başlangıç durumu güncellenemedi.' };
+  }
+
+  if (item.location === 'Task') {
+    const taskName = item.registryName || item.name;
+    const taskPath = item.taskPath || '\\';
+    const cmdlet = enabled ? 'Enable-ScheduledTask' : 'Disable-ScheduledTask';
+    const script = `
+      ${cmdlet} -TaskName '${escapePsString(taskName)}' -TaskPath '${escapePsString(taskPath)}' -ErrorAction Stop | Out-Null
+      Write-Output 'OK'
+    `;
+    const res = await runPowerShell(script, { timeoutMs: 12000 });
+    if (res.code === 0 && res.stdout.includes('OK')) {
+      return { success: true };
+    }
+    return { success: false, error: res.stderr.trim() || 'Zamanlanmış görev güncellenemedi (Yönetici yetkisi gerekebilir).' };
+  }
+
+  const approvedMap: Record<Exclude<StartupItem['location'], 'UWP' | 'Task'>, string> = {
     HKCU: 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run',
     HKLM: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run',
     HKLM32: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run32',

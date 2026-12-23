@@ -65,7 +65,9 @@ export const StartupPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-display font-bold tracking-tight">Başlangıç Yöneticisi</h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Windows açılışında çalışan uygulamaları kayıtları silmeden güvenle etkinleştirin veya devre dışı bırakın.
+            {loading
+              ? 'Başlangıç uygulamaları taranıyor...'
+              : `${safeItems.length} başlangıç uygulaması algılandı · Windows Görev Yöneticisi ile senkron`}
           </p>
         </div>
         <button
@@ -101,12 +103,7 @@ export const StartupPage: React.FC = () => {
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <AppIcon name={item.name} exePath={item.exePath} size="md" />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold truncate">{item.name}</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/5 border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
-                        {item.locationLabel}
-                      </span>
-                    </div>
+                    <div className="text-sm font-semibold truncate">{item.name}</div>
                     <div className="text-[11px] font-mono text-[var(--text-muted)] truncate mt-0.5">
                       {item.command}
                     </div>

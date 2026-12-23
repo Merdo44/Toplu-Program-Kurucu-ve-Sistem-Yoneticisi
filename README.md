@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v2.6.0
+# 🚀 System Manager Pro v2.6.1
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v2.6.0-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v2.6.1-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -60,16 +60,22 @@ En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Topl
 
 | Platform | Mimari | Kurulumlu | Taşınabilir (Kurulumsuz) | Arşiv |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.6.0-x64-Setup.exe` | `SystemManagerPro-2.6.0-x64-Portable.exe` | `SystemManagerPro-2.6.0-x64.zip` |
-| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.6.0-x86-Setup.exe` | `SystemManagerPro-2.6.0-x86-Portable.exe` | `SystemManagerPro-2.6.0-x86.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.6.0-mac-arm64.dmg` | — | `SystemManagerPro-2.6.0-mac-arm64.zip` |
-| **macOS** | Intel (`x64`) | `SystemManagerPro-2.6.0-mac-x64.dmg` | — | `SystemManagerPro-2.6.0-mac-x64.zip` |
+| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.6.1-x64-Setup.exe` | `SystemManagerPro-2.6.1-x64-Portable.exe` | `SystemManagerPro-2.6.1-x64.zip` |
+| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.6.1-x86-Setup.exe` | `SystemManagerPro-2.6.1-x86-Portable.exe` | `SystemManagerPro-2.6.1-x86.zip` |
+| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.6.1-mac-arm64.dmg` | — | `SystemManagerPro-2.6.1-mac-arm64.zip` |
+| **macOS** | Intel (`x64`) | `SystemManagerPro-2.6.1-mac-x64.dmg` | — | `SystemManagerPro-2.6.1-mac-x64.zip` |
 
 > **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde tüm paketleri otomatik derleyip yayınlar.
 
 ---
 
-## ✨ Neler Yeni? (v2.6.0)
+## ✨ Neler Yeni? (v2.6.1)
+
+- **⚡ Tam Görev Yöneticisi Başlangıç Desteği (`16 → 38`):** Kayıt Defteri ve Başlangıç Klasörüne ek olarak **UWP / Microsoft Store `StartupTask`** uygulamaları ve **Logon Zamanlanmış Görevler** eklendi; gereksiz *Kayıt Defteri* etiketleri temizlendi.
+- **🔢 Doğru Güncelleme Sayısı:** `Genel Bakış` üzerindeki *Bekleyen Güncelleme* sayısı artık `Program Kurucu`'daki *Tümünü Güncelle* sayısıyla birebir eşleşiyor.
+- **⌨️ / 🖱️ Ayrı Klavye & Fare Kartları:** Her cihaz kendi simgesiyle ayrı kartta; DualSense / gamepad tak-çıkar algılama gecikmesi `10s → 2.5s`.
+
+### v2.6.0 Öne Çıkanlar
 
 - **📌 Masaüstü İkon `(X, Y)` Konumu Koruma:** Win32 `SysListView32` ile güncelleme öncesi ikon koordinatları yedeklenir ve güncelleme sonrası tam eski yerine geri konur.
 - **🖥️ Doğru Monitör & Gerçek Fare/Klavye Markaları:** `d.label` eşleştirmesiyle monitör/Hz tersliği düzeltildi (`ASUS VG27AQL3A · 180 Hz`, `MSI MAG272CQR · 165 Hz`); `DEVPKEY_Device_BusReportedDeviceDesc` ile gerçek fare/klavye adı (`SteelSeries Apex Pro`, `SCYROX 8K Dongle`).
