@@ -16,8 +16,10 @@ import {
   ShieldCheck,
   Stethoscope,
   Terminal,
+  User,
   Wifi,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import {
   DiagnosticFinding,
@@ -25,16 +27,20 @@ import {
   NetworkAndRepairState,
   PingTargetResult,
   RepairTool,
+  SpeedTestProgressEvent,
   SpeedTestResult,
 } from '../types/smp';
 import { useApp } from '../context/AppContext';
 
 const DNS_PRESETS: Array<{ id: DnsPreset; label: string; desc: string; servers: string }> = [
   { id: 'auto', label: 'Otomatik (ISP)', desc: 'Modem / ISS varsayılanı', servers: 'DHCP' },
-  { id: 'cloudflare', label: 'Cloudflare', desc: 'En hızlı gizlilik odaklı DNS', servers: '1.1.1.1 · 1.0.0.1' },
-  { id: 'google', label: 'Google DNS', desc: 'Yüksek kararlılık', servers: '8.8.8.8 · 8.8.4.4' },
+  { id: 'cloudflare', label: 'Cloudflare', desc: 'En hızlı · oyun dostu DNS', servers: '1.1.1.1 · 1.0.0.1' },
+  { id: 'cloudflareFamily', label: 'Cloudflare Aile', desc: 'Çocuk & kötü amaçlı site filtresi', servers: '1.1.1.3 · 1.0.0.3' },
+  { id: 'google', label: 'Google DNS', desc: 'Yüksek kararlılık ve hız', servers: '8.8.8.8 · 8.8.4.4' },
   { id: 'adguard', label: 'AdGuard DNS', desc: 'Reklam & takipçi engelleyici', servers: '94.140.14.14' },
+  { id: 'opendns', label: 'OpenDNS (Cisco)', desc: 'Oltalama & güvenlik filtresi', servers: '208.67.222.222' },
   { id: 'quad9', label: 'Quad9', desc: 'Zararlı site koruması', servers: '9.9.9.9' },
+  { id: 'yandex', label: 'Yandex DNS', desc: 'Hızlı alternatif çözümleyici', servers: '77.88.8.8 · 77.88.8.1' },
 ];
 
 const REPAIR_TOOLS: Array<{ id: RepairTool; title: string; desc: string; Icon: React.FC<{ className?: string }> }> = [
@@ -44,6 +50,158 @@ const REPAIR_TOOLS: Array<{ id: RepairTool; title: string; desc: string; Icon: R
   { id: 'dism', title: 'DISM /RestoreHealth', desc: 'Windows bileşen deposunu onarır', Icon: Wrench },
   { id: 'restorePoint', title: 'Geri Yükleme Noktası', desc: 'Mevcut sistem yedeği alır', Icon: History },
 ];
+
+// Non-linear Ookla Speedtest scale stops (0..1000 Mbps across 270 deg arc)
+const SPEED_STOPS = [0, 5, 10, 50, 100, 250, 500, 750, 1000];
+const ARC_START_DEG = -135;
+const ARC_SWEEP_DEG = 270;
+
+function mbpsToFraction(mbps: number): number {
+  if (!Number.isFinite(mbps) || mbps <= 0) return 0;
+  if (mbps >= 1000) return 1;
+  for (let i = 0; i < SPEED_STOPS.length - 1; i++) {
+    const a = SPEED_STOPS[i];
+    const b = SPEED_STOPS[i + 1];
+    if (mbps >= a && mbps <= b) {
+      const local = (mbps - a) / (b - a);
+      return (i + local) / (SPEED_STOPS.length - 1);
+    }
+  }
+  return 0;
+}
+
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+}
+
+function describeArc(cx: number, cy: number, r: number, startAngle: number, endAngle: number): string {
+  const start = polarToCartesian(cx, cy, r, endAngle);
+  const end = polarToCartesian(cx, cy, r, startAngle);
+  const largeArcFlag = endAngle - startAngle <= 180 ? '0' : '1';
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+}
+
+const SpeedometerGauge: React.FC<{
+  mbps: number;
+  phase: 'idle' | SpeedTestProgressEvent['phase'];
+}> = ({ mbps, phase }) => {
+  const cx = 140;
+  const cy = 136;
+  const r = 104;
+  const frac = mbpsToFraction(mbps);
+  const needleAngle = ARC_START_DEG + frac * ARC_SWEEP_DEG;
+  const activeEnd = ARC_START_DEG + Math.max(0.001, frac) * ARC_SWEEP_DEG;
+  const isUpload = phase === 'upload';
+  const trackPath = describeArc(cx, cy, r, ARC_START_DEG, ARC_START_DEG + ARC_SWEEP_DEG);
+  const activePath = frac > 0.002 ? describeArc(cx, cy, r, ARC_START_DEG, activeEnd) : '';
+
+  return (
+    <div className="relative w-full max-w-[300px] mx-auto select-none">
+      <svg viewBox="0 0 280 248" className="w-full h-auto overflow-visible">
+        <defs>
+          <linearGradient id="speedGradDl" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#0ea5e9" />
+            <stop offset="55%" stopColor="#22d3ee" />
+            <stop offset="100%" stopColor="#5eead4" />
+          </linearGradient>
+          <linearGradient id="speedGradUl" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#6366f1" />
+            <stop offset="55%" stopColor="#a855f7" />
+            <stop offset="100%" stopColor="#e879f9" />
+          </linearGradient>
+          <linearGradient id="needleGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+            <stop offset="0%" stopColor="rgba(148,163,184,0)" />
+            <stop offset="100%" stopColor="#e2e8f0" />
+          </linearGradient>
+          <filter id="arcGlow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="4" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        {/* Background track */}
+        <path
+          d={trackPath}
+          fill="none"
+          stroke="rgba(148,163,184,0.18)"
+          strokeWidth="16"
+          strokeLinecap="butt"
+        />
+
+        {/* Active glowing arc */}
+        {activePath && (
+          <path
+            d={activePath}
+            fill="none"
+            stroke={isUpload ? 'url(#speedGradUl)' : 'url(#speedGradDl)'}
+            strokeWidth="16"
+            strokeLinecap="butt"
+            filter="url(#arcGlow)"
+          />
+        )}
+
+        {/* Scale labels */}
+        {SPEED_STOPS.map((stop, idx) => {
+          const ang = ARC_START_DEG + (idx / (SPEED_STOPS.length - 1)) * ARC_SWEEP_DEG;
+          const pt = polarToCartesian(cx, cy, 80, ang);
+          return (
+            <text
+              key={stop}
+              x={pt.x}
+              y={pt.y + 4}
+              textAnchor="middle"
+              className="fill-[var(--text-muted)] text-[11px] font-semibold font-mono"
+            >
+              {stop}
+            </text>
+          );
+        })}
+
+        {/* Animated tapered needle */}
+        <g
+          transform={`rotate(${needleAngle} ${cx} ${cy})`}
+          style={{ transition: 'transform 160ms ease-out' }}
+        >
+          <polygon
+            points={`${cx - 7},${cy + 8} ${cx + 7},${cy + 8} ${cx + 2.5},${cy - 66} ${cx - 2.5},${cy - 66}`}
+            fill="url(#needleGrad)"
+          />
+        </g>
+
+        {/* Center digital readout */}
+        <text
+          x={cx}
+          y={cy + 62}
+          textAnchor="middle"
+          className="fill-[var(--text-primary)] font-mono font-bold tabular-nums"
+          fontSize="30"
+        >
+          {mbps > 0 ? mbps.toFixed(2) : '— —'}
+        </text>
+        <text
+          x={cx}
+          y={cy + 82}
+          textAnchor="middle"
+          className="fill-[var(--text-secondary)] text-[11px] font-medium"
+        >
+          {phase === 'ip'
+            ? 'Sunucu bulunuyor...'
+            : phase === 'ping'
+            ? 'Ping ölçülüyor...'
+            : phase === 'download'
+            ? '↓ Download Mbps'
+            : phase === 'upload'
+            ? '↑ Upload Mbps'
+            : 'Mbps'}
+        </text>
+      </svg>
+    </div>
+  );
+};
 
 export const NetworkPage: React.FC = () => {
   const { pushToast } = useApp();
@@ -55,21 +213,70 @@ export const NetworkPage: React.FC = () => {
   const [runningTool, setRunningTool] = useState<RepairTool | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [speedResult, setSpeedResult] = useState<SpeedTestResult | null>(null);
+  const [speedLive, setSpeedLive] = useState<SpeedTestProgressEvent | null>(null);
   const [speedTesting, setSpeedTesting] = useState(false);
   const [hideIp, setHideIp] = useState(false);
   const [findings, setFindings] = useState<DiagnosticFinding[] | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
 
+  const load = useCallback(async () => {
+    if (!window.smp?.network) return;
+    setLoading(true);
+    try {
+      const res = await window.smp.network.state();
+      setState(res);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    if (!window.smp?.network) return;
+    const offLog = window.smp.network.onLog((line) => {
+      setLogs((prev) => [...prev.slice(-150), line]);
+    });
+    const offSpeed = window.smp.network.onSpeedProgress?.((ev) => {
+      setSpeedLive(ev);
+    });
+    return () => {
+      offLog?.();
+      offSpeed?.();
+    };
+  }, [load]);
+
   const handleSpeedTest = async () => {
     if (!window.smp?.network) return;
     setSpeedTesting(true);
+    setSpeedLive({
+      phase: 'ip',
+      currentMbps: 0,
+      downloadMbps: 0,
+      uploadMbps: 0,
+      pingMs: null,
+      jitterMs: null,
+      publicIp: '...',
+      isp: '...',
+      city: '',
+    });
     try {
       const res = await window.smp.network.speedTest();
       setSpeedResult(res);
+      setSpeedLive({
+        phase: 'done',
+        currentMbps: res.downloadMbps,
+        downloadMbps: res.downloadMbps,
+        uploadMbps: res.uploadMbps,
+        pingMs: res.pingMs,
+        jitterMs: res.jitterMs ?? null,
+        publicIp: res.publicIp,
+        isp: res.isp,
+        city: res.city,
+      });
       pushToast(
         'Hız testi tamamlandı',
         'success',
-        `↓ ${res.downloadMbps} Mbps · ↑ ${res.uploadMbps} Mbps`
+        `↓ ${res.downloadMbps} Mbps · ↑ ${res.uploadMbps} Mbps · ${res.pingMs ?? '—'} ms`
       );
     } catch {
       pushToast('Hız testi başarısız', 'error');
@@ -92,26 +299,7 @@ export const NetworkPage: React.FC = () => {
   };
 
   const maskedIp = (ip: string) =>
-    hideIp ? ip.replace(/\d+\.\d+$/, '•••.•••') : ip;
-
-  const load = useCallback(async () => {
-    if (!window.smp?.network) return;
-    setLoading(true);
-    try {
-      const res = await window.smp.network.state();
-      setState(res);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    if (!window.smp?.network) return;
-    return window.smp.network.onLog((line) => {
-      setLogs((prev) => [...prev.slice(-150), line]);
-    });
-  }, [load]);
+    hideIp && ip && ip !== '...' ? ip.replace(/\d+\.\d+$/, '•••.•••') : ip;
 
   const handleSetDns = async (preset: DnsPreset) => {
     if (!window.smp?.network || !state?.dns.adapterName) return;
@@ -153,6 +341,41 @@ export const NetworkPage: React.FC = () => {
     }
   };
 
+  const handleInternetTroubleshoot = async () => {
+    if (!window.smp?.network || runningTool) return;
+    setRunningTool('flushdns');
+    setLogs([]);
+    try {
+      await window.smp.network.runRepair('flushdns');
+      setRunningTool('winsock');
+      const res = await window.smp.network.runRepair('winsock');
+      pushToast(
+        'İnternet sorun giderme tamamlandı',
+        res.success ? 'success' : 'warning',
+        'DNS ve Winsock sıfırlandı.'
+      );
+    } finally {
+      setRunningTool(null);
+    }
+  };
+
+  const displayDl = speedLive?.downloadMbps ?? speedResult?.downloadMbps ?? 0;
+  const displayUl = speedLive?.uploadMbps ?? speedResult?.uploadMbps ?? 0;
+  const displayPing = speedLive?.pingMs ?? speedResult?.pingMs ?? null;
+  const displayJitter = speedLive?.jitterMs ?? speedResult?.jitterMs ?? null;
+  const displayIp = speedLive?.publicIp ?? speedResult?.publicIp ?? '';
+  const displayIsp = speedLive?.isp ?? speedResult?.isp ?? '';
+  const displayCity = speedLive?.city ?? speedResult?.city ?? '';
+  const gaugePhase: 'idle' | SpeedTestProgressEvent['phase'] = speedLive?.phase ?? 'idle';
+  const gaugeMbps =
+    gaugePhase === 'upload'
+      ? speedLive?.currentMbps ?? displayUl
+      : gaugePhase === 'download'
+      ? speedLive?.currentMbps ?? displayDl
+      : gaugePhase === 'done'
+      ? displayDl
+      : 0;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -162,7 +385,7 @@ export const NetworkPage: React.FC = () => {
             <span>Ağ, DNS & Sistem Onarım</span>
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Tek tıkla DNS değiştirici, canlı oyun/DNS ping testi, SFC/DISM onarım ve geri yükleme noktaları
+            Ookla tarzı canlı hız testi, 8 popüler DNS ön ayarı, oyun ping testi ve kolay sorun giderme merkezi
           </p>
         </div>
         <button
@@ -174,7 +397,104 @@ export const NetworkPage: React.FC = () => {
         </button>
       </div>
 
-      {/* DNS Switcher */}
+      {/* Ookla Speedtest-style Card */}
+      <div className="glass-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm font-semibold flex items-center gap-2">
+            <Gauge className="w-4 h-4 text-cyan-400" />
+            <span>İnternet Hız Testi (Speedtest)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setHideIp((v) => !v)}
+              className="glass-card px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-cyan-500/40 transition"
+            >
+              {hideIp ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{hideIp ? 'IP Göster' : 'IP Gizle'}</span>
+            </button>
+            <button
+              onClick={handleSpeedTest}
+              disabled={speedTesting}
+              className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition shadow-glow"
+            >
+              {speedTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Gauge className="w-3.5 h-3.5" />}
+              {speedTesting ? 'Ölçülüyor...' : 'Hız Testi Başlat'}
+            </button>
+          </div>
+        </div>
+
+        {/* Top Download / Upload Cards */}
+        <div className="grid grid-cols-2 gap-3 max-w-md mx-auto">
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-500 dark:text-cyan-400">
+              <ArrowDown className="w-3.5 h-3.5" /> Download
+            </div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-right mt-1">
+              {displayDl > 0 ? displayDl.toFixed(2) : '— —'}
+            </div>
+            <div className="text-[10px] text-[var(--text-muted)] text-right">Mbps</div>
+          </div>
+
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-violet-500 dark:text-violet-400">
+              <ArrowUp className="w-3.5 h-3.5" /> Upload
+            </div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-right mt-1">
+              {displayUl > 0 ? displayUl.toFixed(2) : '— —'}
+            </div>
+            <div className="text-[10px] text-[var(--text-muted)] text-right">Mbps</div>
+          </div>
+        </div>
+
+        {/* Ping / Jitter strip */}
+        <div className="flex items-center justify-center gap-5 text-xs font-medium">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="text-[var(--text-muted)]">Ping ms</span>
+            <Zap className="w-3.5 h-3.5 text-amber-400" />
+            <span className="font-mono font-bold tabular-nums">
+              {displayPing !== null ? displayPing : '—'}
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="text-[var(--text-muted)]">Jitter</span>
+            <Activity className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="font-mono font-bold tabular-nums">
+              {displayJitter !== null ? `${displayJitter} ms` : '—'}
+            </span>
+          </span>
+        </div>
+
+        {/* Animated Ookla-style SVG Speedometer */}
+        <SpeedometerGauge mbps={gaugeMbps} phase={gaugePhase} />
+
+        {/* ISP & IP Footer */}
+        {(displayIp || displayIsp) && (
+          <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full border border-[var(--border-strong)] flex items-center justify-center text-[var(--text-muted)]">
+                <User className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="font-semibold">{displayIsp || 'Bilinmiyor'}</div>
+                <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                  {displayIp ? maskedIp(displayIp) : '—'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full border border-[var(--border-strong)] flex items-center justify-center text-cyan-400">
+                <Globe className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="font-semibold">Cloudflare Edge</div>
+                <div className="text-[11px] text-[var(--text-muted)]">{displayCity || 'Otomatik'}</div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* DNS Switcher (8 presets) */}
       <div className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -191,7 +511,7 @@ export const NetworkPage: React.FC = () => {
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {DNS_PRESETS.map((p) => {
             const active = state?.dns.activePreset === p.id;
             return (
@@ -219,90 +539,12 @@ export const NetworkPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Speedtest Card */}
-      <div className="glass-card rounded-2xl p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-sm font-semibold flex items-center gap-2">
-              <Gauge className="w-4 h-4 text-blue-400" />
-              <span>İnternet Hız Testi (Speedtest)</span>
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-              Cloudflare ağı üzerinden indirme, yükleme, gecikme ve genel IP ölçümü
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setHideIp((v) => !v)}
-              className="glass-card px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40 transition"
-            >
-              {hideIp ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              <span>{hideIp ? 'IP Göster' : 'IP Gizle'}</span>
-            </button>
-            <button
-              onClick={handleSpeedTest}
-              disabled={speedTesting}
-              className="px-3.5 py-1.5 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
-            >
-              {speedTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Gauge className="w-3.5 h-3.5" />}
-              {speedTesting ? 'Ölçülüyor...' : 'Hız Testi Başlat'}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3.5 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-              <ArrowDown className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="text-[11px] text-[var(--text-muted)]">İndirme (Download)</div>
-              <div className="text-xl font-bold font-mono tabular-nums">
-                {speedResult ? `${speedResult.downloadMbps} Mbps` : '—'}
-              </div>
-            </div>
-          </div>
-          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3.5 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
-              <ArrowUp className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="text-[11px] text-[var(--text-muted)]">Yükleme (Upload)</div>
-              <div className="text-xl font-bold font-mono tabular-nums">
-                {speedResult ? `${speedResult.uploadMbps} Mbps` : '—'}
-              </div>
-            </div>
-          </div>
-          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3.5 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-              <Activity className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="text-[11px] text-[var(--text-muted)]">Ping (Gecikme)</div>
-              <div className="text-xl font-bold font-mono tabular-nums">
-                {speedResult?.pingMs != null ? `${speedResult.pingMs} ms` : '—'}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {speedResult && (
-          <div className="text-xs text-[var(--text-secondary)] flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
-            <span>
-              Genel IP: <span className="font-mono font-semibold text-[var(--text-primary)]">{maskedIp(speedResult.publicIp)}</span>
-            </span>
-            <span>ISS: <strong>{speedResult.isp}</strong></span>
-            {speedResult.city && <span>Konum: <strong>{speedResult.city}</strong></span>}
-          </div>
-        )}
-      </div>
-
       {/* Live Ping Test */}
       <div className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="text-sm font-semibold flex items-center gap-2">
             <Activity className="w-4 h-4 text-emerald-400" />
-            <span>Canlı Ping Testi</span>
+            <span>Oyun & DNS Ping Testi</span>
           </div>
           <button
             onClick={handlePingTest}
@@ -347,6 +589,53 @@ export const NetworkPage: React.FC = () => {
             })}
           </div>
         )}
+      </div>
+
+      {/* Beginner-Friendly Quick Troubleshooter */}
+      <div className="space-y-2.5">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          Ne Sorunun Var? (Tek Tıkla Kolay Çözüm)
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <button
+            onClick={handleInternetTroubleshoot}
+            disabled={runningTool !== null}
+            className="glass-card rounded-2xl p-4 text-left hover:border-cyan-500/45 disabled:opacity-50 transition"
+          >
+            <div className="text-sm font-semibold text-cyan-600 dark:text-cyan-300">
+              İnternet yavaş / siteler açılmıyor
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">
+              Önce DNS önbelleğini temizler, ardından Winsock ağ yığınını sıfırlar.
+            </p>
+          </button>
+
+          <button
+            onClick={() => handleRunRepair('sfc')}
+            disabled={runningTool !== null}
+            className="glass-card rounded-2xl p-4 text-left hover:border-violet-500/45 disabled:opacity-50 transition"
+          >
+            <div className="text-sm font-semibold text-violet-600 dark:text-violet-300">
+              Windows kasıyor / hata veriyor
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">
+              Bozuk Windows sistem dosyalarını SFC /scannow ile otomatik tarayıp onarır.
+            </p>
+          </button>
+
+          <button
+            onClick={() => handleRunRepair('restorePoint')}
+            disabled={runningTool !== null}
+            className="glass-card rounded-2xl p-4 text-left hover:border-emerald-500/45 disabled:opacity-50 transition"
+          >
+            <div className="text-sm font-semibold text-emerald-600 dark:text-emerald-300">
+              İşlem öncesi sistem yedeği alayım
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">
+              Bir sorun olursa geri dönebilmek için Windows Geri Yükleme Noktası oluşturur.
+            </p>
+          </button>
+        </div>
       </div>
 
       {/* Smart System Diagnostics */}
@@ -417,7 +706,7 @@ export const NetworkPage: React.FC = () => {
       {/* System Repair & Restore Point */}
       <div className="space-y-2.5">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-          Sistem Onarım & Geri Yükleme
+          Tüm Onarım Araçları
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {REPAIR_TOOLS.map((t) => (

@@ -435,7 +435,9 @@ function registerIpcHandlers(): void {
     setDnsPreset(adapterName, preset)
   );
   ipcMain.handle('network:pingSuite', () => runPingSuite());
-  ipcMain.handle('network:speedTest', () => runSpeedTest());
+  ipcMain.handle('network:speedTest', () =>
+    runSpeedTest((ev) => mainWindow?.webContents.send('network:speedProgress', ev))
+  );
   ipcMain.handle('network:diagnose', () => runSystemDiagnostics());
   ipcMain.handle('network:runRepair', (_e, tool: RepairTool) =>
     runRepairTool(tool, (line) => mainWindow?.webContents.send('network:log', line))

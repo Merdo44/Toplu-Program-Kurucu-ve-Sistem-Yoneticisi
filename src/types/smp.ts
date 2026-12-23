@@ -424,7 +424,15 @@ export interface OptimizerState {
   games: DetectedGame[];
 }
 
-export type DnsPreset = 'auto' | 'cloudflare' | 'google' | 'adguard' | 'quad9';
+export type DnsPreset =
+  | 'auto'
+  | 'cloudflare'
+  | 'cloudflareFamily'
+  | 'google'
+  | 'adguard'
+  | 'opendns'
+  | 'quad9'
+  | 'yandex';
 export type RepairTool = 'flushdns' | 'winsock' | 'sfc' | 'dism' | 'restorePoint';
 
 export interface DnsStatus {
@@ -457,10 +465,23 @@ export interface SpeedTestResult {
   downloadMbps: number;
   uploadMbps: number;
   pingMs: number | null;
+  jitterMs?: number | null;
   publicIp: string;
   isp: string;
   city: string;
   testedAt: string;
+}
+
+export interface SpeedTestProgressEvent {
+  phase: 'ip' | 'ping' | 'download' | 'upload' | 'done';
+  currentMbps: number;
+  downloadMbps: number;
+  uploadMbps: number;
+  pingMs: number | null;
+  jitterMs: number | null;
+  publicIp: string;
+  isp: string;
+  city: string;
 }
 
 export interface DiagnosticFinding {
@@ -563,6 +584,7 @@ declare global {
         setDns: (adapterName: string, preset: DnsPreset) => Promise<{ success: boolean; error?: string }>;
         pingSuite: () => Promise<PingTargetResult[]>;
         speedTest: () => Promise<SpeedTestResult>;
+        onSpeedProgress: (cb: (ev: SpeedTestProgressEvent) => void) => () => void;
         diagnose: () => Promise<DiagnosticFinding[]>;
         runRepair: (tool: RepairTool) => Promise<{ success: boolean; message: string }>;
         onLog: (cb: (line: string) => void) => () => void;

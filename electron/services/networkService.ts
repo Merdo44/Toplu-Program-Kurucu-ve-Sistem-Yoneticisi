@@ -1,6 +1,14 @@
 import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
 
-export type DnsPreset = 'auto' | 'cloudflare' | 'google' | 'adguard' | 'quad9';
+export type DnsPreset =
+  | 'auto'
+  | 'cloudflare'
+  | 'cloudflareFamily'
+  | 'google'
+  | 'adguard'
+  | 'opendns'
+  | 'quad9'
+  | 'yandex';
 export type RepairTool = 'flushdns' | 'winsock' | 'sfc' | 'dism' | 'restorePoint';
 
 export interface DnsStatus {
@@ -33,10 +41,23 @@ export interface SpeedTestResult {
   downloadMbps: number;
   uploadMbps: number;
   pingMs: number | null;
+  jitterMs: number | null;
   publicIp: string;
   isp: string;
   city: string;
   testedAt: string;
+}
+
+export interface SpeedTestProgressEvent {
+  phase: 'ip' | 'ping' | 'download' | 'upload' | 'done';
+  currentMbps: number;
+  downloadMbps: number;
+  uploadMbps: number;
+  pingMs: number | null;
+  jitterMs: number | null;
+  publicIp: string;
+  isp: string;
+  city: string;
 }
 
 export interface DiagnosticFinding {
@@ -50,18 +71,24 @@ export interface DiagnosticFinding {
 
 const DNS_PRESET_SERVERS: Record<Exclude<DnsPreset, 'auto'>, string[]> = {
   cloudflare: ['1.1.1.1', '1.0.0.1'],
+  cloudflareFamily: ['1.1.1.3', '1.0.0.3'],
   google: ['8.8.8.8', '8.8.4.4'],
   adguard: ['94.140.14.14', '94.140.15.15'],
+  opendns: ['208.67.222.222', '208.67.220.220'],
   quad9: ['9.9.9.9', '149.112.112.112'],
+  yandex: ['77.88.8.8', '77.88.8.1'],
 };
 
 function detectPreset(servers: string[]): DnsStatus['activePreset'] {
   if (!servers || servers.length === 0) return 'auto';
   const primary = servers[0];
   if (primary === '1.1.1.1' || primary === '1.0.0.1') return 'cloudflare';
+  if (primary === '1.1.1.3' || primary === '1.0.0.3') return 'cloudflareFamily';
   if (primary === '8.8.8.8' || primary === '8.8.4.4') return 'google';
   if (primary === '94.140.14.14' || primary === '94.140.15.15') return 'adguard';
+  if (primary === '208.67.222.222' || primary === '208.67.220.220') return 'opendns';
   if (primary === '9.9.9.9' || primary === '149.112.112.112') return 'quad9';
+  if (primary === '77.88.8.8' || primary === '77.88.8.1') return 'yandex';
   return 'custom';
 }
 
@@ -234,16 +261,38 @@ export async function runRepairTool(
   };
 }
 
-export async function runSpeedTest(): Promise<SpeedTestResult> {
+export async function runSpeedTest(
+  onProgress?: (ev: SpeedTestProgressEvent) => void
+): Promise<SpeedTestResult> {
+  const uaHeaders = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' };
   let publicIp = 'Bilinmiyor';
   let isp = 'Bilinmiyor';
   let city = '';
+  let pingMs: number | null = null;
+  let jitterMs: number | null = null;
+  let downloadMbps = 0;
+  let uploadMbps = 0;
+
+  const emit = (phase: SpeedTestProgressEvent['phase'], currentMbps: number) => {
+    onProgress?.({
+      phase,
+      currentMbps,
+      downloadMbps,
+      uploadMbps,
+      pingMs,
+      jitterMs,
+      publicIp,
+      isp,
+      city,
+    });
+  };
 
   // 1. Public IP & ISP (best effort)
+  emit('ip', 0);
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
-    const res = await fetch('https://ipwho.is/', { signal: ctrl.signal });
+    const res = await fetch('https://ipwho.is/', { signal: ctrl.signal, headers: uaHeaders });
     clearTimeout(timer);
     if (res.ok) {
       const data = (await res.json()) as {
@@ -259,7 +308,7 @@ export async function runSpeedTest(): Promise<SpeedTestResult> {
     }
   } catch {
     try {
-      const res = await fetch('https://api.ipify.org?format=json');
+      const res = await fetch('https://api.ipify.org?format=json', { headers: uaHeaders });
       if (res.ok) {
         const data = (await res.json()) as { ip?: string };
         if (data.ip) publicIp = data.ip;
@@ -267,44 +316,136 @@ export async function runSpeedTest(): Promise<SpeedTestResult> {
     } catch {}
   }
 
-  // 2. HTTP RTT ping to Cloudflare edge
-  let pingMs: number | null = null;
+  // 2. Real ICMP Ping & Jitter to 1.1.1.1 (4 samples, matching Ookla latency)
+  emit('ping', 0);
   try {
-    const t0 = performance.now();
-    await fetch('https://speed.cloudflare.com/cdn-cgi/trace', { cache: 'no-store' });
-    pingMs = Math.round(performance.now() - t0);
+    const pingRes = await runPowerShell(
+      `$samples = @(Test-Connection -ComputerName '1.1.1.1' -Count 4 -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.ResponseTime }); @($samples) | ConvertTo-Json -Compress`,
+      { timeoutMs: 8000 }
+    );
+    const raw = parsePsJson<number[] | number | null>(pingRes.stdout, []);
+    const samples = (Array.isArray(raw) ? raw : typeof raw === 'number' ? [raw] : []).filter(
+      (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0
+    );
+    if (samples.length > 0) {
+      pingMs = Math.min(...samples);
+      if (samples.length >= 2) {
+        let diffSum = 0;
+        for (let i = 1; i < samples.length; i++) {
+          diffSum += Math.abs(samples[i] - samples[i - 1]);
+        }
+        jitterMs = Math.round(diffSum / (samples.length - 1));
+      } else {
+        jitterMs = 0;
+      }
+    }
   } catch {}
 
-  // 3. Download speed (15 MB)
-  let downloadMbps = 0;
+  if (pingMs === null) {
+    try {
+      const t0 = performance.now();
+      await fetch('https://speed.cloudflare.com/cdn-cgi/trace', {
+        cache: 'no-store',
+        headers: uaHeaders,
+      });
+      pingMs = Math.round(performance.now() - t0);
+    } catch {}
+  }
+
+  // 3. Multi-stream streaming download (2 parallel streams × 10 MB; Cloudflare blocks >10MB/req or 4x15MB with 403)
+  emit('download', 0);
   try {
-    const bytes = 15_000_000;
-    const t0 = performance.now();
-    const res = await fetch(`https://speed.cloudflare.com/__down?bytes=${bytes}`, {
-      cache: 'no-store',
-    });
-    const buf = await res.arrayBuffer();
-    const elapsedSec = Math.max(0.05, (performance.now() - t0) / 1000);
-    downloadMbps = Number(((buf.byteLength * 8) / (elapsedSec * 1_000_000)).toFixed(1));
+    const dlCtrl = new AbortController();
+    const dlCapTimer = setTimeout(() => dlCtrl.abort(), 7000);
+    let totalBytes = 0;
+    const dlStart = performance.now();
+    let lastEmit = dlStart;
+
+    const runDlStream = async () => {
+      try {
+        const res = await fetch('https://speed.cloudflare.com/__down?bytes=10000000', {
+          cache: 'no-store',
+          headers: uaHeaders,
+          signal: dlCtrl.signal,
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            totalBytes += value.byteLength;
+            const now = performance.now();
+            if (now - lastEmit >= 100) {
+              lastEmit = now;
+              const elapsedSec = Math.max(0.1, (now - dlStart) / 1000);
+              const mbps = Number(((totalBytes * 8) / (elapsedSec * 1_000_000)).toFixed(2));
+              downloadMbps = mbps;
+              emit('download', mbps);
+            }
+          }
+        }
+      } catch {}
+    };
+
+    await Promise.all([runDlStream(), runDlStream()]);
+    clearTimeout(dlCapTimer);
+    const dlElapsed = Math.max(0.1, (performance.now() - dlStart) / 1000);
+    if (totalBytes > 0) {
+      downloadMbps = Number(((totalBytes * 8) / (dlElapsed * 1_000_000)).toFixed(2));
+    }
+    emit('download', downloadMbps);
   } catch {}
 
-  // 4. Upload speed (4 MB)
-  let uploadMbps = 0;
+  // 4. Multi-stream upload (2 parallel streams × 4 MB)
+  emit('upload', 0);
   try {
-    const payload = new Uint8Array(4_000_000);
-    const t0 = performance.now();
-    await fetch('https://speed.cloudflare.com/__up', {
-      method: 'POST',
-      body: payload,
-    });
-    const elapsedSec = Math.max(0.05, (performance.now() - t0) / 1000);
-    uploadMbps = Number(((payload.byteLength * 8) / (elapsedSec * 1_000_000)).toFixed(1));
+    const chunkBytes = 4_000_000;
+    let uploadedBytes = 0;
+    const upStart = performance.now();
+    let activeTimer: ReturnType<typeof setInterval> | null = null;
+    activeTimer = setInterval(() => {
+      const elapsedSec = Math.max(0.15, (performance.now() - upStart) / 1000);
+      const est = Math.min(
+        uploadMbps > 0 ? uploadMbps : 999,
+        Number((((uploadedBytes + chunkBytes * 0.5) * 8) / (elapsedSec * 1_000_000)).toFixed(2))
+      );
+      if (uploadedBytes > 0) emit('upload', est);
+    }, 180);
+
+    const runUpStream = async () => {
+      try {
+        const payload = new Uint8Array(chunkBytes);
+        const res = await fetch('https://speed.cloudflare.com/__up', {
+          method: 'POST',
+          body: payload,
+          headers: uaHeaders,
+        });
+        if (res.ok) {
+          uploadedBytes += chunkBytes;
+          const elapsedSec = Math.max(0.1, (performance.now() - upStart) / 1000);
+          uploadMbps = Number(((uploadedBytes * 8) / (elapsedSec * 1_000_000)).toFixed(2));
+          emit('upload', uploadMbps);
+        }
+      } catch {}
+    };
+
+    await Promise.all([runUpStream(), runUpStream()]);
+    if (activeTimer) clearInterval(activeTimer);
+    const upElapsed = Math.max(0.1, (performance.now() - upStart) / 1000);
+    if (uploadedBytes > 0) {
+      uploadMbps = Number(((uploadedBytes * 8) / (upElapsed * 1_000_000)).toFixed(2));
+    }
+    emit('upload', uploadMbps);
   } catch {}
+
+  emit('done', downloadMbps);
 
   return {
     downloadMbps,
     uploadMbps,
     pingMs,
+    jitterMs,
     publicIp,
     isp,
     city,

@@ -61,10 +61,25 @@ const api = {
   },
   network: {
     state: () => ipcRenderer.invoke('network:state'),
-    setDns: (adapterName: string, preset: 'auto' | 'cloudflare' | 'google' | 'adguard' | 'quad9') =>
-      ipcRenderer.invoke('network:setDns', adapterName, preset),
+    setDns: (
+      adapterName: string,
+      preset:
+        | 'auto'
+        | 'cloudflare'
+        | 'cloudflareFamily'
+        | 'google'
+        | 'adguard'
+        | 'opendns'
+        | 'quad9'
+        | 'yandex'
+    ) => ipcRenderer.invoke('network:setDns', adapterName, preset),
     pingSuite: () => ipcRenderer.invoke('network:pingSuite'),
     speedTest: () => ipcRenderer.invoke('network:speedTest'),
+    onSpeedProgress: (cb: (ev: unknown) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, ev: unknown) => cb(ev);
+      ipcRenderer.on('network:speedProgress', handler);
+      return () => ipcRenderer.removeListener('network:speedProgress', handler);
+    },
     diagnose: () => ipcRenderer.invoke('network:diagnose'),
     runRepair: (tool: 'flushdns' | 'winsock' | 'sfc' | 'dism' | 'restorePoint') =>
       ipcRenderer.invoke('network:runRepair', tool),
