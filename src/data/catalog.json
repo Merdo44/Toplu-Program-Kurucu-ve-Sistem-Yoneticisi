@@ -4109,5 +4109,33 @@
       "Tüm Windows, macOS ve mobil cihazlarda anlık senkronizasyon",
       "Güvenli dosya paylaşımı ve sürüm geçmişi koruması"
     ]
+  },
+  {
+    "id": "Microsoft.Sysinternals.Suite",
+    "name": "Sysinternals Suite",
+    "category": "Tools",
+    "wingetId": "Microsoft.Sysinternals.Suite",
+    "storeId": "9P7KNL5RWT25",
+    "normalId": "Microsoft.Sysinternals.Suite",
+    "hasDual": true,
+    "storeOnly": false,
+    "downloadUrl": "",
+    "exePath": "",
+    "registryName": "Sysinternals Suite",
+    "serviceName": "",
+    "slug": "sysinternals",
+    "domain": "learn.microsoft.com",
+    "iconUrl": "",
+    "localLogo": null,
+    "description": "Microsoft'un resmi sistem izleme, teşhis ve hata ayıklama araç seti",
+    "details": "Sysinternals Suite; Process Explorer, Autoruns, Process Monitor (Procmon), RAMMap ve TCPView gibi Windows için en güçlü resmi teşhis ve yönetim araçlarını tek pakette sunar.",
+    "publisher": "Microsoft Corporation",
+    "officialUrl": "https://learn.microsoft.com/sysinternals/",
+    "features": [
+      "Process Explorer ve Process Monitor ile derin sistem analizi",
+      "Autoruns ile tüm başlangıç ve servis kayıtlarını inceleme",
+      "RAMMap ve TCPView ile bellek ve ağ bağlantısı izleme",
+      "WinGet ve Microsoft Store çift kaynak desteği"
+    ]
   }
 ]

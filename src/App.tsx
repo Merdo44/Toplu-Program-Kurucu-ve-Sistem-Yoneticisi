@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowUp } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
@@ -25,12 +26,14 @@ import { SettingsPage } from './pages/SettingsPage';
 const Shell: React.FC = () => {
   const { activePage, pendingDeepCleanApp, clearPendingDeepCleanApp, refreshInstalledStatus } = useApp();
   const [collapsed, setCollapsed] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (mainRef.current) {
       mainRef.current.scrollTop = 0;
     }
+    setShowScrollTop(false);
   }, [activePage]);
 
   const renderPage = () => {
@@ -65,7 +68,11 @@ const Shell: React.FC = () => {
       <TitleBar />
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
-        <main ref={mainRef} className="flex-1 overflow-y-auto px-6 py-5">
+        <main
+          ref={mainRef}
+          onScroll={(e) => setShowScrollTop(e.currentTarget.scrollTop > 260)}
+          className="flex-1 overflow-y-auto px-6 py-5"
+        >
           {/* Keep CatalogPage permanently mounted for 0ms instant switching */}
           <div className={activePage === 'catalog' ? 'block' : 'hidden'}>
             <ErrorBoundary resetKey="catalog">
@@ -98,6 +105,25 @@ const Shell: React.FC = () => {
         onCompleted={() => refreshInstalledStatus()}
       />
       <ToastStack />
+      <AnimatePresence>
+        {showScrollTop && (
+          <motion.button
+            type="button"
+            aria-label="En üste çık"
+            title="En üste çık"
+            initial={{ opacity: 0, y: 18, scale: 0.85 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 18, scale: 0.85 }}
+            whileHover={{ y: -3, scale: 1.06 }}
+            whileTap={{ scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="fixed bottom-6 right-6 z-40 w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 text-white shadow-lg shadow-blue-500/35 border border-white/25 flex items-center justify-center cursor-pointer"
+          >
+            <ArrowUp className="w-5 h-5" />
+          </motion.button>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
