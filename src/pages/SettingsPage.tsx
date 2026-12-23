@@ -133,7 +133,7 @@ export const SettingsPage: React.FC = () => {
       {/* About */}
       <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">System Manager Pro v3.0.0</div>
+          <div className="text-sm font-semibold">System Manager Pro v3.1.0</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
             Electron + React + TypeScript + Tailwind + Framer Motion
           </div>

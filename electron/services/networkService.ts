@@ -29,6 +29,25 @@ export interface NetworkAndRepairState {
   restorePoints: RestorePointInfo[];
 }
 
+export interface SpeedTestResult {
+  downloadMbps: number;
+  uploadMbps: number;
+  pingMs: number | null;
+  publicIp: string;
+  isp: string;
+  city: string;
+  testedAt: string;
+}
+
+export interface DiagnosticFinding {
+  id: string;
+  severity: 'ok' | 'warning' | 'error';
+  title: string;
+  detail: string;
+  recommendedTool?: RepairTool;
+  actionLabel?: string;
+}
+
 const DNS_PRESET_SERVERS: Record<Exclude<DnsPreset, 'auto'>, string[]> = {
   cloudflare: ['1.1.1.1', '1.0.0.1'],
   google: ['8.8.8.8', '8.8.4.4'],
@@ -213,4 +232,165 @@ export async function runRepairTool(
     success: ok,
     message: ok ? `${label} başarıyla tamamlandı.` : `${label} tamamlanamadı.`,
   };
+}
+
+export async function runSpeedTest(): Promise<SpeedTestResult> {
+  let publicIp = 'Bilinmiyor';
+  let isp = 'Bilinmiyor';
+  let city = '';
+
+  // 1. Public IP & ISP (best effort)
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    const res = await fetch('https://ipwho.is/', { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json()) as {
+        ip?: string;
+        city?: string;
+        connection?: { isp?: string; org?: string };
+      };
+      if (data.ip) publicIp = data.ip;
+      if (data.connection?.isp || data.connection?.org) {
+        isp = data.connection.isp || data.connection.org || 'Bilinmiyor';
+      }
+      if (data.city) city = data.city;
+    }
+  } catch {
+    try {
+      const res = await fetch('https://api.ipify.org?format=json');
+      if (res.ok) {
+        const data = (await res.json()) as { ip?: string };
+        if (data.ip) publicIp = data.ip;
+      }
+    } catch {}
+  }
+
+  // 2. HTTP RTT ping to Cloudflare edge
+  let pingMs: number | null = null;
+  try {
+    const t0 = performance.now();
+    await fetch('https://speed.cloudflare.com/cdn-cgi/trace', { cache: 'no-store' });
+    pingMs = Math.round(performance.now() - t0);
+  } catch {}
+
+  // 3. Download speed (15 MB)
+  let downloadMbps = 0;
+  try {
+    const bytes = 15_000_000;
+    const t0 = performance.now();
+    const res = await fetch(`https://speed.cloudflare.com/__down?bytes=${bytes}`, {
+      cache: 'no-store',
+    });
+    const buf = await res.arrayBuffer();
+    const elapsedSec = Math.max(0.05, (performance.now() - t0) / 1000);
+    downloadMbps = Number(((buf.byteLength * 8) / (elapsedSec * 1_000_000)).toFixed(1));
+  } catch {}
+
+  // 4. Upload speed (4 MB)
+  let uploadMbps = 0;
+  try {
+    const payload = new Uint8Array(4_000_000);
+    const t0 = performance.now();
+    await fetch('https://speed.cloudflare.com/__up', {
+      method: 'POST',
+      body: payload,
+    });
+    const elapsedSec = Math.max(0.05, (performance.now() - t0) / 1000);
+    uploadMbps = Number(((payload.byteLength * 8) / (elapsedSec * 1_000_000)).toFixed(1));
+  } catch {}
+
+  return {
+    downloadMbps,
+    uploadMbps,
+    pingMs,
+    publicIp,
+    isp,
+    city,
+    testedAt: new Date().toISOString(),
+  };
+}
+
+export async function runSystemDiagnostics(): Promise<DiagnosticFinding[]> {
+  const script = `
+    $ErrorActionPreference = 'SilentlyContinue'
+    $dnsOk = $false
+    try {
+      $r = Resolve-DnsName -Name 'cloudflare.com' -QuickTimeout -ErrorAction Stop
+      if ($r) { $dnsOk = $true }
+    } catch {}
+
+    $critCount = 0
+    try {
+      $since = (Get-Date).AddDays(-7)
+      $ev = @(Get-WinEvent -FilterHashtable @{ LogName='System'; Level=1,2; StartTime=$since } -MaxEvents 40 -ErrorAction Stop)
+      $critCount = $ev.Count
+    } catch {}
+
+    $rpCount = 0
+    try {
+      $rps = @(Get-ComputerRestorePoint -ErrorAction Stop)
+      $rpCount = $rps.Count
+    } catch {}
+
+    [PSCustomObject]@{
+      dnsOk = [bool]$dnsOk
+      critCount = [int]$critCount
+      rpCount = [int]$rpCount
+    } | ConvertTo-Json -Compress
+  `;
+
+  const res = await runPowerShell(script, { timeoutMs: 20000 });
+  const raw = parsePsJson<{ dnsOk: boolean; critCount: number; rpCount: number }>(res.stdout, {
+    dnsOk: true,
+    critCount: 0,
+    rpCount: 0,
+  });
+
+  const findings: DiagnosticFinding[] = [];
+
+  if (!raw.dnsOk) {
+    findings.push({
+      id: 'dns-fail',
+      severity: 'error',
+      title: 'DNS Çözümleme Sorunu Tespit Edildi',
+      detail: 'Alan adları çözümlenemiyor. DNS önbelleğini temizlemek veya Winsock sıfırlamak sorunu giderebilir.',
+      recommendedTool: 'flushdns',
+      actionLabel: 'DNS Temizle',
+    });
+  }
+
+  if (raw.critCount >= 10) {
+    findings.push({
+      id: 'sys-errors',
+      severity: 'warning',
+      title: `Son 7 Günde ${raw.critCount} Kritik Sistem Hatası`,
+      detail: 'Sistem dosyalarında bozulma olabilir. Önce SFC /scannow, ardından gerekirse DISM /RestoreHealth çalıştırın.',
+      recommendedTool: 'sfc',
+      actionLabel: 'SFC /scannow Çalıştır',
+    });
+  }
+
+  if (raw.rpCount === 0) {
+    findings.push({
+      id: 'no-rp',
+      severity: 'warning',
+      title: 'Geri Yükleme Noktası Bulunamadı',
+      detail: 'Önemli sistem değişikliklerinden önce güvenlik için bir geri yükleme noktası oluşturmanız önerilir.',
+      recommendedTool: 'restorePoint',
+      actionLabel: 'Şimdi Oluştur',
+    });
+  }
+
+  if (findings.length === 0) {
+    findings.push({
+      id: 'all-ok',
+      severity: 'ok',
+      title: 'Sistem Sağlıklı Görünüyor',
+      detail: 'DNS çözümleme, son 7 günlük sistem olayları ve geri yükleme noktası kontrolleri sorunsuz geçti.',
+    });
+  }
+
+  return findings;
 }

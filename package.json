@@ -1,6 +1,6 @@
 {
   "name": "system-manager-pro",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Modern toplu program kurucu, Revo tarzı derin kaldırıcı, win-forge disk temizleyici ve sistem yöneticisi",
   "main": "dist-electron/main.js",
   "author": "Merdo44",

@@ -1,21 +1,31 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Gauge,
   Globe,
   History,
   Loader2,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Stethoscope,
   Terminal,
   Wifi,
   Wrench,
 } from 'lucide-react';
 import {
+  DiagnosticFinding,
   DnsPreset,
   NetworkAndRepairState,
   PingTargetResult,
   RepairTool,
+  SpeedTestResult,
 } from '../types/smp';
 import { useApp } from '../context/AppContext';
 
@@ -44,6 +54,45 @@ export const NetworkPage: React.FC = () => {
   const [pinging, setPinging] = useState(false);
   const [runningTool, setRunningTool] = useState<RepairTool | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
+  const [speedResult, setSpeedResult] = useState<SpeedTestResult | null>(null);
+  const [speedTesting, setSpeedTesting] = useState(false);
+  const [hideIp, setHideIp] = useState(false);
+  const [findings, setFindings] = useState<DiagnosticFinding[] | null>(null);
+  const [diagnosing, setDiagnosing] = useState(false);
+
+  const handleSpeedTest = async () => {
+    if (!window.smp?.network) return;
+    setSpeedTesting(true);
+    try {
+      const res = await window.smp.network.speedTest();
+      setSpeedResult(res);
+      pushToast(
+        'Hız testi tamamlandı',
+        'success',
+        `↓ ${res.downloadMbps} Mbps · ↑ ${res.uploadMbps} Mbps`
+      );
+    } catch {
+      pushToast('Hız testi başarısız', 'error');
+    } finally {
+      setSpeedTesting(false);
+    }
+  };
+
+  const handleDiagnose = async () => {
+    if (!window.smp?.network) return;
+    setDiagnosing(true);
+    try {
+      const res = await window.smp.network.diagnose();
+      setFindings(Array.isArray(res) ? res : []);
+    } catch {
+      pushToast('Sistem teşhisi başarısız', 'error');
+    } finally {
+      setDiagnosing(false);
+    }
+  };
+
+  const maskedIp = (ip: string) =>
+    hideIp ? ip.replace(/\d+\.\d+$/, '•••.•••') : ip;
 
   const load = useCallback(async () => {
     if (!window.smp?.network) return;
@@ -170,6 +219,84 @@ export const NetworkPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Speedtest Card */}
+      <div className="glass-card rounded-2xl p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-semibold flex items-center gap-2">
+              <Gauge className="w-4 h-4 text-blue-400" />
+              <span>İnternet Hız Testi (Speedtest)</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              Cloudflare ağı üzerinden indirme, yükleme, gecikme ve genel IP ölçümü
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setHideIp((v) => !v)}
+              className="glass-card px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40 transition"
+            >
+              {hideIp ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{hideIp ? 'IP Göster' : 'IP Gizle'}</span>
+            </button>
+            <button
+              onClick={handleSpeedTest}
+              disabled={speedTesting}
+              className="px-3.5 py-1.5 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+            >
+              {speedTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Gauge className="w-3.5 h-3.5" />}
+              {speedTesting ? 'Ölçülüyor...' : 'Hız Testi Başlat'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3.5 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+              <ArrowDown className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">İndirme (Download)</div>
+              <div className="text-xl font-bold font-mono tabular-nums">
+                {speedResult ? `${speedResult.downloadMbps} Mbps` : '—'}
+              </div>
+            </div>
+          </div>
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3.5 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+              <ArrowUp className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">Yükleme (Upload)</div>
+              <div className="text-xl font-bold font-mono tabular-nums">
+                {speedResult ? `${speedResult.uploadMbps} Mbps` : '—'}
+              </div>
+            </div>
+          </div>
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3.5 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+              <Activity className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">Ping (Gecikme)</div>
+              <div className="text-xl font-bold font-mono tabular-nums">
+                {speedResult?.pingMs != null ? `${speedResult.pingMs} ms` : '—'}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {speedResult && (
+          <div className="text-xs text-[var(--text-secondary)] flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
+            <span>
+              Genel IP: <span className="font-mono font-semibold text-[var(--text-primary)]">{maskedIp(speedResult.publicIp)}</span>
+            </span>
+            <span>ISS: <strong>{speedResult.isp}</strong></span>
+            {speedResult.city && <span>Konum: <strong>{speedResult.city}</strong></span>}
+          </div>
+        )}
+      </div>
+
       {/* Live Ping Test */}
       <div className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -218,6 +345,71 @@ export const NetworkPage: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        )}
+      </div>
+
+      {/* Smart System Diagnostics */}
+      <div className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-semibold flex items-center gap-2">
+              <Stethoscope className="w-4 h-4 text-violet-400" />
+              <span>Akıllı Sistem Teşhis & Öneri</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              Hangi onarım aracını kullanacağınızı bilmiyorsanız sistemi tarayın; uygun çözümü önerelim
+            </div>
+          </div>
+          <button
+            onClick={handleDiagnose}
+            disabled={diagnosing}
+            className="px-3.5 py-1.5 rounded-xl bg-violet-500 hover:bg-violet-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+          >
+            {diagnosing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Stethoscope className="w-3.5 h-3.5" />}
+            {diagnosing ? 'Taranıyor...' : 'Sorunları Tara & Öner'}
+          </button>
+        </div>
+
+        {findings && (
+          <div className="space-y-2">
+            {findings.map((f) => (
+              <div
+                key={f.id}
+                className={`rounded-xl p-3 border flex flex-wrap items-center justify-between gap-3 ${
+                  f.severity === 'ok'
+                    ? 'bg-emerald-500/10 border-emerald-500/30'
+                    : f.severity === 'warning'
+                    ? 'bg-amber-500/10 border-amber-500/30'
+                    : 'bg-rose-500/10 border-rose-500/30'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  {f.severity === 'ok' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        f.severity === 'error' ? 'text-rose-400' : 'text-amber-400'
+                      }`}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold">{f.title}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">{f.detail}</div>
+                  </div>
+                </div>
+                {f.recommendedTool && (
+                  <button
+                    onClick={() => handleRunRepair(f.recommendedTool!)}
+                    disabled={runningTool !== null}
+                    className="px-3 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-[11px] font-semibold shrink-0 disabled:opacity-50 transition"
+                  >
+                    {f.actionLabel || 'Şimdi Onar'}
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>

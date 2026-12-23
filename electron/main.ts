@@ -12,7 +12,9 @@ import {
 import { getSystemTelemetry, isRunningAsAdmin, MonitorDetail } from './services/systemService';
 import { cleanSelectedCategories, scanCleanerCategories, scanLargeFiles } from './services/cleanerService';
 import {
+  addCustomGame,
   getOptimizerState,
+  removeCustomGame,
   setGameGpuPreference,
   setPowerPlan,
   setWindowsTweak,
@@ -23,6 +25,8 @@ import {
   RepairTool,
   runPingSuite,
   runRepairTool,
+  runSpeedTest,
+  runSystemDiagnostics,
   setDnsPreset,
 } from './services/networkService';
 import {
@@ -411,6 +415,19 @@ function registerIpcHandlers(): void {
   ipcMain.handle('optimizer:setGameGpu', (_e, exePath: string, highPerf: boolean) =>
     setGameGpuPreference(exePath, Boolean(highPerf))
   );
+  ipcMain.handle('optimizer:pickAndAddGame', async () => {
+    if (!mainWindow) return { success: false, error: 'Pencere hazır değil.' };
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Oyun Yürütülebilir Dosyasını Seç (.exe)',
+      filters: [{ name: 'Uygulama / Oyun', extensions: ['exe'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || !res.filePaths[0]) {
+      return { success: false, cancelled: true };
+    }
+    return addCustomGame(res.filePaths[0]);
+  });
+  ipcMain.handle('optimizer:removeCustomGame', (_e, id: string) => removeCustomGame(id));
 
   // Network & Repair
   ipcMain.handle('network:state', () => getNetworkAndRepairState());
@@ -418,6 +435,8 @@ function registerIpcHandlers(): void {
     setDnsPreset(adapterName, preset)
   );
   ipcMain.handle('network:pingSuite', () => runPingSuite());
+  ipcMain.handle('network:speedTest', () => runSpeedTest());
+  ipcMain.handle('network:diagnose', () => runSystemDiagnostics());
   ipcMain.handle('network:runRepair', (_e, tool: RepairTool) =>
     runRepairTool(tool, (line) => mainWindow?.webContents.send('network:log', line))
   );

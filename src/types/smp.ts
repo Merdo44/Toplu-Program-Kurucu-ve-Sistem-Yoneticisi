@@ -410,10 +410,11 @@ export interface WindowsTweakItem {
 export interface DetectedGame {
   id: string;
   name: string;
-  launcher: 'Steam' | 'Epic Games' | 'Xbox / Other';
+  launcher: 'Steam' | 'Epic Games' | 'EA / Ubisoft / Rockstar' | 'Xbox / GOG' | 'Özel (.exe)' | 'Xbox / Other';
   installDir: string;
   exePath: string;
   highPerfGpu: boolean;
+  isCustom?: boolean;
 }
 
 export interface OptimizerState {
@@ -450,6 +451,25 @@ export interface RestorePointInfo {
 export interface NetworkAndRepairState {
   dns: DnsStatus;
   restorePoints: RestorePointInfo[];
+}
+
+export interface SpeedTestResult {
+  downloadMbps: number;
+  uploadMbps: number;
+  pingMs: number | null;
+  publicIp: string;
+  isp: string;
+  city: string;
+  testedAt: string;
+}
+
+export interface DiagnosticFinding {
+  id: string;
+  severity: 'ok' | 'warning' | 'error';
+  title: string;
+  detail: string;
+  recommendedTool?: RepairTool;
+  actionLabel?: string;
 }
 
 export interface AppUpdateInfo {
@@ -535,11 +555,15 @@ declare global {
         setPowerPlan: (mode: 'ultimate' | 'high' | 'balanced' | 'saver') => Promise<{ success: boolean; message: string }>;
         setTweak: (id: string, enabled: boolean) => Promise<{ success: boolean; error?: string; requiresReboot?: boolean }>;
         setGameGpu: (exePath: string, highPerf: boolean) => Promise<{ success: boolean; error?: string }>;
+        pickAndAddGame: () => Promise<{ success: boolean; cancelled?: boolean; error?: string }>;
+        removeCustomGame: (id: string) => Promise<{ success: boolean }>;
       };
       network: {
         state: () => Promise<NetworkAndRepairState>;
         setDns: (adapterName: string, preset: DnsPreset) => Promise<{ success: boolean; error?: string }>;
         pingSuite: () => Promise<PingTargetResult[]>;
+        speedTest: () => Promise<SpeedTestResult>;
+        diagnose: () => Promise<DiagnosticFinding[]>;
         runRepair: (tool: RepairTool) => Promise<{ success: boolean; message: string }>;
         onLog: (cb: (line: string) => void) => () => void;
       };

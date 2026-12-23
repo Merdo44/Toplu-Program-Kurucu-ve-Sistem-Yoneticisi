@@ -56,12 +56,16 @@ const api = {
       ipcRenderer.invoke('optimizer:setTweak', id, enabled),
     setGameGpu: (exePath: string, highPerf: boolean) =>
       ipcRenderer.invoke('optimizer:setGameGpu', exePath, highPerf),
+    pickAndAddGame: () => ipcRenderer.invoke('optimizer:pickAndAddGame'),
+    removeCustomGame: (id: string) => ipcRenderer.invoke('optimizer:removeCustomGame', id),
   },
   network: {
     state: () => ipcRenderer.invoke('network:state'),
     setDns: (adapterName: string, preset: 'auto' | 'cloudflare' | 'google' | 'adguard' | 'quad9') =>
       ipcRenderer.invoke('network:setDns', adapterName, preset),
     pingSuite: () => ipcRenderer.invoke('network:pingSuite'),
+    speedTest: () => ipcRenderer.invoke('network:speedTest'),
+    diagnose: () => ipcRenderer.invoke('network:diagnose'),
     runRepair: (tool: 'flushdns' | 'winsock' | 'sfc' | 'dism' | 'restorePoint') =>
       ipcRenderer.invoke('network:runRepair', tool),
     onLog: (cb: (line: string) => void) => {

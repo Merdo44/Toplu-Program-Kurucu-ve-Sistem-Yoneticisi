@@ -1,3 +1,4 @@
+import { app } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
@@ -35,10 +36,73 @@ export interface WindowsTweakItem {
 export interface DetectedGame {
   id: string;
   name: string;
-  launcher: 'Steam' | 'Epic Games' | 'Xbox / Other';
+  launcher: 'Steam' | 'Epic Games' | 'EA / Ubisoft / Rockstar' | 'Xbox / GOG' | 'Özel (.exe)' | 'Xbox / Other';
   installDir: string;
   exePath: string;
   highPerfGpu: boolean;
+  isCustom?: boolean;
+}
+
+interface CustomGameRecord {
+  id: string;
+  name: string;
+  exePath: string;
+}
+
+function getCustomGamesPath(): string | null {
+  try {
+    if (app && typeof app.getPath === 'function') {
+      return path.join(app.getPath('userData'), 'custom-games.json');
+    }
+  } catch {}
+  return null;
+}
+
+function loadCustomGames(): CustomGameRecord[] {
+  const p = getCustomGamesPath();
+  if (!p || !fs.existsSync(p)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomGames(list: CustomGameRecord[]): void {
+  const p = getCustomGamesPath();
+  if (!p) return;
+  try {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(list, null, 2), 'utf8');
+  } catch {}
+}
+
+export function addCustomGame(exePath: string, name?: string): { success: boolean; error?: string } {
+  if (!exePath || !fs.existsSync(exePath)) {
+    return { success: false, error: 'Seçilen .exe dosyası bulunamadı.' };
+  }
+  const cleanName = (name || path.basename(exePath, path.extname(exePath))).trim() || 'Oyun';
+  const list = loadCustomGames();
+  if (list.some((g) => g.exePath.toLowerCase() === exePath.toLowerCase())) {
+    return { success: false, error: 'Bu oyun zaten listede mevcut.' };
+  }
+  list.push({
+    id: `custom-${Date.now()}`,
+    name: cleanName,
+    exePath,
+  });
+  saveCustomGames(list);
+  return { success: true };
+}
+
+export function removeCustomGame(id: string): { success: boolean } {
+  const list = loadCustomGames();
+  const next = list.filter((g) => g.id !== id);
+  if (next.length !== list.length) {
+    saveCustomGames(next);
+  }
+  return { success: true };
 }
 
 export interface OptimizerState {
@@ -95,6 +159,48 @@ const TWEAK_DEFS: Array<Omit<WindowsTweakItem, 'enabled'>> = [
     title: 'Arka Plan UWP Uygulamalarını Durdur',
     description: 'Microsoft Store uygulamalarının arka planda CPU/RAM tüketmesini engeller.',
     category: 'gaming',
+    requiresAdmin: false,
+  },
+  {
+    id: 'disableMouseAccel',
+    title: 'Fare İvmesini (Enhance Pointer Precision) Kapat',
+    description: 'FPS oyunlarında 1:1 tutarlı nişan alma için Windows fare ivmesini sıfırlar.',
+    category: 'gaming',
+    requiresAdmin: false,
+  },
+  {
+    id: 'disableGameDvr',
+    title: 'Xbox Game DVR / Arka Plan Kaydını Kapat',
+    description: 'Oyun sırasında arka plan video kaydını kapatarak FPS düşüşünü önler.',
+    category: 'gaming',
+    requiresAdmin: false,
+  },
+  {
+    id: 'fastShutdown',
+    title: 'Hızlı Kapanma & Yanıt Vermeyen Uygulama Kapatma',
+    description: 'Kapanışta asılı kalan uygulamaları otomatik ve hızlı şekilde sonlandırır.',
+    category: 'gaming',
+    requiresAdmin: false,
+  },
+  {
+    id: 'disableAdvertisingId',
+    title: 'Windows Reklam Kimliğini Kapat',
+    description: 'Uygulamaların kişiselleştirilmiş reklam için kimlik izlemesini engeller.',
+    category: 'privacy',
+    requiresAdmin: false,
+  },
+  {
+    id: 'showFileExtensions',
+    title: 'Dosya Uzantılarını Her Zaman Göster',
+    description: 'Sahte .exe dosyalarını fark etmek için tüm dosya uzantılarını görünür yapar.',
+    category: 'ui',
+    requiresAdmin: false,
+  },
+  {
+    id: 'disableWidgets',
+    title: 'Görev Çubuğu Widget\'larını Kapat',
+    description: 'Görev çubuğu haber/hava durumu widget\'ını gizleyip RAM kullanımını azaltır.',
+    category: 'ui',
     requiresAdmin: false,
   },
 ];
@@ -251,27 +357,56 @@ function scanInstalledGames(gpuPrefs: Record<string, string>): DetectedGame[] {
     } catch {}
   }
 
-  // 3. Riot Games common folder
-  const riotRoot = 'C:\\Riot Games';
-  if (fs.existsSync(riotRoot)) {
+  // 3. Riot Games, EA, Ubisoft, Rockstar, XboxGames, GOG
+  const extraRoots: Array<{ dir: string; launcher: DetectedGame['launcher'] }> = [
+    { dir: 'C:\\Riot Games', launcher: 'EA / Ubisoft / Rockstar' },
+    { dir: 'C:\\Program Files\\EA Games', launcher: 'EA / Ubisoft / Rockstar' },
+    { dir: 'C:\\Program Files (x86)\\Origin Games', launcher: 'EA / Ubisoft / Rockstar' },
+    { dir: 'D:\\EA Games', launcher: 'EA / Ubisoft / Rockstar' },
+    { dir: 'C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games', launcher: 'EA / Ubisoft / Rockstar' },
+    { dir: 'C:\\Program Files\\Ubisoft\\Ubisoft Game Launcher\\games', launcher: 'EA / Ubisoft / Rockstar' },
+    { dir: 'C:\\Program Files\\Rockstar Games', launcher: 'EA / Ubisoft / Rockstar' },
+    { dir: 'D:\\Rockstar Games', launcher: 'EA / Ubisoft / Rockstar' },
+    { dir: 'C:\\XboxGames', launcher: 'Xbox / GOG' },
+    { dir: 'D:\\XboxGames', launcher: 'Xbox / GOG' },
+    { dir: 'C:\\GOG Games', launcher: 'Xbox / GOG' },
+    { dir: 'D:\\GOG Games', launcher: 'Xbox / GOG' },
+  ];
+  for (const root of extraRoots) {
+    if (!fs.existsSync(root.dir)) continue;
     try {
-      for (const d of fs.readdirSync(riotRoot, { withFileTypes: true })) {
-        if (!d.isDirectory() || /riot client/i.test(d.name)) continue;
-        const fullDir = path.join(riotRoot, d.name);
+      for (const d of fs.readdirSync(root.dir, { withFileTypes: true })) {
+        if (!d.isDirectory() || /^(riot client|launcher|social club|redist)/i.test(d.name)) continue;
+        const fullDir = path.join(root.dir, d.name);
         if (seenDirs.has(fullDir.toLowerCase())) continue;
         const exePath = findMainGameExe(fullDir);
         if (!exePath) continue;
         seenDirs.add(fullDir.toLowerCase());
         games.push({
-          id: `riot-${d.name}`,
+          id: `ext-${d.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
           name: d.name,
-          launcher: 'Xbox / Other',
+          launcher: root.launcher,
           installDir: fullDir,
           exePath,
           highPerfGpu: hasHighPerf(exePath),
         });
       }
     } catch {}
+  }
+
+  // 4. Custom user-added games (.exe)
+  const customGames = loadCustomGames();
+  for (const cg of customGames) {
+    if (!cg.exePath || !fs.existsSync(cg.exePath)) continue;
+    games.push({
+      id: cg.id,
+      name: cg.name,
+      launcher: 'Özel (.exe)',
+      installDir: path.dirname(cg.exePath),
+      exePath: cg.exePath,
+      highPerfGpu: hasHighPerf(cg.exePath),
+      isCustom: true,
+    });
   }
 
   return games.sort((a, b) => a.name.localeCompare(b.name, 'tr-TR'));
@@ -308,6 +443,12 @@ export async function getOptimizerState(): Promise<OptimizerState> {
     $noTelem = try { [int](Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection' -Name 'AllowTelemetry' -ErrorAction Stop).AllowTelemetry -eq 0 } catch { $false }
     $noBing = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer' -Name 'DisableSearchBoxSuggestions' -ErrorAction Stop).DisableSearchBoxSuggestions -eq 1 } catch { $false }
     $noBg = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications' -Name 'GlobalUserDisabled' -ErrorAction Stop).GlobalUserDisabled -eq 1 } catch { $false }
+    $noMouseAccel = try { [string](Get-ItemProperty -LiteralPath 'HKCU:\\Control Panel\\Mouse' -Name 'MouseSpeed' -ErrorAction Stop).MouseSpeed -eq '0' } catch { $false }
+    $noGameDvr = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\System\\GameConfigStore' -Name 'GameDVR_Enabled' -ErrorAction Stop).GameDVR_Enabled -eq 0 } catch { $false }
+    $fastShut = try { [string](Get-ItemProperty -LiteralPath 'HKCU:\\Control Panel\\Desktop' -Name 'AutoEndTasks' -ErrorAction Stop).AutoEndTasks -eq '1' } catch { $false }
+    $noAdvId = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo' -Name 'Enabled' -ErrorAction Stop).Enabled -eq 0 } catch { $false }
+    $showExt = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced' -Name 'HideFileExt' -ErrorAction Stop).HideFileExt -eq 0 } catch { $false }
+    $noWidgets = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced' -Name 'TaskbarDa' -ErrorAction Stop).TaskbarDa -eq 0 } catch { $false }
 
     # Read DirectX UserGpuPreferences
     $gpuPrefs = @{}
@@ -339,6 +480,12 @@ export async function getOptimizerState(): Promise<OptimizerState> {
         disableTelemetry = [bool]$noTelem
         disableBingSearch = [bool]$noBing
         disableBgApps = [bool]$noBg
+        disableMouseAccel = [bool]$noMouseAccel
+        disableGameDvr = [bool]$noGameDvr
+        fastShutdown = [bool]$fastShut
+        disableAdvertisingId = [bool]$noAdvId
+        showFileExtensions = [bool]$showExt
+        disableWidgets = [bool]$noWidgets
       }
       gpuPrefs = $gpuPrefs
     } | ConvertTo-Json -Depth 4 -Compress
@@ -522,6 +669,53 @@ export async function setWindowsTweak(
         $p = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications'
         if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
         Set-ItemProperty -LiteralPath $p -Name 'GlobalUserDisabled' -Value ${enabled ? 1 : 0} -Type DWord -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'disableMouseAccel':
+      script = `
+        $p = 'HKCU:\\Control Panel\\Mouse'
+        Set-ItemProperty -LiteralPath $p -Name 'MouseSpeed' -Value '${enabled ? '0' : '1'}' -ErrorAction Stop
+        Set-ItemProperty -LiteralPath $p -Name 'MouseThreshold1' -Value '${enabled ? '0' : '6'}' -ErrorAction Stop
+        Set-ItemProperty -LiteralPath $p -Name 'MouseThreshold2' -Value '${enabled ? '0' : '10'}' -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'disableGameDvr':
+      script = `
+        $p = 'HKCU:\\System\\GameConfigStore'
+        if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
+        Set-ItemProperty -LiteralPath $p -Name 'GameDVR_Enabled' -Value ${enabled ? 0 : 1} -Type DWord -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'fastShutdown':
+      script = `
+        $p = 'HKCU:\\Control Panel\\Desktop'
+        Set-ItemProperty -LiteralPath $p -Name 'AutoEndTasks' -Value '${enabled ? '1' : '0'}' -ErrorAction Stop
+        Set-ItemProperty -LiteralPath $p -Name 'WaitToKillAppTimeout' -Value '${enabled ? '2000' : '20000'}' -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'disableAdvertisingId':
+      script = `
+        $p = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo'
+        if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
+        Set-ItemProperty -LiteralPath $p -Name 'Enabled' -Value ${enabled ? 0 : 1} -Type DWord -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'showFileExtensions':
+      script = `
+        $p = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced'
+        Set-ItemProperty -LiteralPath $p -Name 'HideFileExt' -Value ${enabled ? 0 : 1} -Type DWord -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'disableWidgets':
+      script = `
+        $p = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced'
+        Set-ItemProperty -LiteralPath $p -Name 'TaskbarDa' -Value ${enabled ? 0 : 1} -Type DWord -ErrorAction Stop
         Write-Output 'OK'
       `;
       break;

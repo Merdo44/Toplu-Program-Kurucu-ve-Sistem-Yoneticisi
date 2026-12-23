@@ -7,10 +7,12 @@ import {
   Laptop,
   Loader2,
   Monitor,
+  Plus,
   RefreshCw,
   Shield,
   Sliders,
   Sparkles,
+  X,
   Zap,
 } from 'lucide-react';
 import { DetectedGame, OptimizerState, WindowsTweakItem } from '../types/smp';
@@ -62,6 +64,28 @@ export const OptimizerPage: React.FC = () => {
   const [busyTweak, setBusyTweak] = useState<string | null>(null);
   const [busyGame, setBusyGame] = useState<string | null>(null);
   const [optimizingAll, setOptimizingAll] = useState(false);
+  const [tweakCat, setTweakCat] = useState<'all' | 'gaming' | 'privacy' | 'ui'>('all');
+
+  const handleAddCustomGame = async () => {
+    if (!window.smp?.optimizer) return;
+    const res = await window.smp.optimizer.pickAndAddGame();
+    if (res?.cancelled) return;
+    if (res?.success) {
+      pushToast('Oyun eklendi', 'success', 'GPU önceliği atayabilirsiniz.');
+      await load();
+    } else {
+      pushToast('Oyun eklenemedi', 'warning', res?.error);
+    }
+  };
+
+  const handleRemoveCustomGame = async (id: string) => {
+    if (!window.smp?.optimizer) return;
+    await window.smp.optimizer.removeCustomGame(id);
+    setState((prev) =>
+      prev ? { ...prev, games: prev.games.filter((g) => g.id !== id) } : prev
+    );
+    pushToast('Özel oyun listeden çıkarıldı', 'info');
+  };
 
   const load = useCallback(
     async (notify = false) => {
@@ -302,16 +326,40 @@ export const OptimizerPage: React.FC = () => {
 
       {/* Reversible Windows Tweaks */}
       <div>
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
-          Geri Alınabilir Windows Ayarları
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Geri Alınabilir Windows Ayarları ({state?.tweaks.length ?? 12})
+          </h2>
+          <div className="flex items-center gap-1.5">
+            {([
+              ['all', 'Tümü'],
+              ['gaming', 'Oyun & Performans'],
+              ['privacy', 'Gizlilik'],
+              ['ui', 'Arayüz'],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setTweakCat(key)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+                  tweakCat === key
+                    ? 'bg-blue-500/20 border-blue-500/40 text-blue-700 dark:text-blue-300'
+                    : 'glass-card hover:border-blue-500/30 text-[var(--text-secondary)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="glass-card rounded-2xl divide-y divide-[var(--border-subtle)] overflow-hidden">
           {loading && !state ? (
             <div className="p-8 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
               <Loader2 className="w-4 h-4 animate-spin" /> Ayarlar okunuyor...
             </div>
           ) : (
-            (state?.tweaks || []).map((tweak) => (
+            (state?.tweaks || [])
+              .filter((t) => tweakCat === 'all' || t.category === tweakCat)
+              .map((tweak) => (
               <div
                 key={tweak.id}
                 className="p-4 flex items-center justify-between gap-4 hover:bg-white/[0.02] transition"
@@ -362,27 +410,36 @@ export const OptimizerPage: React.FC = () => {
 
       {/* Installed Games GPU Tuning */}
       <div>
-        <div className="flex items-center justify-between gap-2 mb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
             <Gamepad2 className="w-3.5 h-3.5" />
             <span>Yüklü Oyunlar & GPU Önceliği ({state?.games.length ?? 0})</span>
           </h2>
-          {state && state.games.length > 0 && (
+          <div className="flex items-center gap-2">
             <button
-              onClick={handleOptimizeAllGames}
-              disabled={optimizingAll}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+              onClick={handleAddCustomGame}
+              className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 transition"
             >
-              {optimizingAll && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Tüm Oyunları Optimize Et
+              <Plus className="w-3.5 h-3.5" />
+              Oyun Ekle (.exe)
             </button>
-          )}
+            {state && state.games.length > 0 && (
+              <button
+                onClick={handleOptimizeAllGames}
+                disabled={optimizingAll}
+                className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+              >
+                {optimizingAll && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Tüm Oyunları Optimize Et
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="glass-card rounded-2xl overflow-hidden divide-y divide-[var(--border-subtle)]">
           {!state || state.games.length === 0 ? (
             <div className="p-8 text-center text-xs text-[var(--text-muted)]">
-              Steam, Epic Games veya Riot kütüphanesinde yüklü oyun algılanmadı.
+              Steam, Epic, EA, Ubisoft, Rockstar, Xbox veya GOG kütüphanelerinde oyun algılanmadı. İsterseniz yukarıdaki <strong>Oyun Ekle (.exe)</strong> butonuyla manuel ekleyebilirsiniz.
             </div>
           ) : (
             state.games.map((g) => (
@@ -399,21 +456,32 @@ export const OptimizerPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                <button
-                  onClick={() => handleToggleGameGpu(g)}
-                  disabled={busyGame === g.id}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border shrink-0 transition ${
-                    g.highPerfGpu
-                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                      : 'glass-card hover:border-blue-500/40'
-                  }`}
-                >
-                  {busyGame === g.id
-                    ? 'Kaydediliyor...'
-                    : g.highPerfGpu
-                    ? 'Yüksek Performans GPU ✓'
-                    : 'GPU Önceliği Ver'}
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => handleToggleGameGpu(g)}
+                    disabled={busyGame === g.id}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
+                      g.highPerfGpu
+                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                        : 'glass-card hover:border-blue-500/40'
+                    }`}
+                  >
+                    {busyGame === g.id
+                      ? 'Kaydediliyor...'
+                      : g.highPerfGpu
+                      ? 'Yüksek Performans GPU ✓'
+                      : 'GPU Önceliği Ver'}
+                  </button>
+                  {g.isCustom && (
+                    <button
+                      onClick={() => handleRemoveCustomGame(g.id)}
+                      title="Listeden kaldır"
+                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))
           )}
