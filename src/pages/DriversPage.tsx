@@ -516,10 +516,10 @@ export const DriversPage: React.FC = () => {
               className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                 signedFilter === val
                   ? val === 'UNSIGNED'
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/35'
                     : val === 'SIGNED'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
-                    : 'bg-blue-500/20 text-blue-300 border border-blue-500/35'
+                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35'
+                    : 'bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/35'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5 border border-transparent'
               }`}
             >
@@ -543,7 +543,7 @@ export const DriversPage: React.FC = () => {
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-900/80 backdrop-blur-md text-[var(--text-muted)] border-b border-[var(--border-subtle)] select-none">
+              <thead className="sticky top-0 bg-slate-200/90 dark:bg-slate-900/85 backdrop-blur-md text-slate-700 dark:text-slate-300 border-b border-[var(--border-subtle)] select-none">
                 <tr>
                   <th
                     onClick={() => handleSort('deviceName')}

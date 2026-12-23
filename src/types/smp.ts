@@ -587,6 +587,7 @@ declare global {
         speedTest: () => Promise<SpeedTestResult>;
         onSpeedProgress: (cb: (ev: SpeedTestProgressEvent) => void) => () => void;
         diagnose: () => Promise<DiagnosticFinding[]>;
+        openRestoreUi: () => Promise<boolean>;
         runRepair: (tool: RepairTool) => Promise<{ success: boolean; message: string }>;
         onLog: (cb: (line: string) => void) => () => void;
       };

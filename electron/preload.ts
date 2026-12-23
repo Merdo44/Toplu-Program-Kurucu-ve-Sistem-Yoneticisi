@@ -81,6 +81,7 @@ const api = {
       return () => ipcRenderer.removeListener('network:speedProgress', handler);
     },
     diagnose: () => ipcRenderer.invoke('network:diagnose'),
+    openRestoreUi: () => ipcRenderer.invoke('network:openRestoreUi'),
     runRepair: (tool: 'flushdns' | 'winsock' | 'sfc' | 'dism' | 'restorePoint') =>
       ipcRenderer.invoke('network:runRepair', tool),
     onLog: (cb: (line: string) => void) => {

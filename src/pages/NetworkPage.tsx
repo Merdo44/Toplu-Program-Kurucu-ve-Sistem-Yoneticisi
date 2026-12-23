@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   Gauge,
@@ -86,10 +87,35 @@ const SpeedometerGauge: React.FC<{
   mbps: number;
   phase: 'idle' | SpeedTestProgressEvent['phase'];
 }> = ({ mbps, phase }) => {
+  const [smoothMbps, setSmoothMbps] = useState(mbps);
+  const currentRef = useRef(mbps);
+  const targetRef = useRef(mbps);
+
+  useEffect(() => {
+    targetRef.current = mbps;
+  }, [mbps]);
+
+  useEffect(() => {
+    let rafId = 0;
+    const tick = () => {
+      const diff = targetRef.current - currentRef.current;
+      if (Math.abs(diff) > 0.04) {
+        currentRef.current += diff * 0.16;
+        setSmoothMbps(currentRef.current);
+      } else if (currentRef.current !== targetRef.current) {
+        currentRef.current = targetRef.current;
+        setSmoothMbps(currentRef.current);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
   const cx = 170;
   const cy = 154;
   const r = 114;
-  const frac = mbpsToFraction(mbps);
+  const frac = mbpsToFraction(smoothMbps);
   const needleAngle = ARC_START_DEG + frac * ARC_SWEEP_DEG;
   const activeEnd = ARC_START_DEG + Math.max(0.001, frac) * ARC_SWEEP_DEG;
   const isUpload = phase === 'upload';
@@ -114,13 +140,6 @@ const SpeedometerGauge: React.FC<{
             <stop offset="0%" stopColor="rgba(148,163,184,0)" />
             <stop offset="100%" stopColor="#e2e8f0" />
           </linearGradient>
-          <filter id="arcGlow" filterUnits="userSpaceOnUse" x="0" y="0" width="340" height="296">
-            <feGaussianBlur stdDeviation="5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
 
         {/* Background track */}
@@ -132,7 +151,19 @@ const SpeedometerGauge: React.FC<{
           strokeLinecap="butt"
         />
 
-        {/* Active glowing arc */}
+        {/* Lightweight outer glow stroke (zero blur filter lag) */}
+        {activePath && (
+          <path
+            d={activePath}
+            fill="none"
+            stroke={isUpload ? '#a855f7' : '#22d3ee'}
+            strokeWidth="26"
+            strokeOpacity="0.2"
+            strokeLinecap="butt"
+          />
+        )}
+
+        {/* Active main arc */}
         {activePath && (
           <path
             d={activePath}
@@ -140,7 +171,6 @@ const SpeedometerGauge: React.FC<{
             stroke={isUpload ? 'url(#speedGradUl)' : 'url(#speedGradDl)'}
             strokeWidth="18"
             strokeLinecap="butt"
-            filter="url(#arcGlow)"
           />
         )}
 
@@ -161,11 +191,8 @@ const SpeedometerGauge: React.FC<{
           );
         })}
 
-        {/* Animated tapered needle */}
-        <g
-          transform={`rotate(${needleAngle} ${cx} ${cy})`}
-          style={{ transition: 'transform 160ms ease-out' }}
-        >
+        {/* Animated tapered needle (60 FPS interpolated) */}
+        <g transform={`rotate(${needleAngle} ${cx} ${cy})`}>
           <polygon
             points={`${cx - 7.5},${cy + 8} ${cx + 7.5},${cy + 8} ${cx + 2.5},${cy - 74} ${cx - 2.5},${cy - 74}`}
             fill="url(#needleGrad)"
@@ -180,7 +207,7 @@ const SpeedometerGauge: React.FC<{
           className="fill-[var(--text-primary)] font-mono font-bold tabular-nums"
           fontSize="32"
         >
-          {mbps > 0 ? mbps.toFixed(2) : '— —'}
+          {smoothMbps > 0.05 ? smoothMbps.toFixed(2) : '— —'}
         </text>
         <text
           x={cx}
@@ -213,6 +240,7 @@ export const NetworkPage: React.FC = () => {
   const [runningTool, setRunningTool] = useState<RepairTool | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [repairPercent, setRepairPercent] = useState<number | null>(null);
+  const [lastRepairNotice, setLastRepairNotice] = useState<string | null>(null);
   const logBoxRef = useRef<HTMLDivElement>(null);
   const [speedResult, setSpeedResult] = useState<SpeedTestResult | null>(null);
   const [speedLive, setSpeedLive] = useState<SpeedTestProgressEvent | null>(null);
@@ -347,15 +375,36 @@ export const NetworkPage: React.FC = () => {
     }
   };
 
+  const formatWmiDate = (raw: string): string => {
+    const m = String(raw || '').match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/);
+    if (!m) return raw.slice(0, 10);
+    return `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]}`;
+  };
+
   const handleRunRepair = async (tool: RepairTool) => {
     if (!window.smp?.network || runningTool) return;
     setRunningTool(tool);
     setLogs([]);
     setRepairPercent(null);
+    setLastRepairNotice(null);
     try {
       const res = await window.smp.network.runRepair(tool);
       pushToast(res.message, res.success ? 'success' : 'warning');
+      if (res.success) {
+        if (tool === 'winsock') {
+          setLastRepairNotice('Winsock sıfırlandı · Tam etki için bilgisayarınızı yeniden başlatmanız önerilir.');
+        } else if (tool === 'sfc' || tool === 'dism') {
+          setLastRepairNotice('Onarım tamamlandı · Yeniden başlatma gerekmiyor. Teşhis sonuçları güncellendi.');
+        } else if (tool === 'restorePoint') {
+          setLastRepairNotice('Geri yükleme noktası oluşturuldu · Artık güvenle işlem yapabilirsiniz.');
+        } else {
+          setLastRepairNotice('DNS önbelleği temizlendi · Yeniden başlatma gerekmiyor.');
+        }
+      }
       if (tool === 'restorePoint') await load();
+      if (findings !== null) {
+        await handleDiagnose();
+      }
     } finally {
       setRunningTool(null);
     }
@@ -794,20 +843,41 @@ export const NetworkPage: React.FC = () => {
           </div>
         )}
 
+        {lastRepairNotice && (
+          <div className="rounded-xl px-3.5 py-2.5 bg-emerald-500/12 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{lastRepairNotice}</span>
+          </div>
+        )}
+
         {state && state.restorePoints.length > 0 && (
-          <div className="glass-card rounded-2xl p-4">
-            <div className="text-xs font-semibold mb-2">Mevcut Geri Yükleme Noktaları</div>
+          <div className="glass-card rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold">Mevcut Geri Yükleme Noktaları</div>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Windows bu tarihlerde otomatik yedek aldı. Bilgisayarda sorun çıkarsa sistemi bu tarihlerden birine geri döndürebilirsiniz.
+                </p>
+              </div>
+              <button
+                onClick={() => window.smp?.network.openRestoreUi()}
+                className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 shrink-0 transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Sistem Geri Yüklemeyi Aç
+              </button>
+            </div>
             <div className="space-y-1.5">
               {state.restorePoints.map((rp) => (
                 <div
                   key={rp.sequenceNumber}
-                  className="flex items-center justify-between text-xs px-3 py-1.5 rounded-lg bg-white/5"
+                  className="flex items-center justify-between gap-3 text-xs px-3 py-2 rounded-lg bg-black/[0.03] dark:bg-white/5"
                 >
                   <span className="font-medium truncate">
                     #{rp.sequenceNumber} · {rp.description}
                   </span>
-                  <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
-                    {rp.creationTime.slice(0, 8)}
+                  <span className="text-[11px] font-mono text-[var(--text-muted)] shrink-0 tabular-nums">
+                    {formatWmiDate(rp.creationTime)}
                   </span>
                 </div>
               ))}

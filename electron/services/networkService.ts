@@ -1,4 +1,49 @@
+import { app } from 'electron';
+import fs from 'fs';
+import path from 'path';
 import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
+
+interface RepairHistory {
+  lastSfcPassedAt?: string;
+  lastDismPassedAt?: string;
+}
+
+function getRepairHistoryPath(): string | null {
+  try {
+    if (app && typeof app.getPath === 'function') {
+      return path.join(app.getPath('userData'), 'repair-history.json');
+    }
+  } catch {}
+  return null;
+}
+
+function loadRepairHistory(): RepairHistory {
+  const p = getRepairHistoryPath();
+  if (!p || !fs.existsSync(p)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return parsed && typeof parsed === 'object' ? (parsed as RepairHistory) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRepairHistory(patch: Partial<RepairHistory>): void {
+  const p = getRepairHistoryPath();
+  if (!p) return;
+  try {
+    const next = { ...loadRepairHistory(), ...patch };
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(next, null, 2), 'utf8');
+  } catch {}
+}
+
+export async function openSystemRestoreUi(): Promise<boolean> {
+  const res = await runPowerShell(`Start-Process -FilePath 'rstrui.exe' -ErrorAction Stop; Write-Output 'OK'`, {
+    timeoutMs: 8000,
+  });
+  return res.code === 0 && res.stdout.includes('OK');
+}
 
 export type DnsPreset =
   | 'auto'
@@ -310,6 +355,11 @@ export async function runRepairTool(
     onStderrLine: (l) => emitClean(l, '[Bilgi] '),
   });
   const ok = res.code === 0;
+  if (ok && tool === 'sfc') {
+    saveRepairHistory({ lastSfcPassedAt: new Date().toISOString() });
+  } else if (ok && tool === 'dism') {
+    saveRepairHistory({ lastDismPassedAt: new Date().toISOString() });
+  }
   onLog(ok ? `✓ ${label} tamamlandı.` : `✗ ${label} başarısız (Yönetici yetkisi gerekebilir).`);
   return {
     success: ok,
@@ -409,8 +459,8 @@ export async function runSpeedTest(
     } catch {}
   }
 
-  // 3. Steady-state multi-stream download (2 parallel workers × 10 MB loops, ~8.5s total)
-  const dlDurationMs = 8500;
+  // 3. Steady-state multi-stream download (2 parallel workers × 10 MB loops, ~10.5s total)
+  const dlDurationMs = 10500;
   const dlWarmupMs = 1000;
   emit('download', 0, 10);
   try {
@@ -478,8 +528,8 @@ export async function runSpeedTest(
     emit('download', downloadMbps, 55);
   } catch {}
 
-  // 4. Steady-state multi-stream upload (2 parallel workers × 4 MB loops, ~6.0s total)
-  const upDurationMs = 6000;
+  // 4. Steady-state multi-stream upload (2 parallel workers × 4 MB loops, ~7.5s total)
+  const upDurationMs = 7500;
   emit('upload', 0, 55);
   try {
     const chunkBytes = 4_000_000;
@@ -542,6 +592,17 @@ export async function runSpeedTest(
 }
 
 export async function runSystemDiagnostics(): Promise<DiagnosticFinding[]> {
+  const history = loadRepairHistory();
+  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const sfcMs = history.lastSfcPassedAt ? Date.parse(history.lastSfcPassedAt) : 0;
+  const dismMs = history.lastDismPassedAt ? Date.parse(history.lastDismPassedAt) : 0;
+  const sinceMs = Math.max(
+    sevenDaysAgoMs,
+    Number.isFinite(sfcMs) ? sfcMs : 0,
+    Number.isFinite(dismMs) ? dismMs : 0
+  );
+  const sinceIso = new Date(sinceMs).toISOString();
+
   const script = `
     $ErrorActionPreference = 'SilentlyContinue'
     $dnsOk = $false
@@ -552,7 +613,7 @@ export async function runSystemDiagnostics(): Promise<DiagnosticFinding[]> {
 
     $critCount = 0
     try {
-      $since = (Get-Date).AddDays(-7)
+      $since = [DateTime]::Parse('${sinceIso}').ToLocalTime()
       $ev = @(Get-WinEvent -FilterHashtable @{ LogName='System'; Level=1,2; StartTime=$since } -MaxEvents 40 -ErrorAction Stop)
       $critCount = $ev.Count
     } catch {}

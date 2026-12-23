@@ -22,6 +22,7 @@ import {
 import {
   DnsPreset,
   getNetworkAndRepairState,
+  openSystemRestoreUi,
   RepairTool,
   runPingSuite,
   runRepairTool,
@@ -439,6 +440,7 @@ function registerIpcHandlers(): void {
     runSpeedTest((ev) => mainWindow?.webContents.send('network:speedProgress', ev))
   );
   ipcMain.handle('network:diagnose', () => runSystemDiagnostics());
+  ipcMain.handle('network:openRestoreUi', () => openSystemRestoreUi());
   ipcMain.handle('network:runRepair', (_e, tool: RepairTool) =>
     runRepairTool(tool, (line) => mainWindow?.webContents.send('network:log', line))
   );

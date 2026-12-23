@@ -239,6 +239,38 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Initial Loading Skeleton for Disks, Hardware & Peripherals */}
+      {!telemetry && (
+        <div className="space-y-4">
+          <div className="glass-card rounded-2xl p-4 space-y-3 animate-pulse">
+            <div className="flex items-center justify-between gap-2">
+              <div className="h-4 w-56 rounded-lg bg-slate-400/20" />
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Depolama Birimleri, Donanım ve Bağlı Cihazlar yükleniyor...
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <div className="h-3 w-3/4 rounded bg-slate-400/20" />
+                <div className="h-2.5 w-full rounded-full bg-slate-400/15" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-3 w-2/3 rounded bg-slate-400/20" />
+                <div className="h-2.5 w-full rounded-full bg-slate-400/15" />
+              </div>
+            </div>
+          </div>
+          <div className="glass-card rounded-2xl p-4 space-y-3 animate-pulse">
+            <div className="h-4 w-44 rounded-lg bg-slate-400/20" />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="h-16 rounded-xl bg-slate-400/15" />
+              <div className="h-16 rounded-xl bg-slate-400/15" />
+              <div className="h-16 rounded-xl bg-slate-400/15" />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* All Disks & USB Drives */}
       {disks.length > 0 && (
         <div className="glass-card rounded-2xl p-4">
