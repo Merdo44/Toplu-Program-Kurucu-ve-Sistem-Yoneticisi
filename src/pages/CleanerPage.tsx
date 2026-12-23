@@ -29,19 +29,23 @@ export const CleanerPage: React.FC = () => {
   const [cleaning, setCleaning] = useState(false);
   const [lastFreed, setLastFreed] = useState<number | null>(null);
   const [largeFiles, setLargeFiles] = useState<LargeFileEntry[]>([]);
+  const [largeMinMb, setLargeMinMb] = useState<number>(100);
+  const [largeQuery, setLargeQuery] = useState('');
   const [scanningLarge, setScanningLarge] = useState(false);
   const [trashingPath, setTrashingPath] = useState<string | null>(null);
 
-  const handleScanLargeFiles = async () => {
+  const handleScanLargeFiles = async (overrideMb?: number) => {
     if (!window.smp?.cleaner) return;
+    const minMb = overrideMb ?? largeMinMb;
     setScanningLarge(true);
     try {
-      const files = await window.smp.cleaner.scanLargeFiles(100);
-      setLargeFiles(Array.isArray(files) ? files : []);
+      const files = await window.smp.cleaner.scanLargeFiles(minMb);
+      const safe = Array.isArray(files) ? files : [];
+      setLargeFiles(safe);
       pushToast(
         'Büyük dosya taraması tamamlandı',
         'success',
-        `${Array.isArray(files) ? files.length : 0} dosya bulundu (100 MB+).`
+        `${safe.length} dosya bulundu (${minMb >= 1024 ? '1 GB+' : `${minMb} MB+`}).`
       );
     } catch {
       pushToast('Büyük dosya taraması başarısız', 'error');
@@ -49,6 +53,17 @@ export const CleanerPage: React.FC = () => {
       setScanningLarge(false);
     }
   };
+
+  const filteredLargeFiles = useMemo(() => {
+    const q = largeQuery.trim().toLowerCase();
+    if (!q) return largeFiles;
+    return largeFiles.filter((f) => `${f.name} ${f.path}`.toLowerCase().includes(q));
+  }, [largeFiles, largeQuery]);
+
+  const totalLargeBytes = useMemo(
+    () => filteredLargeFiles.reduce((acc, f) => acc + (f.sizeBytes || 0), 0),
+    [filteredLargeFiles]
+  );
 
   const handleTrashLargeFile = async (file: LargeFileEntry) => {
     if (!window.smp?.cleaner) return;
@@ -476,20 +491,25 @@ export const CleanerPage: React.FC = () => {
         </div>
       )}
 
-      {/* Large File Finder (100 MB+) */}
+      {/* Large File Finder */}
       <div className="glass-card rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-display font-bold flex items-center gap-2">
               <HardDrive className="w-4 h-4 text-rose-400" />
-              <span>Büyük Dosyalar (100 MB+)</span>
+              <span>Büyük Dosyalar ({largeMinMb >= 1024 ? '1 GB+' : `${largeMinMb} MB+`})</span>
+              {largeFiles.length > 0 && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 tabular-nums">
+                  {filteredLargeFiles.length} dosya · {formatBytes(totalLargeBytes)}
+                </span>
+              )}
             </h2>
             <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-              Masaüstü, İndirilenler, Belgeler, Videolar ve Temp içindeki yer kaplayan dosyaları bulup güvenle Geri Dönüşüm Kutusuna taşıyın
+              Tüm kullanıcı klasörleri ve ikincil disklerde yer kaplayan en büyük 100 dosyayı bulup güvenle Geri Dönüşüm Kutusuna taşıyın
             </p>
           </div>
           <button
-            onClick={handleScanLargeFiles}
+            onClick={() => handleScanLargeFiles()}
             disabled={scanningLarge}
             className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-rose-500/40 disabled:opacity-50 transition"
           >
@@ -498,11 +518,50 @@ export const CleanerPage: React.FC = () => {
           </button>
         </div>
 
-        {largeFiles.length > 0 && (() => {
-          const maxFileBytes = Math.max(...largeFiles.map((f) => f.sizeBytes), 1);
+        {/* Size threshold selector pills */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { mb: 50, label: '50 MB+' },
+              { mb: 100, label: '100 MB+' },
+              { mb: 250, label: '250 MB+' },
+              { mb: 500, label: '500 MB+' },
+              { mb: 1024, label: '1 GB+' },
+            ].map((opt) => (
+              <button
+                key={opt.mb}
+                onClick={() => {
+                  setLargeMinMb(opt.mb);
+                  if (largeFiles.length > 0) handleScanLargeFiles(opt.mb);
+                }}
+                disabled={scanningLarge}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+                  largeMinMb === opt.mb
+                    ? 'bg-rose-500/20 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                    : 'glass-card text-[var(--text-secondary)] hover:border-rose-500/30'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {largeFiles.length > 0 && (
+            <input
+              value={largeQuery}
+              onChange={(e) => setLargeQuery(e.target.value)}
+              spellCheck={false}
+              placeholder="Dosya veya klasör filtrele..."
+              className="glass-card px-3 py-1 rounded-lg text-xs outline-none w-52 focus:ring-2 focus:ring-rose-500/40"
+            />
+          )}
+        </div>
+
+        {filteredLargeFiles.length > 0 && (() => {
+          const maxFileBytes = Math.max(...filteredLargeFiles.map((f) => f.sizeBytes), 1);
           return (
-            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-              {largeFiles.map((f) => {
+            <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+              {filteredLargeFiles.map((f) => {
                 const pct = Math.max(4, Math.round((f.sizeBytes / maxFileBytes) * 100));
                 return (
                   <div key={f.path} className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-2.5 space-y-1.5">

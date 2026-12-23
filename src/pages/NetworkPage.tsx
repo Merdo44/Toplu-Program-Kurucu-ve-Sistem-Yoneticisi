@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -212,6 +212,8 @@ export const NetworkPage: React.FC = () => {
   const [pinging, setPinging] = useState(false);
   const [runningTool, setRunningTool] = useState<RepairTool | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
+  const [repairPercent, setRepairPercent] = useState<number | null>(null);
+  const logBoxRef = useRef<HTMLDivElement>(null);
   const [speedResult, setSpeedResult] = useState<SpeedTestResult | null>(null);
   const [speedLive, setSpeedLive] = useState<SpeedTestProgressEvent | null>(null);
   const [speedTesting, setSpeedTesting] = useState(false);
@@ -234,7 +236,18 @@ export const NetworkPage: React.FC = () => {
     load();
     if (!window.smp?.network) return;
     const offLog = window.smp.network.onLog((line) => {
-      setLogs((prev) => [...prev.slice(-150), line]);
+      const pctMatch = line.match(/Doğrulama\s*%(\d+)|(\d+(?:\.\d+)?)\s*%/i);
+      const parsedPct = pctMatch ? Math.min(100, Math.round(Number(pctMatch[1] || pctMatch[2]))) : null;
+      if (parsedPct !== null) {
+        setRepairPercent(parsedPct);
+      }
+      const isProgressLine = /^Doğrulama\s*%\d+\s*tamamlandı$/i.test(line.trim());
+      setLogs((prev) => {
+        if (isProgressLine && prev.length > 0 && /^Doğrulama\s*%\d+\s*tamamlandı$/i.test(prev[prev.length - 1].trim())) {
+          return [...prev.slice(0, -1), line];
+        }
+        return [...prev.slice(-150), line];
+      });
     });
     const offSpeed = window.smp.network.onSpeedProgress?.((ev) => {
       setSpeedLive(ev);
@@ -244,6 +257,12 @@ export const NetworkPage: React.FC = () => {
       offSpeed?.();
     };
   }, [load]);
+
+  useEffect(() => {
+    if (logBoxRef.current) {
+      logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
+    }
+  }, [logs]);
 
   const handleSpeedTest = async () => {
     if (!window.smp?.network) return;
@@ -332,6 +351,7 @@ export const NetworkPage: React.FC = () => {
     if (!window.smp?.network || runningTool) return;
     setRunningTool(tool);
     setLogs([]);
+    setRepairPercent(null);
     try {
       const res = await window.smp.network.runRepair(tool);
       pushToast(res.message, res.success ? 'success' : 'warning');
@@ -345,6 +365,7 @@ export const NetworkPage: React.FC = () => {
     if (!window.smp?.network || runningTool) return;
     setRunningTool('flushdns');
     setLogs([]);
+    setRepairPercent(null);
     try {
       await window.smp.network.runRepair('flushdns');
       setRunningTool('winsock');
@@ -727,11 +748,29 @@ export const NetworkPage: React.FC = () => {
         </div>
 
         {logs.length > 0 && (
-          <div className="glass-card rounded-2xl p-4 bg-black/40">
-            <div className="flex items-center gap-2 text-xs font-medium text-cyan-300 mb-2">
-              <Terminal className="w-3.5 h-3.5" /> Onarım Günlüğü
+          <div className="glass-card rounded-2xl p-4 bg-black/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-cyan-300">
+              <span className="flex items-center gap-2">
+                <Terminal className="w-3.5 h-3.5" /> Onarım Günlüğü
+              </span>
+              {repairPercent !== null && (
+                <span className="font-mono font-bold tabular-nums text-emerald-300">
+                  %{repairPercent}
+                </span>
+              )}
             </div>
-            <div className="max-h-48 overflow-y-auto font-mono text-[11px] space-y-1 text-slate-300">
+            {repairPercent !== null && (
+              <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-blue-500 to-emerald-400 transition-all duration-200"
+                  style={{ width: `${repairPercent}%` }}
+                />
+              </div>
+            )}
+            <div
+              ref={logBoxRef}
+              className="max-h-52 overflow-y-auto font-mono text-[11px] space-y-1 text-slate-200 leading-relaxed"
+            >
               {logs.map((l, i) => (
                 <div key={i}>{l}</div>
               ))}

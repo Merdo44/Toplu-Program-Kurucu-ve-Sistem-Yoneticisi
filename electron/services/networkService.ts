@@ -218,6 +218,51 @@ export async function runPingSuite(): Promise<PingTargetResult[]> {
   });
 }
 
+export function cleanAndTranslateRepairLine(raw: string): string {
+  const cleaned = String(raw || '')
+    .replace(/\u0000/g, '')
+    .replace(/[\x01-\x08\x0B\x0C\x0E-\x1F]/g, '')
+    .replace(/\r/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+
+  const verMatch = cleaned.match(/^Verification\s+(\d+)%\s+complete\.?$/i);
+  if (verMatch) return `Doğrulama %${verMatch[1]} tamamlandı`;
+
+  if (/^Beginning system scan\./i.test(cleaned)) {
+    return 'Sistem taraması başlatılıyor. Bu işlem birkaç dakika sürebilir...';
+  }
+  if (/^Beginning verification phase of system scan\./i.test(cleaned)) {
+    return 'Sistem dosyalarının doğrulama aşaması başlatılıyor...';
+  }
+  if (/^Windows Resource Protection did not find any integrity violations\.?$/i.test(cleaned)) {
+    return '✓ Windows Kaynak Koruması herhangi bir bütünlük ihlali bulmadı (Sistem dosyaları sağlam).';
+  }
+  if (/^Windows Resource Protection found corrupt files and successfully repaired them/i.test(cleaned)) {
+    return '✓ Bozuk sistem dosyaları bulundu ve başarıyla onarıldı.';
+  }
+  if (/^Windows Resource Protection found corrupt files but was unable to fix some/i.test(cleaned)) {
+    return '⚠ Bazı bozuk dosyalar onarılamadı. DISM /RestoreHealth çalıştırmanız önerilir.';
+  }
+  if (/^Windows Resource Protection could not perform the requested operation/i.test(cleaned)) {
+    return '✗ İstenen işlem gerçekleştirilemedi (Yönetici yetkisi gerekebilir).';
+  }
+  if (/^You must be an administrator running a console session/i.test(cleaned)) {
+    return '✗ Bu işlem için Yönetici yetkisi gerekiyor.';
+  }
+  if (/^Successfully flushed the DNS Resolver Cache/i.test(cleaned)) {
+    return '✓ DNS önbelleği başarıyla temizlendi.';
+  }
+  if (/^Sucessfully reset the Winsock Catalog|^Successfully reset the Winsock Catalog/i.test(cleaned)) {
+    return '✓ Winsock ağ kataloğu başarıyla sıfırlandı (yeniden başlatma önerilir).';
+  }
+  if (/^The restore operation completed successfully/i.test(cleaned)) {
+    return '✓ DISM sistem görüntüsü onarımı başarıyla tamamlandı.';
+  }
+  return cleaned;
+}
+
 export async function runRepairTool(
   tool: RepairTool,
   onLog: (line: string) => void
@@ -247,11 +292,21 @@ export async function runRepairTool(
       break;
   }
 
+  let lastEmitted = '';
+  const emitClean = (line: string, prefix = '') => {
+    const clean = cleanAndTranslateRepairLine(line);
+    if (!clean) return;
+    const out = prefix ? `${prefix}${clean}` : clean;
+    if (out === lastEmitted) return;
+    lastEmitted = out;
+    onLog(out);
+  };
+
   onLog(`▶ ${label} başlatıldı...`);
   const res = await runPowerShell(script, {
     timeoutMs: tool === 'sfc' || tool === 'dism' ? 600000 : 60000,
-    onStdoutLine: (l) => onLog(l),
-    onStderrLine: (l) => onLog(`[Bilgi] ${l}`),
+    onStdoutLine: (l) => emitClean(l),
+    onStderrLine: (l) => emitClean(l, '[Bilgi] '),
   });
   const ok = res.code === 0;
   onLog(ok ? `✓ ${label} tamamlandı.` : `✗ ${label} başarısız (Yönetici yetkisi gerekebilir).`);
