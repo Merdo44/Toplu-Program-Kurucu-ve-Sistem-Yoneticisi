@@ -308,6 +308,7 @@ export interface StartupItem {
   registryPath?: string;
   taskPath?: string;
   exePath?: string;
+  isUpdaterOrMaintenance?: boolean;
 }
 
 export interface InstalledProgram {

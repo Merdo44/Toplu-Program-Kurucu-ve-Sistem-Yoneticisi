@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatBytes, formatUptime } from '../data/presets';
-import { DefenderStatus } from '../types/smp';
+import { DefenderStatus, DiskHealthInfo } from '../types/smp';
 
 const CircularGauge: React.FC<{
   value: number;
@@ -77,9 +77,16 @@ const CircularGauge: React.FC<{
 export const DashboardPage: React.FC = () => {
   const { telemetry, catalog, setActivePage, isAppInstalled, isAppUpgradable } = useApp();
   const [defender, setDefender] = useState<DefenderStatus | null>(null);
+  const [diskHealth, setDiskHealth] = useState<DiskHealthInfo | null>(null);
 
   useEffect(() => {
     window.smp?.defender.status().then(setDefender).catch(() => {});
+    window.smp?.diskHealth
+      .list()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) setDiskHealth(list[0]);
+      })
+      .catch(() => {});
   }, []);
 
   const disks = Array.isArray(telemetry?.disks) ? telemetry.disks : [];
@@ -190,10 +197,26 @@ export const DashboardPage: React.FC = () => {
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
           Hızlı İşlemler
         </h2>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           {[
             { id: 'catalog' as const, title: 'Toplu Kurulum', desc: `${catalog.length} program & preset`, icon: Package, color: 'text-blue-400' },
             { id: 'cleaner' as const, title: 'Disk Temizle', desc: 'Temp & tarayıcı cache', icon: Sparkles, color: 'text-cyan-400' },
+            {
+              id: 'diskHealth' as const,
+              title: 'Disk Sağlığı',
+              desc: diskHealth
+                ? `${diskHealth.healthLabel}${diskHealth.healthPercent !== null ? ` · %${diskHealth.healthPercent}` : ''}${
+                    diskHealth.temperatureC !== null ? ` · ${diskHealth.temperatureC} °C` : ''
+                  }`
+                : 'S.M.A.R.T. izleme',
+              icon: HardDrive,
+              color:
+                diskHealth?.healthStatus === 'bad'
+                  ? 'text-rose-400'
+                  : diskHealth?.healthStatus === 'caution'
+                  ? 'text-amber-400'
+                  : 'text-sky-400',
+            },
             { id: 'uninstaller' as const, title: 'Derin Kaldırıcı', desc: 'Kalıntısız silme', icon: Trash2, color: 'text-rose-400' },
             { id: 'startup' as const, title: 'Başlangıç Yönet', desc: 'Açılış hızlandırma', icon: Power, color: 'text-emerald-400' },
           ].map((a) => (

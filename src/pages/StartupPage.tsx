@@ -11,6 +11,7 @@ export const StartupPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showUpdaters, setShowUpdaters] = useState(false);
 
   const load = async (notify = false) => {
     if (!window.smp) return;
@@ -31,6 +32,10 @@ export const StartupPage: React.FC = () => {
   };
 
   const safeItems = Array.isArray(items) ? items : [];
+  const updaterCount = safeItems.filter((it) => it.isUpdaterOrMaintenance).length;
+  const visibleItems = showUpdaters
+    ? safeItems
+    : safeItems.filter((it) => !it.isUpdaterOrMaintenance);
 
   useEffect(() => {
     load();
@@ -67,16 +72,30 @@ export const StartupPage: React.FC = () => {
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             {loading
               ? 'Başlangıç uygulamaları taranıyor...'
-              : `${safeItems.length} başlangıç uygulaması algılandı · Windows Görev Yöneticisi ile senkron`}
+              : `${visibleItems.length} başlangıç uygulaması gösteriliyor${
+                  updaterCount > 0 && !showUpdaters ? ` (${updaterCount} güncelleyici gizlendi)` : ''
+                } · Windows Görev Yöneticisi ile senkron`}
           </p>
         </div>
-        <button
-          onClick={() => load(true)}
-          disabled={loading}
-          className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Yenile
-        </button>
+        <div className="flex items-center gap-2">
+          {updaterCount > 0 && (
+            <button
+              onClick={() => setShowUpdaters((v) => !v)}
+              className={`glass-card px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                showUpdaters ? 'border-blue-500/40 text-blue-600 dark:text-blue-300' : ''
+              }`}
+            >
+              {showUpdaters ? 'Güncelleyicileri Gizle' : `Güncelleyicileri Göster (${updaterCount})`}
+            </button>
+          )}
+          <button
+            onClick={() => load(true)}
+            disabled={loading}
+            className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Yenile
+          </button>
+        </div>
       </div>
 
       <div className="glass-card rounded-2xl overflow-hidden">
@@ -88,14 +107,14 @@ export const StartupPage: React.FC = () => {
           <div className="p-12 text-center text-sm text-rose-400">
             {loadError}
           </div>
-        ) : safeItems.length === 0 ? (
+        ) : visibleItems.length === 0 ? (
           <div className="p-12 text-center text-sm text-[var(--text-muted)]">
             <Power className="w-8 h-8 mx-auto mb-2 opacity-30" />
             Kayıtlı başlangıç uygulaması bulunamadı.
           </div>
         ) : (
           <div className="divide-y divide-[var(--border-subtle)]">
-            {safeItems.map((item) => (
+            {visibleItems.map((item) => (
               <div
                 key={item.id}
                 className="flex items-center justify-between gap-4 px-4 py-3.5 hover:bg-white/5 transition"

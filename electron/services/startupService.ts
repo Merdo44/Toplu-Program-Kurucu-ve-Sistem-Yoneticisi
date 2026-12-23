@@ -13,11 +13,24 @@ const FRIENDLY_STARTUP_NAMES: Record<string, string> = {
   'Battle.net': 'Battle.net',
 };
 
-function normalizeStartupName(rawName: string): string {
+function normalizeStartupName(rawName: string, exePath = ''): string {
   const trimmed = (rawName || '').trim();
   if (!trimmed) return '';
   if (/^MicrosoftEdgeAutoLaunch_/i.test(trimmed)) {
     return 'Microsoft Edge';
+  }
+  if (/^Autorun for /i.test(trimmed) && /powertoys/i.test(exePath)) {
+    return 'Microsoft PowerToys';
+  }
+  if (/^OneDrive Startup Task/i.test(trimmed)) {
+    return 'Microsoft OneDrive';
+  }
+  const sessionAgentMatch = trimmed.match(/^Session agent for (.+)$/i);
+  if (sessionAgentMatch && sessionAgentMatch[1]) {
+    return sessionAgentMatch[1].trim();
+  }
+  if (/^Intelligent StandbyList Cleaner/i.test(trimmed)) {
+    return 'ISLC (Standby List Cleaner)';
   }
   const electronMatch = trimmed.match(/^electron\.app\.(.+)$/i);
   if (electronMatch && electronMatch[1]) {
@@ -35,6 +48,13 @@ function normalizeStartupName(rawName: string): string {
   return trimmed.replace(/_[0-9A-Fa-f]{10,}$/, '').trim() || trimmed;
 }
 
+const UPDATER_MAINTENANCE_RE =
+  /bravesoftware update|braveupdate|googleupdate|edgeupdate|java update scheduler|jusched\.exe|office automatic updates|office feature updates|office background push|office startup maintenance|office actions server|officec2rclient|sdxhelper|opushutil|autoupdater|rocketleaguewatcher|\bwscript\.exe\b/i;
+
+function isUpdaterItem(name: string, command: string): boolean {
+  return UPDATER_MAINTENANCE_RE.test(`${name} ${command}`);
+}
+
 export interface StartupItem {
   id: string;
   name: string;
@@ -46,6 +66,7 @@ export interface StartupItem {
   registryName?: string;
   registryPath?: string;
   taskPath?: string;
+  isUpdaterOrMaintenance?: boolean;
 }
 
 const FRIENDLY_UWP_NAMES: Record<string, string> = {
@@ -173,8 +194,56 @@ export async function getStartupItems(): Promise<StartupItem[]> {
           $installLoc = if ($appInfo -and $appInfo.InstallLocation) { $appInfo.InstallLocation } else { '' }
           $exeGuess = ''
           if ($installLoc -and (Test-Path -LiteralPath $installLoc)) {
-            $exeFile = Get-ChildItem -LiteralPath $installLoc -Filter '*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($exeFile) { $exeGuess = $exeFile.FullName }
+            try {
+              $manifestPath = Join-Path $installLoc 'AppxManifest.xml'
+              if (Test-Path -LiteralPath $manifestPath) {
+                [xml]$xml = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction Stop
+                $logoRel = ''
+                if ($xml.Package.Applications.Application) {
+                  $appNode = @($xml.Package.Applications.Application)[0]
+                  if ($appNode.VisualElements -and $appNode.VisualElements.Square44x44Logo) {
+                    $logoRel = [string]$appNode.VisualElements.Square44x44Logo
+                  } elseif ($appNode.VisualElements -and $appNode.VisualElements.Square150x150Logo) {
+                    $logoRel = [string]$appNode.VisualElements.Square150x150Logo
+                  }
+                }
+                if (-not $logoRel -and $xml.Package.Properties.Logo) {
+                  $logoRel = [string]$xml.Package.Properties.Logo
+                }
+                if ($logoRel) {
+                  $fullBase = Join-Path $installLoc ($logoRel -replace '/', '\\')
+                  $dirPart = Split-Path -Path $fullBase -Parent
+                  $stemPart = [System.IO.Path]::GetFileNameWithoutExtension($fullBase)
+                  $candidates = @(
+                    $fullBase,
+                    (Join-Path $dirPart "$stemPart.targetsize-48.png"),
+                    (Join-Path $dirPart "$stemPart.targetsize-32.png"),
+                    (Join-Path $dirPart "$stemPart.scale-200.png"),
+                    (Join-Path $dirPart "$stemPart.scale-100.png"),
+                    (Join-Path $dirPart "$stemPart.scale-125.png"),
+                    (Join-Path $dirPart "$stemPart.scale-150.png")
+                  )
+                  foreach ($c in $candidates) {
+                    if ($c -and (Test-Path -LiteralPath $c)) {
+                      $exeGuess = $c
+                      break
+                    }
+                  }
+                  if (-not $exeGuess -and (Test-Path -LiteralPath $dirPart)) {
+                    $anyPng = Get-ChildItem -LiteralPath $dirPart -Filter "$stemPart*.png" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                    if ($anyPng) { $exeGuess = $anyPng.FullName }
+                  }
+                }
+              }
+            } catch {}
+
+            if (-not $exeGuess) {
+              $exeFile = Get-ChildItem -LiteralPath $installLoc -Filter '*.exe' -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notmatch '^(createdump|crashpad_handler|elevate-shim|unins|update)' } |
+                Sort-Object Length -Descending |
+                Select-Object -First 1
+              if ($exeFile) { $exeGuess = $exeFile.FullName }
+            }
           }
           $regPath = "$uwpBase\\$pkgFamily\\$subKey"
           $items += [PSCustomObject]@{
@@ -220,10 +289,17 @@ export async function getStartupItems(): Promise<StartupItem[]> {
 
   for (const it of arr) {
     const rawName = it.registryName || it.name || '';
+    const rawCmd = it.command || '';
+    const safeExe =
+      it.location === 'UWP'
+        ? /\.(png|ico|exe)$/i.test(rawCmd)
+          ? rawCmd
+          : ''
+        : extractExePath(rawCmd);
     const displayName =
       it.location === 'UWP'
         ? normalizeUwpName(it.name || rawName)
-        : normalizeStartupName(it.name || rawName);
+        : normalizeStartupName(it.name || rawName, safeExe);
     const dedupKey = `${displayName.toLowerCase()}::${it.location}`;
     if (!displayName || seen.has(dedupKey)) continue;
     seen.add(dedupKey);
@@ -231,7 +307,8 @@ export async function getStartupItems(): Promise<StartupItem[]> {
       ...it,
       name: displayName,
       registryName: rawName,
-      exePath: extractExePath(it.command || ''),
+      exePath: safeExe,
+      isUpdaterOrMaintenance: isUpdaterItem(displayName, rawCmd),
     });
   }
 

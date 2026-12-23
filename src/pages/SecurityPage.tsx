@@ -124,6 +124,32 @@ export const SecurityPage: React.FC = () => {
     return () => clearInterval(t);
   }, [scanning]);
 
+  // Live auto-sync when returning from Windows Security or every 3s while open
+  useEffect(() => {
+    const onFocus = () => {
+      if (togglingKey === null && !scanning && !updating) {
+        loadStatus();
+      }
+    };
+    const onVisibility = () => {
+      if (!document.hidden && togglingKey === null && !scanning && !updating) {
+        loadStatus();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = setInterval(() => {
+      if (togglingKey === null && !scanning && !updating && !document.hidden) {
+        loadStatus();
+      }
+    }, 3000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(timer);
+    };
+  }, [togglingKey, scanning, updating]);
+
   const handleUpdateSignatures = async () => {
     if (!window.smp) return;
     setUpdating(true);

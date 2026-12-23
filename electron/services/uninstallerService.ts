@@ -33,8 +33,14 @@ export interface LeftoverItem {
 const GENERIC_ROOT_DIRS = new Set([
   'c:\\',
   'c:\\windows',
+  'c:\\windows\\system32',
+  'c:\\windows\\syswow64',
   'c:\\program files',
   'c:\\program files (x86)',
+  'c:\\program files\\common files',
+  'c:\\program files (x86)\\common files',
+  'c:\\programdata',
+  'c:\\programdata\\package cache',
   'c:\\users',
 ]);
 
@@ -43,11 +49,37 @@ function isSafeSizeDir(dirPath: string): boolean {
   const normalized = path.resolve(dirPath).replace(/[\\/]+$/, '').toLowerCase();
   if (normalized.length < 12) return false;
   if (GENERIC_ROOT_DIRS.has(normalized) || GENERIC_ROOT_DIRS.has(normalized + '\\')) return false;
+  if (/\\package cache(\\|$)|\\appdata\\local\\temp(\\|$)|\\windows\\system32(\\|$)|\\windows\\syswow64(\\|$)/i.test(normalized)) {
+    return false;
+  }
   try {
     return fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory();
   } catch {
     return false;
   }
+}
+
+function inferInstallDir(
+  installLocation: string,
+  uninstallString: string,
+  displayIcon: string
+): string {
+  const fromLoc = expandEnvVars(installLocation || '');
+  if (isSafeSizeDir(fromLoc)) return fromLoc;
+
+  const fromUninstall = extractExePath(uninstallString || '');
+  if (fromUninstall) {
+    const dir = path.dirname(fromUninstall);
+    if (isSafeSizeDir(dir)) return dir;
+  }
+
+  const fromIcon = sanitizeIconFilePath(displayIcon || '');
+  if (fromIcon) {
+    const dir = path.dirname(fromIcon);
+    if (isSafeSizeDir(dir)) return dir;
+  }
+
+  return '';
 }
 
 const EXCLUDED_MAIN_EXE_RE = /^(unins|uninstall|setup|crash|vc_redist|dxsetup|cleanup|updater|helper)/i;
@@ -101,8 +133,27 @@ function resolveProgramExePath(
     } catch {}
   }
 
-  const fromDir = findBestExeInDir(expandEnvVars(installLocation));
-  if (fromDir) return fromDir;
+  const inferredDir = inferInstallDir(installLocation, uninstallString, displayIcon);
+  if (inferredDir) {
+    const fromDir = findBestExeInDir(inferredDir);
+    if (fromDir) return fromDir;
+    // CapCut stores uninst.exe in ...\CapCut\Apps while main exe may live in a version subfolder or parent
+    if (/\\apps$/i.test(inferredDir)) {
+      const parentDir = path.dirname(inferredDir);
+      const fromParent = findBestExeInDir(parentDir);
+      if (fromParent) return fromParent;
+      try {
+        const subdirs = fs
+          .readdirSync(inferredDir, { withFileTypes: true })
+          .filter((e) => e.isDirectory())
+          .map((e) => path.join(inferredDir, e.name));
+        for (const sub of subdirs.slice(0, 4)) {
+          const fromSub = findBestExeInDir(sub);
+          if (fromSub) return fromSub;
+        }
+      } catch {}
+    }
+  }
 
   if (fromIcon) {
     try {
@@ -178,16 +229,18 @@ export async function getInstalledPrograms(): Promise<InstalledProgram[]> {
     );
   }
 
-  // Compute missing folder sizes using fast junction-safe robocopy
-  const missingSizeTargets = programs.filter((p) => {
-    if (p.estimatedSizeKb && p.estimatedSizeKb > 0) return false;
-    const loc = expandEnvVars(p.installLocation || '');
-    return isSafeSizeDir(loc);
-  });
+  // Compute missing folder sizes using fast junction-safe robocopy (including inferred dirs)
+  const missingSizeTargets = programs
+    .filter((p) => !p.estimatedSizeKb || p.estimatedSizeKb <= 0)
+    .map((p) => ({
+      prog: p,
+      dir: inferInstallDir(p.installLocation || '', p.uninstallString || '', p.displayIcon || ''),
+    }))
+    .filter((x) => Boolean(x.dir));
 
-  await runWithConcurrency(missingSizeTargets, 6, async (prog) => {
-    const loc = expandEnvVars(prog.installLocation);
-    const { bytes } = await getFolderSizeRobocopy(loc, 2500);
+  await runWithConcurrency(missingSizeTargets, 6, async ({ prog, dir }) => {
+    const targetDir = /\\apps$/i.test(dir) && isSafeSizeDir(path.dirname(dir)) ? path.dirname(dir) : dir;
+    const { bytes } = await getFolderSizeRobocopy(targetDir, 2500);
     if (bytes > 0) {
       prog.estimatedSizeKb = Math.round(bytes / 1024);
     }
