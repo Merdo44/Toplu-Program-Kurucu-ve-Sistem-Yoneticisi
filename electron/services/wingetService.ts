@@ -787,6 +787,15 @@ function parseWingetTableIds(
       if (idToken && idToken.toLowerCase() === 'epicgames.epicgameslauncher' && /^0\./.test(verSlice)) {
         continue;
       }
+      // Logitech G HUB stub installer leaves the same major.minor with a stale build number in registry.
+      if (idToken && idToken.toLowerCase() === 'logitech.ghub' && availableStart !== -1 && line.length > availableStart) {
+        const availToken = line.slice(availableStart).trim().split(/\s+/)[0]?.trim() || '';
+        const verMajorMinor = verSlice.match(/^(\d+\.\d+)\./)?.[1];
+        const availMajorMinor = availToken.match(/^(\d+\.\d+)\./)?.[1];
+        if (verMajorMinor && availMajorMinor && verMajorMinor === availMajorMinor) {
+          continue;
+        }
+      }
     }
 
     if (idToken && isValidPackageId(idToken) && !idToken.startsWith('---')) {
@@ -1492,7 +1501,10 @@ export async function runBatchOperation(
         lineTr: msg,
       });
     } else if (classification.kind === 'warning') {
-      if (operation === 'upgrade' && classification.signedCode === -1978335189) {
+      if (
+        operation === 'upgrade' &&
+        (classification.signedCode === -1978335189 || classification.pushToSucceeded)
+      ) {
         recordUpgradedId(targetId);
       }
       if (classification.pushToSucceeded) {
