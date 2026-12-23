@@ -1,7 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import catalogRaw from '../data/catalog.json';
 import {
+  BatchItemState,
+  BatchLogEntry,
+  BatchOutcomeItem,
   BatchProgressEvent,
+  BatchSummary,
   CatalogApp,
   InstalledStatusResult,
   PageId,
@@ -10,6 +14,13 @@ import {
   ToastMessage,
   UserSettings,
 } from '../types/smp';
+
+export interface ItemProgressEntry {
+  state: BatchItemState;
+  percent: number;
+  reason?: string;
+  exitCode?: number | string;
+}
 
 const DEFAULT_SETTINGS: UserSettings = {
   theme: 'dark',
@@ -45,8 +56,12 @@ interface AppContextValue {
   setQueueItemVersion: (appId: string, version?: string) => void;
   batchRunning: boolean;
   batchProgress: BatchProgressEvent | null;
-  batchLogs: string[];
-  clearBatchLogs: () => void;
+  batchLogs: BatchLogEntry[];
+  logLang: 'tr' | 'en';
+  setLogLang: (lang: 'tr' | 'en') => void;
+  itemProgressMap: Record<string, ItemProgressEntry>;
+  lastBatchSummary: BatchSummary | null;
+  clearBatchSummary: () => void;
   runBatch: (operation: 'install' | 'upgrade' | 'uninstall', customItems?: QueueItem[]) => Promise<void>;
   cancelBatch: () => Promise<void>;
   selectedDetailApp: CatalogApp | null;
@@ -69,10 +84,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isQueueOpen, setQueueOpen] = useState(false);
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<BatchProgressEvent | null>(null);
-  const [batchLogs, setBatchLogs] = useState<string[]>([]);
+  const [batchLogs, setBatchLogs] = useState<BatchLogEntry[]>([]);
+  const [logLang, setLogLang] = useState<'tr' | 'en'>('tr');
+  const [itemProgressMap, setItemProgressMap] = useState<Record<string, ItemProgressEntry>>({});
+  const [lastBatchSummary, setLastBatchSummary] = useState<BatchSummary | null>(null);
   const [selectedDetailApp, setSelectedDetailApp] = useState<CatalogApp | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastCounter = useRef(0);
+  const queueRef = useRef<QueueItem[]>([]);
+  const activeBatchItemsRef = useRef<QueueItem[]>([]);
+  const itemProgressMapRef = useRef<Record<string, ItemProgressEntry>>({});
+
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
+
+  useEffect(() => {
+    itemProgressMapRef.current = itemProgressMap;
+  }, [itemProgressMap]);
 
   const pushToast = useCallback(
     (title: string, kind: ToastMessage['kind'] = 'info', description?: string) => {
@@ -156,21 +185,200 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Subscribe to WinGet batch progress
   useEffect(() => {
     if (!window.smp) return;
+
+    const findTargetKey = (ev: BatchProgressEvent): string | null => {
+      const candidates = [...activeBatchItemsRef.current, ...queueRef.current];
+      if (ev.itemId) {
+        const lowerId = ev.itemId.toLowerCase();
+        const byId = candidates.find(
+          (q) =>
+            q.app.id.toLowerCase() === lowerId ||
+            (q.app.wingetId && q.app.wingetId.toLowerCase() === lowerId) ||
+            (q.app.normalId && q.app.normalId.toLowerCase() === lowerId) ||
+            (q.app.storeId && q.app.storeId.toLowerCase() === lowerId)
+        );
+        if (byId) return byId.app.id;
+      }
+      if (ev.itemName) {
+        const lowerName = ev.itemName.toLowerCase().trim();
+        const byName = candidates.find((q) => q.app.name.toLowerCase().trim() === lowerName);
+        if (byName) return byName.app.id;
+      }
+      if (ev.itemId && activeBatchItemsRef.current.length === 0) return ev.itemId;
+      return null;
+    };
+
+    const parseLogPercent = (line: string): number | null => {
+      const match = line.match(/\b(100|[1-9]?\d)\s*%/);
+      if (!match) return null;
+      const val = Number(match[1]);
+      return Number.isFinite(val) ? Math.min(100, Math.max(0, val)) : null;
+    };
+
+    const lookupIdByName = (name: string): string | undefined => {
+      const lower = name.toLowerCase().trim();
+      const candidates = [...activeBatchItemsRef.current, ...queueRef.current];
+      return candidates.find((q) => q.app.name.toLowerCase().trim() === lower)?.app.id;
+    };
+
     return window.smp.winget.onProgress((ev) => {
       setBatchProgress(ev);
       if (ev.line) {
-        setBatchLogs((prev) => [...prev.slice(-240), ev.line!]);
+        const entry: BatchLogEntry = { en: ev.line, tr: ev.lineTr || ev.line };
+        setBatchLogs((prev) => [...prev.slice(-240), entry]);
       }
+
+      const key = findTargetKey(ev);
+      if (key) {
+        setItemProgressMap((prev) => {
+          const current: ItemProgressEntry = prev[key] || { state: 'pending', percent: 0 };
+          let next: ItemProgressEntry = current;
+
+          if (ev.status === 'item-start') {
+            next = {
+              state: ev.itemState || 'downloading',
+              percent: ev.itemPercent ?? Math.max(current.percent, 8),
+            };
+          } else if (ev.status === 'item-progress') {
+            next = {
+              ...current,
+              state: ev.itemState || (current.state === 'pending' ? 'downloading' : current.state),
+              percent:
+                typeof ev.itemPercent === 'number'
+                  ? Math.min(100, Math.max(0, Math.round(ev.itemPercent)))
+                  : current.percent,
+            };
+          } else if (ev.status === 'item-log') {
+            const lineText = (ev.line || '').toLowerCase();
+            const parsedPct =
+              typeof ev.itemPercent === 'number' ? Math.round(ev.itemPercent) : parseLogPercent(ev.line || '');
+            const isInstalling =
+              /starting package install|installing|successfully verified|kuruluyor|yükleniyor|kurulum başlıyor|kaldırılıyor|uninstalling/.test(
+                lineText
+              );
+            const isDownloading = /downloading|indiriliyor/.test(lineText);
+            let nextState: BatchItemState = ev.itemState || current.state;
+            if (nextState === 'pending') {
+              nextState = isInstalling ? 'installing' : 'downloading';
+            } else if (isInstalling && nextState === 'downloading') {
+              nextState = 'installing';
+            }
+
+            let nextPct = current.percent;
+            if (parsedPct !== null) {
+              nextPct = Math.max(current.percent, Math.min(isInstalling ? 96 : 85, parsedPct));
+            } else if (isInstalling) {
+              nextPct = Math.max(current.percent, 72);
+            } else if (isDownloading && current.percent < 15) {
+              nextPct = 15;
+            }
+            next = { ...current, state: nextState, percent: nextPct };
+          } else if (ev.status === 'item-done') {
+            next = { state: 'done', percent: 100 };
+          } else if (ev.status === 'item-warning') {
+            next = {
+              state: 'warning',
+              percent: 100,
+              reason: ev.reason || ev.lineTr || ev.line,
+              exitCode: ev.exitCode,
+            };
+          } else if (ev.status === 'item-error') {
+            next = {
+              state: 'error',
+              percent: typeof ev.itemPercent === 'number' ? Math.round(ev.itemPercent) : current.percent,
+              reason: ev.reason || ev.lineTr || ev.line,
+              exitCode: ev.exitCode,
+            };
+          }
+
+          if (
+            next.state === current.state &&
+            next.percent === current.percent &&
+            next.reason === current.reason &&
+            next.exitCode === current.exitCode
+          ) {
+            return prev;
+          }
+          const updated = { ...prev, [key]: next };
+          itemProgressMapRef.current = updated;
+          return updated;
+        });
+      }
+
       if (ev.status === 'done' || ev.status === 'cancelled') {
         setBatchRunning(false);
         refreshInstalledStatus();
+
+        const currentMap = itemProgressMapRef.current;
+        const succeededItems: BatchOutcomeItem[] = (ev.succeeded || []).map((name) => {
+          const id = lookupIdByName(name);
+          return { id, name, percent: 100 };
+        });
+
+        const warningMap = new Map<string, BatchOutcomeItem>();
+        for (const w of ev.warnings || []) {
+          const id = w.id || lookupIdByName(w.name);
+          warningMap.set((id || w.name).toLowerCase(), {
+            id,
+            name: w.name,
+            reason: w.reason,
+            exitCode: w.exitCode,
+            percent: 100,
+          });
+        }
+        for (const item of activeBatchItemsRef.current) {
+          const prog = currentMap[item.app.id];
+          if (prog?.state === 'warning') {
+            const k = item.app.id.toLowerCase();
+            if (!warningMap.has(k) && !warningMap.has(item.app.name.toLowerCase())) {
+              warningMap.set(k, {
+                id: item.app.id,
+                name: item.app.name,
+                reason: prog.reason,
+                exitCode: prog.exitCode,
+                percent: prog.percent,
+              });
+            }
+          }
+        }
+        const warningItems = Array.from(warningMap.values());
+
+        const failedItems: BatchOutcomeItem[] = (ev.failed || []).map((f) => {
+          const id = f.id || lookupIdByName(f.name);
+          const prog = id ? currentMap[id] : undefined;
+          return {
+            id,
+            name: f.name,
+            reason: f.reason || prog?.reason,
+            exitCode: f.exitCode ?? prog?.exitCode,
+            percent: prog?.percent,
+          };
+        });
+
+        // Remove warning entries from succeeded list if backend included them in both
+        const warnNames = new Set(warningItems.map((w) => w.name.toLowerCase()));
+        const cleanSucceeded = succeededItems.filter((s) => !warnNames.has(s.name.toLowerCase()));
+
+        setLastBatchSummary({
+          operation: ev.operation,
+          cancelled: ev.status === 'cancelled',
+          succeeded: cleanSucceeded,
+          warnings: warningItems,
+          failed: failedItems,
+          finishedAt: new Date().toISOString(),
+        });
+
         if (ev.status === 'done') {
-          const okCount = ev.succeeded?.length ?? 0;
-          const failCount = ev.failed?.length ?? 0;
+          const okCount = cleanSucceeded.length;
+          const warnCount = warningItems.length;
+          const failCount = failedItems.length;
+          const parts = [`${okCount} başarılı`];
+          if (warnCount > 0) parts.push(`${warnCount} uyarı`);
+          if (failCount > 0) parts.push(`${failCount} başarısız`);
           pushToast(
             'Toplu işlem tamamlandı',
-            failCount > 0 ? 'warning' : 'success',
-            `${okCount} başarılı, ${failCount} başarısız`
+            failCount > 0 ? 'warning' : warnCount > 0 ? 'info' : 'success',
+            parts.join(', ')
           );
         } else {
           pushToast('İşlem iptal edildi', 'warning');
@@ -264,7 +472,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setQueue((prev) => prev.filter((q) => q.app.id !== appId));
   }, []);
 
-  const clearQueue = useCallback(() => setQueue([]), []);
+  const clearQueue = useCallback(() => {
+    setQueue([]);
+    if (!batchRunning) {
+      setItemProgressMap({});
+      itemProgressMapRef.current = {};
+    }
+  }, [batchRunning]);
 
   const reorderQueue = useCallback((items: QueueItem[]) => setQueue(items), []);
 
@@ -276,7 +490,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setQueue((prev) => prev.map((q) => (q.app.id === appId ? { ...q, version } : q)));
   }, []);
 
-  const clearBatchLogs = useCallback(() => setBatchLogs([]), []);
+  const clearBatchSummary = useCallback(() => setLastBatchSummary(null), []);
 
   const runBatch = useCallback(
     async (operation: 'install' | 'upgrade' | 'uninstall', customItems?: QueueItem[]) => {
@@ -289,7 +503,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('Kuyruk boş', 'info', 'Önce en az bir uygulama seçin.');
         return;
       }
-      setQueueOpen(true);
+      if (activePage !== 'catalog') {
+        setQueueOpen(true);
+      }
+      activeBatchItemsRef.current = target;
+      const initialProgress: Record<string, ItemProgressEntry> = {};
+      for (const q of target) {
+        initialProgress[q.app.id] = { state: 'pending', percent: 0 };
+      }
+      setItemProgressMap(initialProgress);
+      itemProgressMapRef.current = initialProgress;
+      setLastBatchSummary(null);
       setBatchRunning(true);
       setBatchLogs([]);
       const payload = target.map((q) => ({
@@ -309,7 +533,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('İşlem hatası', 'error', (err as Error).message);
       }
     },
-    [pushToast, queue, settings.defaultArch]
+    [activePage, pushToast, queue, settings.defaultArch]
   );
 
   const cancelBatch = useCallback(async () => {
@@ -348,7 +572,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         batchRunning,
         batchProgress,
         batchLogs,
-        clearBatchLogs,
+        logLang,
+        setLogLang,
+        itemProgressMap,
+        lastBatchSummary,
+        clearBatchSummary,
         runBatch,
         cancelBatch,
         selectedDetailApp,

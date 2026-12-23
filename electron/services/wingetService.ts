@@ -30,17 +30,196 @@ export interface BatchItemInput {
   arch?: 'x64' | 'x86' | 'arm64' | '';
 }
 
+export type BatchItemState = 'pending' | 'downloading' | 'installing' | 'done' | 'warning' | 'error';
+
+export interface BatchOutcomeItem {
+  name: string;
+  reason: string;
+  code?: number;
+}
+
 export interface BatchProgressEvent {
   operation: 'install' | 'upgrade' | 'uninstall';
-  status: 'running' | 'item-start' | 'item-log' | 'item-done' | 'item-error' | 'done' | 'cancelled';
+  status: 'running' | 'item-start' | 'item-log' | 'item-done' | 'item-warning' | 'item-error' | 'done' | 'cancelled';
   currentIndex: number;
   total: number;
   itemName?: string;
   itemId?: string;
+  itemState?: BatchItemState;
+  itemPercent?: number;
   percent: number;
   line?: string;
+  lineTr?: string;
   succeeded?: string[];
-  failed?: Array<{ name: string; reason: string }>;
+  warnings?: BatchOutcomeItem[];
+  failed?: BatchOutcomeItem[];
+}
+
+function toSizeBytes(value: number, unit: string): number {
+  switch (unit.toUpperCase()) {
+    case 'GB':
+      return value * 1024 * 1024 * 1024;
+    case 'MB':
+      return value * 1024 * 1024;
+    case 'KB':
+      return value * 1024;
+    default:
+      return value;
+  }
+}
+
+export function translateWingetLine(line: string): string {
+  const t = line.trim();
+  if (!t) return '';
+
+  const foundMatch = t.match(/^Found\s+(.+)$/i);
+  if (foundMatch) return `Bulundu: ${foundMatch[1]}`;
+
+  const dlMatch = t.match(/^Downloading\s+(.+)$/i);
+  if (dlMatch) return `İndiriliyor: ${dlMatch[1]}`;
+
+  const installerFailMatch = t.match(/Installer failed with exit code:\s*(\S+)/i);
+  if (installerFailMatch) return `Kurulum hata koduyla sonlandı: ${installerFailMatch[1]}`;
+
+  if (/Successfully verified installer hash/i.test(t)) return 'Kurulum dosyası doğrulandı';
+  if (/Starting package install\.{0,3}/i.test(t)) return 'Kurulum başlatılıyor...';
+  if (/Starting package uninstall\.{0,3}/i.test(t)) return 'Kaldırma başlatılıyor...';
+  if (/Successfully installed/i.test(t)) return 'Başarıyla kuruldu';
+  if (/Successfully uninstalled/i.test(t)) return 'Başarıyla kaldırıldı';
+  if (/No available upgrade found/i.test(t)) return 'Uygun yeni güncelleme bulunamadı (zaten güncel)';
+  if (/No installed package found matching input criteria/i.test(t)) return 'Bu paket sistemde kurulu bulunamadı';
+  if (/A newer version was found, but the install technology is different/i.test(t)) {
+    return 'Yeni sürüm var ancak farklı kurulum teknolojisi gerektiriyor (manuel güncelleme önerilir)';
+  }
+  if (/An existing package already installed|already installed/i.test(t)) return 'Uygulama zaten yüklü';
+  if (/This application is licensed to you by its owner/i.test(t)) {
+    return 'Bu uygulama sahibi tarafından lisanslanmıştır';
+  }
+  if (/Microsoft is not responsible for/i.test(t)) {
+    return 'Microsoft üçüncü taraf paketlerden sorumlu değildir';
+  }
+
+  return t;
+}
+
+function isSpinnerLine(line: string): boolean {
+  const t = line.trim();
+  return !t || /^[-\\/|]+$/.test(t);
+}
+
+function parseWingetLineProgress(
+  line: string,
+  currentPercent: number,
+  currentState: BatchItemState
+): { itemPercent: number; itemState: BatchItemState } {
+  let itemPercent = currentPercent;
+  let itemState = currentState;
+
+  const sizeMatch = line.match(/(\d+(?:\.\d+)?)\s*(KB|MB|GB)\s*\/\s*(\d+(?:\.\d+)?)\s*(KB|MB|GB)/i);
+  if (sizeMatch) {
+    const done = toSizeBytes(parseFloat(sizeMatch[1]), sizeMatch[2]);
+    const total = toSizeBytes(parseFloat(sizeMatch[3]), sizeMatch[4]);
+    if (total > 0) {
+      const ratio = Math.min(1, Math.max(0, done / total));
+      const mapped = Math.min(70, Math.max(10, Math.round(10 + ratio * 60)));
+      itemPercent = Math.max(itemPercent, mapped);
+      if (itemState === 'pending') itemState = 'downloading';
+    }
+  } else {
+    const pctMatch = line.match(/(\d{1,3})\s*%/);
+    if (pctMatch) {
+      const pct = Math.min(99, Math.max(1, parseInt(pctMatch[1], 10)));
+      itemPercent = Math.max(itemPercent, pct);
+      if (itemState === 'pending') itemState = 'downloading';
+    }
+  }
+
+  if (/\bFound\b/i.test(line)) {
+    itemPercent = Math.max(itemPercent, 8);
+    if (itemState === 'pending') itemState = 'downloading';
+  }
+  if (/\bDownloading\b/i.test(line)) {
+    itemPercent = Math.max(itemPercent, 15);
+    if (itemState === 'pending') itemState = 'downloading';
+  }
+  if (/Successfully verified installer hash/i.test(line)) {
+    itemPercent = Math.max(itemPercent, 76);
+    itemState = 'installing';
+  }
+  if (/Starting package (?:install|uninstall)/i.test(line)) {
+    itemPercent = Math.max(itemPercent, 84);
+    itemState = 'installing';
+  }
+
+  return { itemPercent, itemState };
+}
+
+function classifyWingetExitCode(
+  code: number,
+  lastMeaningfulLine: string
+): { kind: 'done' | 'warning' | 'error'; reason: string; signedCode: number; pushToSucceeded: boolean } {
+  const signedCode = code > 0x7fffffff ? code - 0x100000000 : code;
+
+  if (signedCode === 0) {
+    return { kind: 'done', reason: 'Başarıyla tamamlandı', signedCode, pushToSucceeded: true };
+  }
+  if (signedCode === 3010) {
+    return {
+      kind: 'warning',
+      reason: 'Kuruldu · Yeniden başlatma önerilir',
+      signedCode,
+      pushToSucceeded: true,
+    };
+  }
+  if (signedCode === -1978335189) {
+    return {
+      kind: 'warning',
+      reason: 'Zaten en güncel sürümde (güncelleme gerekmiyor)',
+      signedCode,
+      pushToSucceeded: false,
+    };
+  }
+  if (signedCode === -1978335135) {
+    return {
+      kind: 'warning',
+      reason: 'Uygulama zaten yüklü',
+      signedCode,
+      pushToSucceeded: false,
+    };
+  }
+  if (signedCode === -1978335212 || signedCode === -1978335216) {
+    return {
+      kind: 'error',
+      reason: 'Paket bulunamadı veya WinGet kaynağında eşleşmedi',
+      signedCode,
+      pushToSucceeded: false,
+    };
+  }
+  if (signedCode === -1978335186) {
+    return {
+      kind: 'error',
+      reason: 'Yüklü sürüm farklı kurulum yöntemi kullanıyor (manuel güncelleme gerekir)',
+      signedCode,
+      pushToSucceeded: false,
+    };
+  }
+  if (signedCode === 1603 || signedCode === 5 || signedCode === -1978335162) {
+    return {
+      kind: 'error',
+      reason: 'Yönetici yetkisi gerekli veya uygulama şu an açık (kapatıp tekrar deneyin)',
+      signedCode,
+      pushToSucceeded: false,
+    };
+  }
+
+  const hex = `0x${(signedCode >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+  const detail = lastMeaningfulLine ? ` · ${translateWingetLine(lastMeaningfulLine)}` : '';
+  return {
+    kind: 'error',
+    reason: `Çıkış kodu ${signedCode} (${hex})${detail}`,
+    signedCode,
+    pushToSucceeded: false,
+  };
 }
 
 let activeBatchProcess: ChildProcess | null = null;
@@ -330,32 +509,86 @@ export async function runBatchOperation(
   operation: 'install' | 'upgrade' | 'uninstall',
   items: BatchItemInput[],
   onProgress: (ev: BatchProgressEvent) => void
-): Promise<{ succeeded: string[]; failed: Array<{ name: string; reason: string }>; cancelled: boolean }> {
+): Promise<{
+  succeeded: string[];
+  warnings: BatchOutcomeItem[];
+  failed: BatchOutcomeItem[];
+  cancelled: boolean;
+}> {
   batchCancelled = false;
   const winget = getWingetPath();
   const succeeded: string[] = [];
-  const failed: Array<{ name: string; reason: string }> = [];
+  const warnings: BatchOutcomeItem[] = [];
+  const failed: BatchOutcomeItem[] = [];
   const total = items.length;
 
-  onProgress({ operation, status: 'running', currentIndex: 0, total, percent: 0, line: `${total} uygulama için ${operation} başlatıldı...` });
+  const startLine = `${total} uygulama için ${operation} başlatıldı...`;
+  onProgress({
+    operation,
+    status: 'running',
+    currentIndex: 0,
+    total,
+    percent: 0,
+    line: startLine,
+    lineTr: startLine,
+  });
 
   for (let i = 0; i < total; i++) {
     if (batchCancelled) {
-      onProgress({ operation, status: 'cancelled', currentIndex: i, total, percent: Math.round((i / Math.max(total, 1)) * 100), line: 'İşlem kullanıcı tarafından iptal edildi.', succeeded, failed });
-      return { succeeded, failed, cancelled: true };
+      const cancelLine = 'İşlem kullanıcı tarafından iptal edildi.';
+      onProgress({
+        operation,
+        status: 'cancelled',
+        currentIndex: i,
+        total,
+        percent: Math.round((i / Math.max(total, 1)) * 100),
+        line: cancelLine,
+        lineTr: cancelLine,
+        succeeded,
+        warnings,
+        failed,
+      });
+      return { succeeded, warnings, failed, cancelled: true };
     }
 
     const item = items[i];
     const targetId = item.source === 'msstore' && item.storeId ? item.storeId : item.normalId || item.wingetId;
     const basePercent = Math.round((i / Math.max(total, 1)) * 100);
+    const donePercent = Math.round(((i + 1) / Math.max(total, 1)) * 100);
 
     if (!isValidPackageId(targetId)) {
-      failed.push({ name: item.name, reason: `Geçersiz paket kimliği: ${targetId}` });
-      onProgress({ operation, status: 'item-error', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: Math.round(((i + 1) / total) * 100), line: `Hata: Geçersiz paket kimliği (${targetId})` });
+      const reason = `Geçersiz paket kimliği: ${targetId}`;
+      failed.push({ name: item.name, reason });
+      onProgress({
+        operation,
+        status: 'item-error',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'error',
+        itemPercent: 100,
+        percent: donePercent,
+        line: `Hata: ${reason}`,
+        lineTr: `Hata: ${reason}`,
+      });
       continue;
     }
 
-    onProgress({ operation, status: 'item-start', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: basePercent, line: `[${i + 1}/${total}] ${item.name} (${targetId}) işleniyor...` });
+    const itemStartLine = `[${i + 1}/${total}] ${item.name} (${targetId}) işleniyor...`;
+    onProgress({
+      operation,
+      status: 'item-start',
+      currentIndex: i + 1,
+      total,
+      itemName: item.name,
+      itemId: targetId,
+      itemState: 'pending',
+      itemPercent: 2,
+      percent: basePercent,
+      line: itemStartLine,
+      lineTr: itemStartLine,
+    });
 
     const args: string[] = [
       operation,
@@ -383,6 +616,10 @@ export async function runBatchOperation(
     const shortcutSnapshot =
       operation === 'upgrade' ? await snapshotDesktopShortcuts(item.name) : null;
 
+    let itemPercent = 2;
+    let itemState: BatchItemState = 'pending';
+    let lastMeaningfulLine = '';
+
     let res: { code: number; stdout: string; stderr: string };
     try {
       res = await runCommand(winget, args, {
@@ -391,12 +628,48 @@ export async function runBatchOperation(
           activeBatchProcess = p;
         },
         onStdoutLine: (line) => {
-          if (!line.startsWith('-') && line !== '/' && line !== '\\' && line !== '|') {
-            onProgress({ operation, status: 'item-log', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: basePercent, line });
-          }
+          if (isSpinnerLine(line)) return;
+          lastMeaningfulLine = line.trim();
+          const next = parseWingetLineProgress(line, itemPercent, itemState);
+          itemPercent = next.itemPercent;
+          itemState = next.itemState;
+          const overallPercent = Math.min(
+            99,
+            Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+          );
+          onProgress({
+            operation,
+            status: 'item-log',
+            currentIndex: i + 1,
+            total,
+            itemName: item.name,
+            itemId: targetId,
+            itemState,
+            itemPercent,
+            percent: overallPercent,
+            line,
+            lineTr: translateWingetLine(line),
+          });
         },
         onStderrLine: (line) => {
-          onProgress({ operation, status: 'item-log', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: basePercent, line: `[STDERR] ${line}` });
+          if (isSpinnerLine(line)) return;
+          lastMeaningfulLine = line.trim();
+          onProgress({
+            operation,
+            status: 'item-log',
+            currentIndex: i + 1,
+            total,
+            itemName: item.name,
+            itemId: targetId,
+            itemState,
+            itemPercent,
+            percent: Math.min(
+              99,
+              Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+            ),
+            line: `[STDERR] ${line}`,
+            lineTr: `[HATA] ${translateWingetLine(line)}`,
+          });
         },
       });
     } finally {
@@ -405,15 +678,31 @@ export async function runBatchOperation(
 
     if (batchCancelled) {
       cleanupShortcutSnapshot(shortcutSnapshot);
-      onProgress({ operation, status: 'cancelled', currentIndex: i + 1, total, percent: Math.round((i / Math.max(total, 1)) * 100), line: 'İşlem iptal edildi.', succeeded, failed });
-      return { succeeded, failed, cancelled: true };
+      const cancelLine = 'İşlem iptal edildi.';
+      onProgress({
+        operation,
+        status: 'cancelled',
+        currentIndex: i + 1,
+        total,
+        itemState: 'error',
+        percent: Math.round((i / Math.max(total, 1)) * 100),
+        line: cancelLine,
+        lineTr: cancelLine,
+        succeeded,
+        warnings,
+        failed,
+      });
+      return { succeeded, warnings, failed, cancelled: true };
     }
 
-    if (res.code === 0) {
-      if (shortcutSnapshot) {
+    const classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+
+    if (shortcutSnapshot) {
+      if (classification.pushToSucceeded) {
         try {
           const restored = await restoreDesktopShortcuts(shortcutSnapshot);
           if (restored) {
+            const msg = '✓ Masaüstü kısayolu ve ikonu korundu.';
             onProgress({
               operation,
               status: 'item-log',
@@ -421,24 +710,95 @@ export async function runBatchOperation(
               total,
               itemName: item.name,
               itemId: targetId,
-              percent: Math.round(((i + 1) / total) * 100),
-              line: '✓ Masaüstü kısayolu ve ikonu korundu.',
+              itemState: classification.kind === 'warning' ? 'warning' : 'installing',
+              itemPercent: 95,
+              percent: donePercent,
+              line: msg,
+              lineTr: msg,
             });
           }
         } finally {
           cleanupShortcutSnapshot(shortcutSnapshot);
         }
+      } else {
+        cleanupShortcutSnapshot(shortcutSnapshot);
       }
+    }
+
+    if (classification.kind === 'done') {
       succeeded.push(item.name);
-      onProgress({ operation, status: 'item-done', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: Math.round(((i + 1) / total) * 100), line: `✓ ${item.name} tamamlandı.` });
+      const msg = `✓ ${item.name} tamamlandı.`;
+      onProgress({
+        operation,
+        status: 'item-done',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'done',
+        itemPercent: 100,
+        percent: donePercent,
+        line: msg,
+        lineTr: msg,
+      });
+    } else if (classification.kind === 'warning') {
+      if (classification.pushToSucceeded) {
+        succeeded.push(item.name);
+      }
+      warnings.push({
+        name: item.name,
+        reason: classification.reason,
+        code: classification.signedCode,
+      });
+      const msg = `⚠ ${item.name}: ${classification.reason}`;
+      onProgress({
+        operation,
+        status: 'item-warning',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'warning',
+        itemPercent: 100,
+        percent: donePercent,
+        line: msg,
+        lineTr: msg,
+      });
     } else {
-      cleanupShortcutSnapshot(shortcutSnapshot);
-      const reason = `Çıkış kodu ${res.code}`;
-      failed.push({ name: item.name, reason });
-      onProgress({ operation, status: 'item-error', currentIndex: i + 1, total, itemName: item.name, itemId: targetId, percent: Math.round(((i + 1) / total) * 100), line: `✗ ${item.name} başarısız (${reason}).` });
+      failed.push({
+        name: item.name,
+        reason: classification.reason,
+        code: classification.signedCode,
+      });
+      const msg = `✗ ${item.name} başarısız (${classification.reason}).`;
+      onProgress({
+        operation,
+        status: 'item-error',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'error',
+        itemPercent: 100,
+        percent: donePercent,
+        line: msg,
+        lineTr: msg,
+      });
     }
   }
 
-  onProgress({ operation, status: 'done', currentIndex: total, total, percent: 100, line: `Tüm işlemler bitti. Başarılı: ${succeeded.length}, Hatalı: ${failed.length}.`, succeeded, failed });
-  return { succeeded, failed, cancelled: false };
+  const doneMsg = `Tüm işlemler bitti. Başarılı: ${succeeded.length}, Uyarı: ${warnings.length}, Hatalı: ${failed.length}.`;
+  onProgress({
+    operation,
+    status: 'done',
+    currentIndex: total,
+    total,
+    percent: 100,
+    line: doneMsg,
+    lineTr: doneMsg,
+    succeeded,
+    warnings,
+    failed,
+  });
+  return { succeeded, warnings, failed, cancelled: false };
 }

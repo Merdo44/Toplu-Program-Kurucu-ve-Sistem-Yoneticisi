@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar';
 import { QueueDrawer } from './components/QueueDrawer';
 import { AppDetailModal } from './components/AppDetailModal';
 import { AdminPromptModal } from './components/AdminPromptModal';
+import { BatchSummaryModal } from './components/BatchSummaryModal';
 import { ToastStack } from './components/ToastStack';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DashboardPage } from './pages/DashboardPage';
@@ -79,6 +80,7 @@ const Shell: React.FC = () => {
       <QueueDrawer />
       <AppDetailModal />
       <AdminPromptModal />
+      <BatchSummaryModal />
       <ToastStack />
     </div>
   );

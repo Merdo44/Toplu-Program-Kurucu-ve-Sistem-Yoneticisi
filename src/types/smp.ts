@@ -53,17 +53,62 @@ export interface InstalledStatusResult {
   checkedAt: string;
 }
 
+export type BatchItemState =
+  | 'pending'
+  | 'downloading'
+  | 'installing'
+  | 'done'
+  | 'warning'
+  | 'error';
+
+export interface BatchLogEntry {
+  en: string;
+  tr: string;
+}
+
+export interface BatchOutcomeItem {
+  id?: string;
+  name: string;
+  reason?: string;
+  exitCode?: number | string;
+  percent?: number;
+}
+
+export interface BatchSummary {
+  operation: 'install' | 'upgrade' | 'uninstall';
+  cancelled: boolean;
+  succeeded: BatchOutcomeItem[];
+  warnings: BatchOutcomeItem[];
+  failed: BatchOutcomeItem[];
+  finishedAt: string;
+}
+
 export interface BatchProgressEvent {
   operation: 'install' | 'upgrade' | 'uninstall';
-  status: 'running' | 'item-start' | 'item-log' | 'item-done' | 'item-error' | 'done' | 'cancelled';
+  status:
+    | 'running'
+    | 'item-start'
+    | 'item-progress'
+    | 'item-log'
+    | 'item-done'
+    | 'item-warning'
+    | 'item-error'
+    | 'done'
+    | 'cancelled';
   currentIndex: number;
   total: number;
   itemName?: string;
   itemId?: string;
+  itemState?: BatchItemState;
+  itemPercent?: number;
   percent: number;
   line?: string;
+  lineTr?: string;
+  reason?: string;
+  exitCode?: number | string;
   succeeded?: string[];
-  failed?: Array<{ name: string; reason: string }>;
+  warnings?: Array<{ id?: string; name: string; reason: string; exitCode?: number | string }>;
+  failed?: Array<{ id?: string; name: string; reason: string; exitCode?: number | string }>;
 }
 
 export interface DiskInfo {

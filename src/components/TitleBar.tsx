@@ -31,7 +31,7 @@ export const TitleBar: React.FC = () => {
   };
 
   return (
-    <header className="titlebar-drag h-12 shrink-0 flex items-center justify-between px-4 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] backdrop-blur-xl select-none z-40">
+    <header className="titlebar-drag h-12 shrink-0 flex items-center justify-between px-4 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] backdrop-blur-xl select-none z-[80]">
       <div className="flex items-center gap-2.5">
         <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-glow">
           <Layers className="w-4 h-4 text-white" />
@@ -41,7 +41,7 @@ export const TitleBar: React.FC = () => {
             System Manager Pro
           </span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/20">
-            v2.4.0
+            v2.5.0
           </span>
         </div>
       </div>

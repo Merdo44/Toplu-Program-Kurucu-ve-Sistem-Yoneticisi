@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v2.4.0
+# 🚀 System Manager Pro v2.5.0
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v2.4.0-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v2.5.0-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -60,16 +60,23 @@ En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Topl
 
 | Platform | Mimari | Kurulumlu | Taşınabilir (Kurulumsuz) | Arşiv |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.4.0-x64-Setup.exe` | `SystemManagerPro-2.4.0-x64-Portable.exe` | `SystemManagerPro-2.4.0-x64.zip` |
-| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.4.0-x86-Setup.exe` | `SystemManagerPro-2.4.0-x86-Portable.exe` | `SystemManagerPro-2.4.0-x86.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.4.0-mac-arm64.dmg` | — | `SystemManagerPro-2.4.0-mac-arm64.zip` |
-| **macOS** | Intel (`x64`) | `SystemManagerPro-2.4.0-mac-x64.dmg` | — | `SystemManagerPro-2.4.0-mac-x64.zip` |
+| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.5.0-x64-Setup.exe` | `SystemManagerPro-2.5.0-x64-Portable.exe` | `SystemManagerPro-2.5.0-x64.zip` |
+| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.5.0-x86-Setup.exe` | `SystemManagerPro-2.5.0-x86-Portable.exe` | `SystemManagerPro-2.5.0-x86.zip` |
+| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.5.0-mac-arm64.dmg` | — | `SystemManagerPro-2.5.0-mac-arm64.zip` |
+| **macOS** | Intel (`x64`) | `SystemManagerPro-2.5.0-mac-x64.dmg` | — | `SystemManagerPro-2.5.0-mac-x64.zip` |
 
 > **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde tüm paketleri otomatik derleyip yayınlar.
 
 ---
 
-## ✨ Neler Yeni? (v2.4.0)
+## ✨ Neler Yeni? (v2.5.0)
+
+- **🛠️ Kuyruk & "Temizle" Donma Hatası Düzeltildi:** `QueueDrawer` içindeki çıkış kilitlenmesi kaldırıldı, `TitleBar` (`z-[80]`) artık her zaman en üstte ve tıklanabilir.
+- **📊 Satır İçi Canlı İlerleme Çubuğu:** Kuyruktaki her uygulama için **yeşil 0→100%** dolgu, **sarı uyarı** (zaten güncel / yeniden başlatma) ve **kırmızı hata** (hata verdiği yüzdede durur).
+- **🌐 Türkçe / İngilizce Canlı Günlük (`TR | EN`):** WinGet çıktıları anlık Türkçeye çevrilir; tek tıkla `TR`/`EN` geçişi yapılır ve iç log kutusu otomatik aşağı kayar.
+- **✅ Toplu İşlem Özet Penceresi (`BatchSummaryModal`):** Başarılı, Uyarı ve Başarısız listesi Türkçe neden/kodlarla gösterilir; *Başarısızları Tekrar Dene* ve *Başarılıları Kuyruktan Temizle* butonları.
+
+### v2.4.0 Öne Çıkanlar
 
 - **🖥️ Monitör Hz/Çözünürlük & Gerçek Çevre Birimi Markaları:** Monitör başına çözünürlük, yenileme hızı (`Hz`) ve *Ana* ekran rozeti; gerçek marka/model klavye/fare/gamepad algılama (`SteelSeries Apex Pro` vb.).
 - **🌐 Detaylı Ağ & Modem Kartı:** `Kablolu (Ethernet)` / `Wi-Fi · SSID`, IPv4, Alt Ağ Maskesi, Ağ Geçidi / Modem, DNS sunucuları ve DHCP bilgisi.
