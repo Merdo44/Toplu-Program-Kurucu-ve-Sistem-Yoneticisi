@@ -50,16 +50,38 @@ function isSafeSizeDir(dirPath: string): boolean {
   }
 }
 
-function findFirstExeInDir(dirPath: string): string {
+const EXCLUDED_MAIN_EXE_RE = /^(unins|uninstall|setup|crash|vc_redist|dxsetup|cleanup|updater|helper)/i;
+
+function isUninstallerExe(filePath: string): boolean {
+  const base = path.basename(filePath || '');
+  return /^unins/i.test(base);
+}
+
+function findBestExeInDir(dirPath: string): string {
   if (!dirPath || !isSafeSizeDir(dirPath)) return '';
   try {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    const exes = entries
-      .filter((e) => e.isFile() && /\.exe$/i.test(e.name))
-      .map((e) => e.name);
+    const exes: Array<{ fullPath: string; name: string; size: number }> = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !/\.exe$/i.test(entry.name)) continue;
+      const fullPath = path.join(dirPath, entry.name);
+      let size = 0;
+      try {
+        size = fs.statSync(fullPath).size;
+      } catch {}
+      exes.push({ fullPath, name: entry.name, size });
+    }
     if (exes.length === 0) return '';
-    const nonUnins = exes.find((n) => !/^unins|^uninstall/i.test(n));
-    return path.join(dirPath, nonUnins || exes[0]);
+
+    const preferred = exes
+      .filter((e) => !EXCLUDED_MAIN_EXE_RE.test(e.name))
+      .sort((a, b) => b.size - a.size);
+    if (preferred.length > 0) return preferred[0].fullPath;
+
+    const nonUnins = exes
+      .filter((e) => !/^unins|^uninstall/i.test(e.name))
+      .sort((a, b) => b.size - a.size);
+    return (nonUnins[0] || exes.sort((a, b) => b.size - a.size)[0]).fullPath;
   } catch {
     return '';
   }
@@ -71,7 +93,7 @@ function resolveProgramExePath(
   uninstallString: string
 ): string {
   const fromIcon = sanitizeIconFilePath(displayIcon);
-  if (fromIcon) {
+  if (fromIcon && !isUninstallerExe(fromIcon)) {
     try {
       if (fs.existsSync(fromIcon) && !fs.statSync(fromIcon).isDirectory()) {
         return fromIcon;
@@ -79,8 +101,16 @@ function resolveProgramExePath(
     } catch {}
   }
 
-  const fromDir = findFirstExeInDir(expandEnvVars(installLocation));
+  const fromDir = findBestExeInDir(expandEnvVars(installLocation));
   if (fromDir) return fromDir;
+
+  if (fromIcon) {
+    try {
+      if (fs.existsSync(fromIcon) && !fs.statSync(fromIcon).isDirectory()) {
+        return fromIcon;
+      }
+    } catch {}
+  }
 
   const fromUninstall = extractExePath(uninstallString);
   if (fromUninstall) {

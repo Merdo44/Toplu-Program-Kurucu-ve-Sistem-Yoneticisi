@@ -38,15 +38,29 @@ export interface HardwareSpecs {
   coolingDevices: string[];
 }
 
+export interface MonitorDetail {
+  name: string;
+  width: number;
+  height: number;
+  refreshRate: number;
+  isPrimary: boolean;
+}
+
 export interface ConnectedPeripherals {
   monitors: string[];
+  monitorDetails?: MonitorDetail[];
   keyboards: string[];
   mice: string[];
   gamepads: string[];
   audioDevices: string[];
   networkInfo: {
+    connectionType: string;
     adapter: string;
+    ipAddress: string;
+    subnetMask: string;
     gateway: string;
+    dnsServers: string[];
+    dhcpServer: string;
     wifiSsid: string;
   };
 }
@@ -304,7 +318,10 @@ async function getDisks(): Promise<DiskInfo[]> {
 
 const GENERIC_PERIPHERAL_NOISE = [
   /^HID uyumlu/i,
+  /^HID-uyumlu/i,
   /^HID-compliant/i,
+  /^HID Klavye/i,
+  /^HID Keyboard/i,
   /^USB Giriş Aygıtı/i,
   /^USB Input Device/i,
   /^Generic /i,
@@ -314,8 +331,11 @@ const GENERIC_PERIPHERAL_NOISE = [
   /^SteelSeries Sonar Virtual/i,
 ];
 
-const GAMEPAD_MATCH = /Xbox|DualSense|DualShock|Gamepad|Controller|8BitDo|Joystick|PlayStation/i;
-const GAMEPAD_EXCLUDE = /Host Controller|Ethernet Controller|Storage Controller|SMBus|DRAM|LPC|PCI|Memory|Audio|SPI|flash|RAID|AHCI|SATA|NVMe|Virtual Gamepad Emulation/i;
+const BRAND_DEVICE_EXCLUDE = /Root Hub|USB Hub|Generic USB|Host Controller|Ethernet Controller|Network Controller|Storage Controller|SMBus|DRAM|LPC|PCI|Memory|SPI|flash|RAID|AHCI|SATA|NVMe|System|Virtual|Bluetooth|Wireless Receiver|Audio|Microphone|Headset|Sonar|RGB|LED|Lighting|AURA|Mystic Light/i;
+const KEYBOARD_MODEL_MATCH = /Apex|Keyboard|Klavye|Wooting|Keychron|K70|K65|K95|Huntsman|BlackWidow|DeathStalker|G915|G815|G715|G413|G513|Alloy|Huntsman|Ornata|Huntsman|Strafe|GMMK/i;
+const MOUSE_MODEL_MATCH = /Mouse|Fare|Superlight|DeathAdder|Viper|Basilisk|Rival|Aerox|Prime|Model O|Model D|Pulsar|Zowie|Lamzu|Finalmouse|G502|G305|G703|G903|G Pro|Mamba|Naga|Kone|Glorious|Pulsefire|Scimitar|Harpoon|Dark Core|Nightsword/i;
+const GAMEPAD_MATCH = /Xbox|DualSense|DualShock|Gamepad|Controller|8BitDo|Switch Pro|Joystick|PlayStation/i;
+const GAMEPAD_EXCLUDE = /Host Controller|Ethernet Controller|Network Controller|Storage Controller|SMBus|DRAM|LPC|PCI|Memory|Audio|SPI|flash|RAID|AHCI|SATA|NVMe|Virtual Gamepad Emulation|HID-compliant system controller|HID uyumlu sistem denetleyicisi/i;
 
 function normalizeStringList(value: string[] | string | null | undefined): string[] {
   const arr = Array.isArray(value) ? value : value ? [value] : [];
@@ -334,6 +354,13 @@ function normalizeStringList(value: string[] | string | null | undefined): strin
   return out;
 }
 
+function addUnique(target: string[], item: string): void {
+  const lower = item.toLowerCase();
+  if (!target.some((t) => t.toLowerCase() === lower)) {
+    target.push(item);
+  }
+}
+
 async function getPeripherals(): Promise<ConnectedPeripherals> {
   const now = Date.now();
   if (peripheralsCache && peripheralsCache.expiresAt > now) {
@@ -348,11 +375,20 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
       }
     } | Where-Object { $_ } | Select-Object -Unique)
 
+    $brandPattern = 'SteelSeries|Logitech|Razer|Corsair|HyperX|Wooting|Keychron|ASUS|ROG|MSI|Glorious|Pulsar|Zowie|Lamzu|Finalmouse|Redragon|Apex|G Pro|Superlight|DeathAdder|Viper|Basilisk|K70|Huntsman|BlackWidow|Xbox|DualSense|DualShock|PlayStation|8BitDo|Switch Pro|Gamepad|Controller'
     $pnp = @(Get-CimInstance Win32_PnPEntity -Filter "Status='OK'" -ErrorAction SilentlyContinue | Where-Object { $_.Name })
     $keyboards = @($pnp | Where-Object { $_.PNPClass -eq 'Keyboard' } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
     $mice = @($pnp | Where-Object { $_.PNPClass -eq 'Mouse' } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
     $audioDevices = @($pnp | Where-Object { $_.PNPClass -in @('AudioEndpoint', 'MEDIA') } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
-    $gamepadCandidates = @($pnp | ForEach-Object { $_.Name.Trim() } | Where-Object { $_ -match 'Xbox|DualSense|DualShock|Gamepad|Controller|8BitDo|Joystick|PlayStation' } | Select-Object -Unique)
+    $brandedPeripherals = @($pnp | Where-Object {
+      $_.PNPClass -in @('HIDClass', 'Keyboard', 'Mouse', 'USB') -and $_.Name -match $brandPattern
+    } | ForEach-Object {
+      [PSCustomObject]@{
+        name = $_.Name.Trim()
+        pnpClass = [string]$_.PNPClass
+      }
+    } | Sort-Object name, pnpClass -Unique)
+    $gamepadCandidates = @($pnp | ForEach-Object { $_.Name.Trim() } | Where-Object { $_ -match 'Xbox|DualSense|DualShock|Gamepad|Controller|8BitDo|Switch Pro|Joystick|PlayStation' } | Select-Object -Unique)
 
     $net = Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled=True" -ErrorAction SilentlyContinue | Where-Object { $_.DefaultIPGateway } | Select-Object -First 1
     if (-not $net) {
@@ -360,6 +396,25 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
     }
     $adapter = if ($net -and $net.Description) { $net.Description.Trim() } else { '' }
     $gateway = if ($net -and $net.DefaultIPGateway -and $net.DefaultIPGateway.Count -gt 0) { [string]$net.DefaultIPGateway[0] } else { '' }
+    $ipAddress = ''
+    $subnetMask = ''
+    if ($net -and $net.IPAddress) {
+      for ($i = 0; $i -lt $net.IPAddress.Count; $i++) {
+        $candIp = [string]$net.IPAddress[$i]
+        if ($candIp -match '^\\d{1,3}(\\.\\d{1,3}){3}$') {
+          $ipAddress = $candIp
+          if ($net.IPSubnet -and $i -lt $net.IPSubnet.Count) {
+            $subnetMask = [string]$net.IPSubnet[$i]
+          }
+          break
+        }
+      }
+    }
+    $dnsServers = @()
+    if ($net -and $net.DNSServerSearchOrder) {
+      $dnsServers = @($net.DNSServerSearchOrder | ForEach-Object { [string]$_ } | Where-Object { $_ -and $_.Trim().Length -gt 0 } | Select-Object -Unique)
+    }
+    $dhcpServer = if ($net -and $net.DHCPServer) { [string]$net.DHCPServer } else { '' }
 
     $wifiSsid = ''
     try {
@@ -370,15 +425,23 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
       }
     } catch {}
 
+    $connectionType = if ($wifiSsid -or $adapter -match 'Wi-?Fi|Wireless|WLAN|802\\.11') { 'Wi-Fi' } else { 'Kablolu (Ethernet)' }
+
     [PSCustomObject]@{
       monitors = $monitors
       keyboards = $keyboards
       mice = $mice
+      brandedPeripherals = $brandedPeripherals
       gamepadCandidates = $gamepadCandidates
       audioDevices = $audioDevices
       networkInfo = [PSCustomObject]@{
+        connectionType = $connectionType
         adapter = $adapter
+        ipAddress = $ipAddress
+        subnetMask = $subnetMask
         gateway = $gateway
+        dnsServers = $dnsServers
+        dhcpServer = $dhcpServer
         wifiSsid = $wifiSsid
       }
     } | ConvertTo-Json -Depth 4 -Compress
@@ -389,11 +452,17 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
     monitors?: string[] | string | null;
     keyboards?: string[] | string | null;
     mice?: string[] | string | null;
+    brandedPeripherals?: Array<{ name?: string; pnpClass?: string }> | { name?: string; pnpClass?: string } | null;
     gamepadCandidates?: string[] | string | null;
     audioDevices?: string[] | string | null;
     networkInfo?: {
+      connectionType?: string;
       adapter?: string;
+      ipAddress?: string;
+      subnetMask?: string;
       gateway?: string;
+      dnsServers?: string[] | string | null;
+      dhcpServer?: string;
       wifiSsid?: string;
     };
   }>(res.stdout, {});
@@ -408,6 +477,41 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
     (name) => GAMEPAD_MATCH.test(name) && !GAMEPAD_EXCLUDE.test(name)
   );
 
+  const brandedList = Array.isArray(raw.brandedPeripherals)
+    ? raw.brandedPeripherals
+    : raw.brandedPeripherals
+      ? [raw.brandedPeripherals]
+      : [];
+  for (const entry of brandedList) {
+    const name = (entry?.name || '').trim();
+    if (!name) continue;
+    if (GENERIC_PERIPHERAL_NOISE.some((re) => re.test(name))) continue;
+    if (BRAND_DEVICE_EXCLUDE.test(name)) continue;
+
+    if (GAMEPAD_MATCH.test(name) && !GAMEPAD_EXCLUDE.test(name)) {
+      addUnique(gamepads, name);
+      continue;
+    }
+    if (entry?.pnpClass === 'Keyboard' || KEYBOARD_MODEL_MATCH.test(name)) {
+      addUnique(keyboards, name);
+      continue;
+    }
+    if (entry?.pnpClass === 'Mouse' || MOUSE_MODEL_MATCH.test(name)) {
+      addUnique(mice, name);
+      continue;
+    }
+  }
+
+  const rawDns = raw.networkInfo?.dnsServers;
+  const dnsServers = (Array.isArray(rawDns) ? rawDns : rawDns ? [rawDns] : [])
+    .map((d) => (typeof d === 'string' ? d.trim() : ''))
+    .filter(Boolean);
+  const adapter = (raw.networkInfo?.adapter || '').trim();
+  const wifiSsid = (raw.networkInfo?.wifiSsid || '').trim();
+  const connectionType =
+    (raw.networkInfo?.connectionType || '').trim() ||
+    (wifiSsid || /wi-?fi|wireless|wlan|802\.11/i.test(adapter) ? 'Wi-Fi' : 'Kablolu (Ethernet)');
+
   const data: ConnectedPeripherals = {
     monitors,
     keyboards: keyboards.length > 0 ? keyboards : ['Standart Klavye'],
@@ -415,9 +519,14 @@ async function getPeripherals(): Promise<ConnectedPeripherals> {
     gamepads,
     audioDevices,
     networkInfo: {
-      adapter: (raw.networkInfo?.adapter || '').trim(),
+      connectionType,
+      adapter,
+      ipAddress: (raw.networkInfo?.ipAddress || '').trim(),
+      subnetMask: (raw.networkInfo?.subnetMask || '').trim(),
       gateway: (raw.networkInfo?.gateway || '').trim(),
-      wifiSsid: (raw.networkInfo?.wifiSsid || '').trim(),
+      dnsServers,
+      dhcpServer: (raw.networkInfo?.dhcpServer || '').trim(),
+      wifiSsid,
     },
   };
 

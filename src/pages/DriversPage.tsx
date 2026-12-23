@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   CheckSquare,
   Cpu,
@@ -18,6 +21,16 @@ import { DriverEntry, DriverUpdateReport } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 
+type SortKey =
+  | 'deviceName'
+  | 'deviceClass'
+  | 'manufacturer'
+  | 'driverVersion'
+  | 'driverDate'
+  | 'isSigned';
+
+type SignedFilter = 'ALL' | 'SIGNED' | 'UNSIGNED';
+
 export const DriversPage: React.FC = () => {
   const { pushToast } = useApp();
   const [drivers, setDrivers] = useState<DriverEntry[]>([]);
@@ -25,6 +38,29 @@ export const DriversPage: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
+  const [signedFilter, setSignedFilter] = useState<SignedFilter>('ALL');
+  const [sortKey, setSortKey] = useState<SortKey>('deviceName');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
+  const renderSortIcon = (key: SortKey) => {
+    if (sortKey !== key) {
+      return <ArrowUpDown className="w-3 h-3 opacity-45 shrink-0" />;
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-blue-400 shrink-0" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-blue-400 shrink-0" />
+    );
+  };
 
   const [updateReport, setUpdateReport] = useState<DriverUpdateReport | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
@@ -169,15 +205,41 @@ export const DriversPage: React.FC = () => {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return safeDrivers.filter((d) => {
+    const list = safeDrivers.filter((d) => {
       if (classFilter !== 'ALL' && d.deviceClass !== classFilter) return false;
+      if (signedFilter === 'SIGNED' && !d.isSigned) return false;
+      if (signedFilter === 'UNSIGNED' && d.isSigned) return false;
       if (q) {
         const hay = `${d.deviceName} ${d.manufacturer} ${d.driverProvider} ${d.infName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [classFilter, safeDrivers, query]);
+
+    const mult = sortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sortKey === 'isSigned') {
+        return (Number(a.isSigned) - Number(b.isSigned)) * mult;
+      }
+      if (sortKey === 'driverDate') {
+        const ta = a.driverDate ? Date.parse(a.driverDate) : 0;
+        const tb = b.driverDate ? Date.parse(b.driverDate) : 0;
+        if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) {
+          return (ta - tb) * mult;
+        }
+        return (a.driverDate || '').localeCompare(b.driverDate || '', 'tr', { numeric: true }) * mult;
+      }
+      const va =
+        sortKey === 'manufacturer'
+          ? a.driverProvider || a.manufacturer || ''
+          : a[sortKey] || '';
+      const vb =
+        sortKey === 'manufacturer'
+          ? b.driverProvider || b.manufacturer || ''
+          : b[sortKey] || '';
+      return va.localeCompare(vb, 'tr', { numeric: true, sensitivity: 'base' }) * mult;
+    });
+  }, [classFilter, safeDrivers, query, signedFilter, sortKey, sortDir]);
 
   const exportCsv = async () => {
     const header = 'Cihaz,Sinif,Uretici,SurucuSurumu,Tarih,INF,Imzali';
@@ -439,6 +501,32 @@ export const DriversPage: React.FC = () => {
             </option>
           ))}
         </select>
+
+        {/* Signed Filter Segmented Buttons */}
+        <div className="flex items-center p-1 rounded-xl glass-card gap-0.5">
+          {([
+            ['ALL', 'Tümü'],
+            ['SIGNED', 'İmzalı'],
+            ['UNSIGNED', 'İmzasız'],
+          ] as const).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setSignedFilter(val)}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                signedFilter === val
+                  ? val === 'UNSIGNED'
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                    : val === 'SIGNED'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                    : 'bg-blue-500/20 text-blue-300 border border-blue-500/35'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="glass-card rounded-2xl overflow-hidden">
@@ -455,14 +543,56 @@ export const DriversPage: React.FC = () => {
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-900/80 backdrop-blur-md text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
+              <thead className="sticky top-0 bg-slate-900/80 backdrop-blur-md text-[var(--text-muted)] border-b border-[var(--border-subtle)] select-none">
                 <tr>
-                  <th className="py-2.5 px-4 font-semibold">Cihaz Adı</th>
-                  <th className="py-2.5 px-3 font-semibold">Sınıf</th>
-                  <th className="py-2.5 px-3 font-semibold">Üretici</th>
-                  <th className="py-2.5 px-3 font-semibold">Sürüm</th>
-                  <th className="py-2.5 px-3 font-semibold">Tarih</th>
-                  <th className="py-2.5 px-3 font-semibold">İmza</th>
+                  <th
+                    onClick={() => handleSort('deviceName')}
+                    className="py-2.5 px-4 font-semibold cursor-pointer hover:text-[var(--text-primary)] transition"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      Cihaz Adı {renderSortIcon('deviceName')}
+                    </span>
+                  </th>
+                  <th
+                    onClick={() => handleSort('deviceClass')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer hover:text-[var(--text-primary)] transition"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      Sınıf {renderSortIcon('deviceClass')}
+                    </span>
+                  </th>
+                  <th
+                    onClick={() => handleSort('manufacturer')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer hover:text-[var(--text-primary)] transition"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      Üretici {renderSortIcon('manufacturer')}
+                    </span>
+                  </th>
+                  <th
+                    onClick={() => handleSort('driverVersion')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer hover:text-[var(--text-primary)] transition"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      Sürüm {renderSortIcon('driverVersion')}
+                    </span>
+                  </th>
+                  <th
+                    onClick={() => handleSort('driverDate')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer hover:text-[var(--text-primary)] transition"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      Tarih {renderSortIcon('driverDate')}
+                    </span>
+                  </th>
+                  <th
+                    onClick={() => handleSort('isSigned')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer hover:text-[var(--text-primary)] transition"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      İmza {renderSortIcon('isSigned')}
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, screen, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { escapePsString, runPowerShell, sanitizeIconFilePath } from './services/psRunner';
@@ -9,7 +9,7 @@ import {
   getInstalledAndUpgradable,
   runBatchOperation,
 } from './services/wingetService';
-import { getSystemTelemetry } from './services/systemService';
+import { getSystemTelemetry, isRunningAsAdmin, MonitorDetail } from './services/systemService';
 import { cleanSelectedCategories, scanCleanerCategories } from './services/cleanerService';
 import {
   cancelDefenderScan,
@@ -62,6 +62,8 @@ interface UserSettings {
   defaultSource: 'winget' | 'msstore';
   defaultArch: '' | 'x64' | 'x86' | 'arm64';
   createDesktopShortcut: boolean;
+  alwaysRunAsAdmin: boolean;
+  adminPromptDismissed: boolean;
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -69,6 +71,8 @@ const DEFAULT_SETTINGS: UserSettings = {
   defaultSource: 'winget',
   defaultArch: 'x64',
   createDesktopShortcut: true,
+  alwaysRunAsAdmin: false,
+  adminPromptDismissed: false,
 };
 
 let mainWindow: BrowserWindow | null = null;
@@ -190,7 +194,24 @@ function registerIpcHandlers(): void {
   ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false);
 
   // System
-  ipcMain.handle('system:telemetry', () => getSystemTelemetry());
+  ipcMain.handle('system:telemetry', async () => {
+    const telemetry = await getSystemTelemetry();
+    if (telemetry.peripherals) {
+      try {
+        const displays = screen.getAllDisplays();
+        const primaryId = screen.getPrimaryDisplay().id;
+        const monitorDetails: MonitorDetail[] = displays.map((d, i) => ({
+          name: telemetry.peripherals!.monitors[i] || d.label || 'Monitör',
+          width: Math.round(d.size.width * d.scaleFactor),
+          height: Math.round(d.size.height * d.scaleFactor),
+          refreshRate: Math.round(d.displayFrequency || 0),
+          isPrimary: d.id === primaryId,
+        }));
+        telemetry.peripherals.monitorDetails = monitorDetails;
+      } catch {}
+    }
+    return telemetry;
+  });
   ipcMain.handle('system:openExternal', async (_e, url: string) => {
     if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
       await shell.openExternal(url);
@@ -199,14 +220,7 @@ function registerIpcHandlers(): void {
     return false;
   });
   ipcMain.handle('system:relaunchAdmin', async () => {
-    const exe = process.execPath.replace(/'/g, "''");
-    const args = app.isPackaged ? '' : `-ArgumentList '${app.getAppPath().replace(/'/g, "''")}'`;
-    const res = await runPowerShell(`Start-Process -FilePath '${exe}' ${args} -Verb RunAs; Write-Output 'OK'`);
-    if (res.stdout.includes('OK')) {
-      app.quit();
-      return true;
-    }
-    return false;
+    return relaunchAsAdmin();
   });
   ipcMain.handle('dialog:selectFolder', async () => {
     if (!mainWindow) return null;
@@ -413,7 +427,30 @@ function registerIpcHandlers(): void {
   );
 }
 
-app.whenReady().then(() => {
+async function relaunchAsAdmin(): Promise<boolean> {
+  const exe = process.execPath.replace(/'/g, "''");
+  const args = app.isPackaged ? '' : `-ArgumentList '${app.getAppPath().replace(/'/g, "''")}'`;
+  const res = await runPowerShell(`Start-Process -FilePath '${exe}' ${args} -Verb RunAs; Write-Output 'OK'`);
+  if (res.stdout.includes('OK')) {
+    app.quit();
+    return true;
+  }
+  return false;
+}
+
+app.whenReady().then(async () => {
+  const settings = loadSettings();
+  const hasRemoteDebug = process.argv.some((arg) => arg.startsWith('--remote-debugging-port'));
+  if (settings.alwaysRunAsAdmin === true && !hasRemoteDebug && process.platform === 'win32') {
+    try {
+      const admin = await isRunningAsAdmin();
+      if (!admin) {
+        const launched = await relaunchAsAdmin();
+        if (launched) return;
+      }
+    } catch {}
+  }
+
   const logosDir = path.resolve(getLogosDir());
   protocol.registerFileProtocol('app-logo', (request, callback) => {
     try {

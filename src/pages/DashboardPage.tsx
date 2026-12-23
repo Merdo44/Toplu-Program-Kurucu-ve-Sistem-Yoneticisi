@@ -240,9 +240,20 @@ export const DashboardPage: React.FC = () => {
                       </span>
                     )}
                   </span>
-                  <span className="text-[var(--text-secondary)] shrink-0 tabular-nums">
-                    {formatBytes(d.usedBytes)} / {formatBytes(d.totalBytes)} ({d.usedPercent}%)
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[var(--text-secondary)] tabular-nums">
+                      {formatBytes(d.usedBytes)} / {formatBytes(d.totalBytes)} (%{d.usedPercent})
+                    </span>
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border tabular-nums ${
+                        d.usedPercent > 88
+                          ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                          : 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25'
+                      }`}
+                    >
+                      {formatBytes(d.freeBytes)} boş
+                    </span>
+                  </div>
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden">
                   <motion.div
@@ -331,21 +342,50 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Network Adapter */}
-            {telemetry.hardware?.networkAdapter && (
-              <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-                <Network className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <div className="min-w-0">
-                  <div className="text-[11px] text-[var(--text-muted)]">Ağ Bağdaştırıcısı</div>
-                  <div
-                    className="text-xs font-semibold truncate"
-                    title={telemetry.hardware.networkAdapter}
-                  >
-                    {telemetry.hardware.networkAdapter}
+            {/* Network / Connection */}
+            {(() => {
+              const net = telemetry.peripherals?.networkInfo || telemetry.peripherals?.network;
+              const adapterName = net?.adapter || telemetry.hardware?.networkAdapter || '';
+              const isWifi =
+                Boolean(net?.wifiSsid) ||
+                (net?.connectionType || '').toLowerCase().includes('wi-fi') ||
+                (net?.connectionType || '').toLowerCase().includes('wifi') ||
+                (net?.connectionType || '').toLowerCase().includes('wireless') ||
+                (net?.connectionType || '').toLowerCase().includes('kablosuz');
+              const connLabel = isWifi
+                ? net?.wifiSsid
+                  ? `Wi-Fi · ${net.wifiSsid}`
+                  : 'Wi-Fi'
+                : net?.connectionType || adapterName
+                ? 'Kablolu (Ethernet)'
+                : '';
+
+              if (!adapterName && !connLabel) return null;
+
+              return (
+                <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+                  {isWifi ? (
+                    <Wifi className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Network className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[var(--text-muted)]">Ağ / Bağlantı</div>
+                    <div className="text-xs font-semibold truncate" title={connLabel}>
+                      {connLabel || adapterName}
+                    </div>
+                    {adapterName && connLabel && (
+                      <div
+                        className="text-[10px] text-[var(--text-muted)] mt-0.5 truncate"
+                        title={adapterName}
+                      >
+                        {adapterName}
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Liquid Cooler / RGB Controller */}
             {Array.isArray(telemetry.hardware?.coolingDevices) &&
@@ -454,11 +494,15 @@ export const DashboardPage: React.FC = () => {
 
           {(() => {
             const p = telemetry.peripherals;
-            const monitors = Array.isArray(p?.monitors) && p.monitors.length > 0
-              ? p.monitors
-              : telemetry.hardware?.displaySummary
-              ? [telemetry.hardware.displaySummary]
-              : [];
+            const monitorDetails = Array.isArray(p?.monitorDetails) ? p!.monitorDetails : [];
+            const monitors =
+              monitorDetails.length > 0
+                ? []
+                : Array.isArray(p?.monitors) && p.monitors.length > 0
+                ? p.monitors
+                : telemetry.hardware?.displaySummary
+                ? [telemetry.hardware.displaySummary]
+                : [];
             const keyboards = Array.isArray(p?.keyboards) ? p.keyboards : [];
             const mice = Array.isArray(p?.mice) ? p.mice : [];
             const gamepads = Array.isArray(p?.gamepads) ? p.gamepads : [];
@@ -467,6 +511,23 @@ export const DashboardPage: React.FC = () => {
             const netAdapter = net?.adapter || telemetry.hardware?.networkAdapter || '';
             const gatewayIp = net?.gateway || net?.gatewayIp || '';
             const wifiSsid = net?.wifiSsid || '';
+            const ipAddress = net?.ipAddress || '';
+            const subnetMask = net?.subnetMask || '';
+            const dnsServers = Array.isArray(net?.dnsServers) ? net!.dnsServers.filter(Boolean) : [];
+            const dhcpServer = net?.dhcpServer || '';
+            const isWifi =
+              Boolean(wifiSsid) ||
+              (net?.connectionType || '').toLowerCase().includes('wi-fi') ||
+              (net?.connectionType || '').toLowerCase().includes('wifi') ||
+              (net?.connectionType || '').toLowerCase().includes('wireless') ||
+              (net?.connectionType || '').toLowerCase().includes('kablosuz');
+            const connectionPill = isWifi
+              ? wifiSsid
+                ? `Wi-Fi: ${wifiSsid}`
+                : 'Wi-Fi'
+              : netAdapter || net?.connectionType
+              ? 'Kablolu'
+              : '';
 
             return (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -475,7 +536,37 @@ export const DashboardPage: React.FC = () => {
                   <Monitor className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] text-[var(--text-muted)]">Monitörler</div>
-                    {monitors.length > 0 ? (
+                    {monitorDetails.length > 0 ? (
+                      <div className="space-y-1 mt-0.5">
+                        {monitorDetails.map((m, i) => {
+                          const spec = [
+                            m.name,
+                            m.width > 0 && m.height > 0 ? `${m.width}×${m.height}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
+                          const fullLabel = m.refreshRate > 0 ? `${spec} @ ${m.refreshRate} Hz` : spec;
+                          return (
+                            <div
+                              key={`${m.name}-${i}`}
+                              className="flex items-center gap-1.5 min-w-0"
+                            >
+                              <span
+                                className="text-xs font-semibold truncate"
+                                title={fullLabel}
+                              >
+                                {fullLabel}
+                              </span>
+                              {m.isPrimary && (
+                                <span className="shrink-0 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+                                  Ana
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : monitors.length > 0 ? (
                       <div className="space-y-0.5 mt-0.5">
                         {monitors.map((m, i) => (
                           <div key={`${m}-${i}`} className="text-xs font-semibold truncate" title={m}>
@@ -550,21 +641,53 @@ export const DashboardPage: React.FC = () => {
 
                 {/* Ağ & Modem */}
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5 md:col-span-2">
-                  <Wifi className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-[11px] text-[var(--text-muted)]">Ağ & Modem</div>
+                  {isWifi ? (
+                    <Wifi className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Network className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="text-[11px] text-[var(--text-muted)]">Ağ & Modem</div>
+                      {connectionPill && (
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                            isWifi
+                              ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                              : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          }`}
+                        >
+                          {connectionPill}
+                        </span>
+                      )}
+                    </div>
                     <div className="text-xs font-semibold truncate" title={netAdapter || 'Algılanmadı'}>
                       {netAdapter || 'Bağlı ağ adaptörü algılanmadı'}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                      {ipAddress && (
+                        <span className="px-2 py-0.5 rounded-md bg-white/5 border border-[var(--border-subtle)] font-mono">
+                          IPv4: {ipAddress}
+                        </span>
+                      )}
+                      {subnetMask && (
+                        <span className="px-2 py-0.5 rounded-md bg-white/5 border border-[var(--border-subtle)] font-mono">
+                          Alt Ağ: {subnetMask}
+                        </span>
+                      )}
                       {gatewayIp && (
                         <span className="px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 font-mono text-emerald-300">
                           Ağ Geçidi: {gatewayIp}
                         </span>
                       )}
-                      {wifiSsid && (
-                        <span className="px-2 py-0.5 rounded-md bg-sky-500/12 border border-sky-500/25 text-sky-300">
-                          Wi-Fi: {wifiSsid}
+                      {dnsServers.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-blue-500/12 border border-blue-500/25 font-mono text-blue-300">
+                          DNS: {dnsServers.join(', ')}
+                        </span>
+                      )}
+                      {dhcpServer && (
+                        <span className="px-2 py-0.5 rounded-md bg-white/5 border border-[var(--border-subtle)] font-mono">
+                          DHCP: {dhcpServer}
                         </span>
                       )}
                     </div>

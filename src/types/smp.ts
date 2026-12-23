@@ -42,6 +42,8 @@ export interface UserSettings {
   defaultSource: 'winget' | 'msstore';
   defaultArch: '' | 'x64' | 'x86' | 'arm64';
   createDesktopShortcut: boolean;
+  alwaysRunAsAdmin?: boolean;
+  adminPromptDismissed?: boolean;
 }
 
 export interface InstalledStatusResult {
@@ -102,6 +104,14 @@ export interface HardwareSpecs {
   coolingDevices?: string[];
 }
 
+export interface MonitorDetail {
+  name: string;
+  width: number;
+  height: number;
+  refreshRate: number;
+  isPrimary: boolean;
+}
+
 export interface PeripheralNetworkInfo {
   adapter?: string;
   gateway?: string;
@@ -109,10 +119,14 @@ export interface PeripheralNetworkInfo {
   wifiSsid?: string;
   ipAddress?: string;
   connectionType?: string;
+  subnetMask?: string;
+  dnsServers?: string[];
+  dhcpServer?: string;
 }
 
 export interface ConnectedPeripherals {
   monitors?: string[];
+  monitorDetails?: MonitorDetail[];
   keyboards?: string[];
   mice?: string[];
   gamepads?: string[];

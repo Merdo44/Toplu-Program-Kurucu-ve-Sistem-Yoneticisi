@@ -1,5 +1,40 @@
 import { escapePsString, extractExePath, parsePsJson, runPowerShell } from './psRunner';
 
+const FRIENDLY_STARTUP_NAMES: Record<string, string> = {
+  LGHUB: 'Logitech G HUB',
+  SecurityHealth: 'Windows Güvenliği',
+  RtkAudUService: 'Realtek Audio Service',
+  SunJavaUpdateSched: 'Java Update Scheduler',
+  CloudflareWARP: 'Cloudflare WARP',
+  SteelSeriesGG: 'SteelSeries GG',
+  WirelessBattery: 'Wireless Battery',
+  Discord: 'Discord',
+  Steam: 'Steam',
+  'Battle.net': 'Battle.net',
+};
+
+function normalizeStartupName(rawName: string): string {
+  const trimmed = (rawName || '').trim();
+  if (!trimmed) return '';
+  if (/^MicrosoftEdgeAutoLaunch_/i.test(trimmed)) {
+    return 'Microsoft Edge';
+  }
+  const electronMatch = trimmed.match(/^electron\.app\.(.+)$/i);
+  if (electronMatch && electronMatch[1]) {
+    return electronMatch[1].trim();
+  }
+  if (FRIENDLY_STARTUP_NAMES[trimmed]) {
+    return FRIENDLY_STARTUP_NAMES[trimmed];
+  }
+  const lower = trimmed.toLowerCase();
+  for (const [key, friendly] of Object.entries(FRIENDLY_STARTUP_NAMES)) {
+    if (key.toLowerCase() === lower) {
+      return friendly;
+    }
+  }
+  return trimmed.replace(/_[0-9A-Fa-f]{10,}$/, '').trim() || trimmed;
+}
+
 export interface StartupItem {
   id: string;
   name: string;
@@ -76,10 +111,15 @@ export async function getStartupItems(): Promise<StartupItem[]> {
   const res = await runPowerShell(script, { timeoutMs: 15000 });
   const parsed = parsePsJson<Array<Omit<StartupItem, 'exePath'>> | Omit<StartupItem, 'exePath'> | null>(res.stdout, []);
   const arr = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
-  return arr.map((it) => ({
-    ...it,
-    exePath: extractExePath(it.command || ''),
-  }));
+  return arr.map((it) => {
+    const rawName = it.registryName || it.name || '';
+    return {
+      ...it,
+      name: normalizeStartupName(it.name || rawName),
+      registryName: rawName,
+      exePath: extractExePath(it.command || ''),
+    };
+  });
 }
 
 export async function toggleStartupItem(item: StartupItem, enabled: boolean): Promise<{ success: boolean; error?: string }> {

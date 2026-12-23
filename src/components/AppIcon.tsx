@@ -39,6 +39,24 @@ function getMonogram(name: string): { letters: string; gradient: string } {
   return { letters, gradient };
 }
 
+const KNOWN_DOMAIN_FALLBACKS: Array<{ match: string; domain: string }> = [
+  { match: 'ffmpeg', domain: 'ffmpeg.org' },
+  { match: 'file converter', domain: 'file-converter.org' },
+  { match: 'ea sports fc', domain: 'ea.com' },
+  { match: 'gametranslator', domain: 'github.com' },
+  { match: 'yt-dlp', domain: 'github.com' },
+];
+
+function findFallbackDomain(name: string): string | null {
+  const lower = name.toLowerCase();
+  for (const entry of KNOWN_DOMAIN_FALLBACKS) {
+    if (lower.includes(entry.match)) {
+      return entry.domain;
+    }
+  }
+  return null;
+}
+
 const iconCache = new Map<string, string | null>();
 const inflightRequests = new Map<string, Promise<string | null>>();
 
@@ -138,10 +156,19 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
     const [exeAttempted, setExeAttempted] = useState<boolean>(() =>
       Boolean(iconPath && iconCache.has(iconPath))
     );
+    const [domainFallbackFailed, setDomainFallbackFailed] = useState(false);
+
+    const fallbackDomainUrl = useMemo(() => {
+      const domain = findFallbackDomain(name);
+      return domain
+        ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
+        : null;
+    }, [name]);
 
     // Reset stage when identity changes
     useEffect(() => {
       setStage(0);
+      setDomainFallbackFailed(false);
       if (iconPath && iconCache.has(iconPath)) {
         setExeIcon(iconCache.get(iconPath) ?? null);
         setExeAttempted(true);
@@ -167,7 +194,15 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
       };
     }, [needExeIcon, iconPath]);
 
-    const imgSrc = resolvedCatalogSrc ?? exeIcon;
+    const resolvedDomainFallback =
+      !resolvedCatalogSrc &&
+      !exeIcon &&
+      (!iconPath || exeAttempted) &&
+      !domainFallbackFailed
+        ? fallbackDomainUrl
+        : null;
+
+    const imgSrc = resolvedCatalogSrc ?? exeIcon ?? resolvedDomainFallback;
 
     const sizeBox = size === 'sm' ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
     const imgPad = size === 'sm' ? 'p-1' : 'p-1.5';
@@ -195,10 +230,12 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
           onError={() => {
             if (resolvedCatalogSrc) {
               setStage((s) => s + 1);
-            } else {
+            } else if (exeIcon) {
               if (iconPath) iconCache.set(iconPath, null);
               setExeIcon(null);
               setExeAttempted(true);
+            } else {
+              setDomainFallbackFailed(true);
             }
           }}
           className="w-full h-full object-contain"

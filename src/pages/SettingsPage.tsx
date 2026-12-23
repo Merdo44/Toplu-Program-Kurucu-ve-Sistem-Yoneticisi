@@ -1,5 +1,5 @@
 import React from 'react';
-import { ExternalLink, Globe, Moon, Store, Sun } from 'lucide-react';
+import { ExternalLink, Globe, Moon, ShieldCheck, Store, Sun } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export const SettingsPage: React.FC = () => {
@@ -93,10 +93,47 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Always Run As Admin */}
+      <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0 mt-0.5">
+            <ShieldCheck className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold">Her Zaman Yönetici Olarak Başlat</div>
+            <div className="text-xs text-[var(--text-muted)] mt-0.5">
+              Uygulama açılışında otomatik olarak Yönetici yetkisi (UAC) talep eder.
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(settings.alwaysRunAsAdmin)}
+          onClick={() =>
+            updateSettings({
+              alwaysRunAsAdmin: !settings.alwaysRunAsAdmin,
+              adminPromptDismissed: !settings.alwaysRunAsAdmin ? false : settings.adminPromptDismissed,
+            })
+          }
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+            settings.alwaysRunAsAdmin
+              ? 'bg-blue-500 border-blue-400'
+              : 'bg-white/10 border-[var(--border-subtle)]'
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+              settings.alwaysRunAsAdmin ? 'translate-x-6' : 'translate-x-1'
+            }`}
+          />
+        </button>
+      </div>
+
       {/* About */}
       <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">System Manager Pro v2.3.3</div>
+          <div className="text-sm font-semibold">System Manager Pro v2.4.0</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
             Electron + React + TypeScript + Tailwind + Framer Motion
           </div>
