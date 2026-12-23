@@ -592,6 +592,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         source: q.source,
         version: q.version,
         arch: settings.defaultArch,
+        createDesktopShortcut: settings.createDesktopShortcut,
       }));
       try {
         await window.smp.winget.batch(operation, payload);

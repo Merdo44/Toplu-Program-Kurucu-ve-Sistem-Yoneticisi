@@ -29,6 +29,7 @@ export interface BatchItemInput {
   source: 'winget' | 'msstore';
   version?: string;
   arch?: 'x64' | 'x86' | 'arm64' | '';
+  createDesktopShortcut?: boolean;
 }
 
 export type BatchItemState = 'pending' | 'downloading' | 'installing' | 'done' | 'warning' | 'error';
@@ -670,6 +671,142 @@ function cleanupShortcutSnapshot(snapshot: DesktopShortcutSnapshot | null): void
     fs.rmSync(snapshot.tempDir, { recursive: true, force: true });
   } catch {
     // Ignore cleanup errors.
+  }
+}
+
+async function ensureDesktopShortcut(appName: string): Promise<boolean> {
+  const tokens = getAppMatchTokens(appName);
+  if (tokens.length === 0) return false;
+
+  const userDesktop = path.join(os.homedir(), 'Desktop');
+  const publicDesktop = 'C:\\Users\\Public\\Desktop';
+  if (!fs.existsSync(userDesktop)) return false;
+
+  // 1. Check if a matching desktop shortcut already exists.
+  const desktopDirs = [userDesktop, publicDesktop].filter((d) => fs.existsSync(d));
+  for (const dir of desktopDirs) {
+    try {
+      for (const file of fs.readdirSync(dir)) {
+        if (!file.toLowerCase().endsWith('.lnk')) continue;
+        const base = file.slice(0, -4).toLowerCase().replace(/[^a-z0-9çğıöşü]+/g, ' ');
+        if (tokens.some((t) => base.includes(t))) {
+          return false;
+        }
+      }
+    } catch {
+      // Ignore unreadable directories.
+    }
+  }
+
+  // 2. Search Start Menu Programs (depth 3) for a matching .lnk and copy to User Desktop.
+  const startMenuRoots = [
+    path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs',
+  ].filter((d) => fs.existsSync(d));
+
+  const excludeRe = /\b(uninstall|kaldır|readme|help|yardım|website|web sitesi|documentation|manual|license)\b/i;
+
+  const findStartMenuLnk = (dir: string, depth: number): string | null => {
+    if (depth > 3) return null;
+    try {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      let bestMatch: string | null = null;
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isFile() && entry.name.toLowerCase().endsWith('.lnk')) {
+          const base = entry.name.slice(0, -4);
+          if (excludeRe.test(base)) continue;
+          const norm = base.toLowerCase().replace(/[^a-z0-9çğıöşü]+/g, ' ');
+          if (tokens.every((t) => norm.includes(t))) {
+            return full;
+          }
+          if (!bestMatch && tokens.some((t) => norm.includes(t))) {
+            bestMatch = full;
+          }
+        }
+      }
+      if (bestMatch) return bestMatch;
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          const nested = findStartMenuLnk(path.join(dir, entry.name), depth + 1);
+          if (nested) return nested;
+        }
+      }
+    } catch {
+      // Ignore unreadable folders.
+    }
+    return null;
+  };
+
+  for (const root of startMenuRoots) {
+    const matchedLnk = findStartMenuLnk(root, 0);
+    if (matchedLnk) {
+      const destPath = path.join(userDesktop, path.basename(matchedLnk));
+      try {
+        fs.copyFileSync(matchedLnk, destPath);
+        return true;
+      } catch {
+        // Continue to registry fallback.
+      }
+    }
+  }
+
+  // 3. Fallback: Query Uninstall Registry for DisplayIcon / InstallLocation main .exe and create .lnk via WScript.Shell.
+  const cleanName = appName.replace(/[<>:"/\\|?*]+/g, ' ').trim();
+  if (!cleanName) return false;
+  const destLnk = path.join(userDesktop, `${cleanName}.lnk`);
+  const tokensPs = tokens.map((t) => `'${escapePsString(t)}'`).join(',');
+  const script = `
+    $ErrorActionPreference = 'SilentlyContinue'
+    $tokens = @(${tokensPs})
+    $regPaths = @(
+      'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
+      'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
+      'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'
+    )
+    $exePath = $null
+    $entries = Get-ItemProperty $regPaths | Where-Object { $_.DisplayName }
+    foreach ($e in $entries) {
+      $dn = ($e.DisplayName.ToLower() -replace '[^a-z0-9çğıöşü]+', ' ')
+      $matchCount = 0
+      foreach ($t in $tokens) { if ($dn -like "*$t*") { $matchCount++ } }
+      if ($matchCount -eq 0) { continue }
+      if ($e.DisplayIcon) {
+        $cand = ($e.DisplayIcon -split ',')[0].Trim().Trim('"')
+        if ($cand -match '\\.exe$' -and (Test-Path -LiteralPath $cand) -and $cand -notmatch '(unins|setup|update)') {
+          $exePath = $cand
+          break
+        }
+      }
+      if (-not $exePath -and $e.InstallLocation -and (Test-Path -LiteralPath $e.InstallLocation)) {
+        $found = Get-ChildItem -LiteralPath $e.InstallLocation -Filter '*.exe' -File -ErrorAction SilentlyContinue |
+          Where-Object { $_.Name -notmatch '(unins|setup|update|crash|helper|vc_redist)' } |
+          Sort-Object Length -Descending |
+          Select-Object -First 1
+        if ($found) {
+          $exePath = $found.FullName
+          break
+        }
+      }
+    }
+    if ($exePath) {
+      $ws = New-Object -ComObject WScript.Shell
+      $lnk = $ws.CreateShortcut('${escapePsString(destLnk)}')
+      $lnk.TargetPath = $exePath
+      $lnk.WorkingDirectory = Split-Path -Parent $exePath
+      $lnk.IconLocation = "$exePath,0"
+      $lnk.Save()
+      Write-Output 'CREATED'
+    } else {
+      Write-Output 'NOT_FOUND'
+    }
+  `;
+
+  try {
+    const res = await runPowerShell(script, { timeoutMs: 12000 });
+    return res.stdout.includes('CREATED');
+  } catch {
+    return false;
   }
 }
 
@@ -1450,9 +1587,7 @@ export async function runBatchOperation(
           }
           let restoredPos = false;
           if (iconPositions.length > 0) {
-            if (restoredShortcut) {
-              await new Promise((r) => setTimeout(r, 500));
-            }
+            await new Promise((r) => setTimeout(r, 800));
             restoredPos = await restoreDesktopIconPositions(iconPositions, item.name);
           }
           if (restoredShortcut || restoredPos) {
@@ -1480,6 +1615,27 @@ export async function runBatchOperation(
     }
 
     if (classification.kind === 'done') {
+      if (operation === 'install' && item.createDesktopShortcut !== false) {
+        try {
+          const created = await ensureDesktopShortcut(item.name);
+          if (created) {
+            const scMsg = '✓ Masaüstü kısayolu oluşturuldu.';
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              itemState: 'installing',
+              itemPercent: 98,
+              percent: donePercent,
+              line: scMsg,
+              lineTr: scMsg,
+            });
+          }
+        } catch {}
+      }
       if (operation === 'upgrade') {
         recordUpgradedId(targetId);
       } else if (operation === 'uninstall') {

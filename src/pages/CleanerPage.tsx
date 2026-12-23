@@ -15,11 +15,36 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { CleanerScanReport, LargeFileEntry } from '../types/smp';
+import { CleanerScanReport, LargeFileCategory, LargeFileEntry } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 
 const MIN_FOLDER_BYTES = 100 * 1024 * 1024; // 100 MB
+
+type LargeFileFilter = 'recommended' | 'media' | 'game' | 'all';
+
+const CATEGORY_BADGE_MAP: Record<LargeFileCategory, { label: string; cls: string }> = {
+  junk: {
+    label: 'Gereksiz',
+    cls: 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300',
+  },
+  installer: {
+    label: 'Kurulum/Arşiv',
+    cls: 'bg-cyan-500/15 border-cyan-500/30 text-cyan-700 dark:text-cyan-300',
+  },
+  media: {
+    label: 'Medya',
+    cls: 'bg-indigo-500/15 border-indigo-500/30 text-indigo-700 dark:text-indigo-300',
+  },
+  game: {
+    label: 'Oyun',
+    cls: 'bg-rose-500/15 border-rose-500/30 text-rose-700 dark:text-rose-300',
+  },
+  other: {
+    label: 'Diğer',
+    cls: 'bg-white/10 border-[var(--border-subtle)] text-[var(--text-secondary)]',
+  },
+};
 
 export const CleanerPage: React.FC = () => {
   const { pushToast } = useApp();
@@ -31,6 +56,8 @@ export const CleanerPage: React.FC = () => {
   const [largeFiles, setLargeFiles] = useState<LargeFileEntry[]>([]);
   const [largeMinMb, setLargeMinMb] = useState<number>(100);
   const [largeQuery, setLargeQuery] = useState('');
+  const [largeFilter, setLargeFilter] = useState<LargeFileFilter>('recommended');
+  const [selectedGame, setSelectedGame] = useState<string>('all');
   const [scanningLarge, setScanningLarge] = useState(false);
   const [trashingPath, setTrashingPath] = useState<string | null>(null);
 
@@ -42,10 +69,12 @@ export const CleanerPage: React.FC = () => {
       const files = await window.smp.cleaner.scanLargeFiles(minMb);
       const safe = Array.isArray(files) ? files : [];
       setLargeFiles(safe);
+      setSelectedGame('all');
+      const recCount = safe.filter((f) => f.category === 'junk' || f.category === 'installer').length;
       pushToast(
         'Büyük dosya taraması tamamlandı',
         'success',
-        `${safe.length} dosya bulundu (${minMb >= 1024 ? '1 GB+' : `${minMb} MB+`}).`
+        `${safe.length} dosya (${recCount} gereksiz/kurulum önerilen, ${minMb >= 1024 ? '1 GB+' : `${minMb} MB+`}).`
       );
     } catch {
       pushToast('Büyük dosya taraması başarısız', 'error');
@@ -54,11 +83,46 @@ export const CleanerPage: React.FC = () => {
     }
   };
 
+  const largeCategoryCounts = useMemo(() => {
+    let recommended = 0;
+    let media = 0;
+    let game = 0;
+    const games = new Map<string, number>();
+    for (const f of largeFiles) {
+      const cat = f.category || 'other';
+      if (cat === 'junk' || cat === 'installer') recommended++;
+      else if (cat === 'media') media++;
+      else if (cat === 'game') {
+        game++;
+        const gn = f.gameName || 'Bilinmeyen Oyun';
+        games.set(gn, (games.get(gn) || 0) + 1);
+      }
+    }
+    return {
+      recommended,
+      media,
+      game,
+      all: largeFiles.length,
+      games: Array.from(games.entries()).sort((a, b) => b[1] - a[1]),
+    };
+  }, [largeFiles]);
+
   const filteredLargeFiles = useMemo(() => {
     const q = largeQuery.trim().toLowerCase();
-    if (!q) return largeFiles;
-    return largeFiles.filter((f) => `${f.name} ${f.path}`.toLowerCase().includes(q));
-  }, [largeFiles, largeQuery]);
+    return largeFiles.filter((f) => {
+      const cat = f.category || 'other';
+      if (largeFilter === 'recommended' && cat !== 'junk' && cat !== 'installer') return false;
+      if (largeFilter === 'media' && cat !== 'media') return false;
+      if (largeFilter === 'game') {
+        if (cat !== 'game') return false;
+        if (selectedGame !== 'all' && (f.gameName || 'Bilinmeyen Oyun') !== selectedGame) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return `${f.name} ${f.path} ${f.gameName || ''}`.toLowerCase().includes(q);
+    });
+  }, [largeFiles, largeQuery, largeFilter, selectedGame]);
 
   const totalLargeBytes = useMemo(
     () => filteredLargeFiles.reduce((acc, f) => acc + (f.sizeBytes || 0), 0),
@@ -557,17 +621,119 @@ export const CleanerPage: React.FC = () => {
           )}
         </div>
 
+        {/* Smart category filter pills */}
+        {largeFiles.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([
+                {
+                  id: 'recommended' as LargeFileFilter,
+                  label: `Gereksiz & Kurulum (Önerilen) · ${largeCategoryCounts.recommended}`,
+                  activeCls: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300',
+                },
+                {
+                  id: 'media' as LargeFileFilter,
+                  label: `Videolar & Medya · ${largeCategoryCounts.media}`,
+                  activeCls: 'bg-indigo-500/20 border-indigo-500/40 text-indigo-700 dark:text-indigo-300',
+                },
+                {
+                  id: 'game' as LargeFileFilter,
+                  label: `Oyun Dosyaları · ${largeCategoryCounts.game}`,
+                  activeCls: 'bg-rose-500/20 border-rose-500/40 text-rose-700 dark:text-rose-300',
+                },
+                {
+                  id: 'all' as LargeFileFilter,
+                  label: `Tümü · ${largeCategoryCounts.all}`,
+                  activeCls: 'bg-blue-500/20 border-blue-500/40 text-blue-700 dark:text-blue-300',
+                },
+              ]).map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => {
+                    setLargeFilter(tab.id);
+                    if (tab.id !== 'game') setSelectedGame('all');
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition ${
+                    largeFilter === tab.id
+                      ? tab.activeCls
+                      : 'glass-card text-[var(--text-secondary)] hover:border-blue-500/30'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {largeFilter === 'game' && largeCategoryCounts.games.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pl-1">
+                <span className="text-[11px] text-[var(--text-muted)] mr-1">Oyun seç:</span>
+                <select
+                  value={selectedGame}
+                  onChange={(e) => setSelectedGame(e.target.value)}
+                  className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-medium outline-none focus:ring-2 focus:ring-rose-500/40 bg-transparent"
+                >
+                  <option value="all" className="bg-slate-900 text-white">
+                    Tüm Oyunlar ({largeCategoryCounts.game})
+                  </option>
+                  {largeCategoryCounts.games.map(([gn, count]) => (
+                    <option key={gn} value={gn} className="bg-slate-900 text-white">
+                      {gn} ({count})
+                    </option>
+                  ))}
+                </select>
+                {largeCategoryCounts.games.slice(0, 6).map(([gn, count]) => (
+                  <button
+                    key={gn}
+                    onClick={() => setSelectedGame(gn === selectedGame ? 'all' : gn)}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition ${
+                      selectedGame === gn
+                        ? 'bg-rose-500/20 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                        : 'glass-card text-[var(--text-secondary)] hover:border-rose-500/30'
+                    }`}
+                  >
+                    {gn} ({count})
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {largeFiles.length > 0 && filteredLargeFiles.length === 0 && (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] p-4 text-center text-xs text-[var(--text-muted)]">
+            Bu kategoride veya aramada eşleşen büyük dosya bulunamadı.
+            {largeFilter === 'recommended' && largeCategoryCounts.all > 0 && (
+              <button
+                onClick={() => setLargeFilter('all')}
+                className="ml-2 text-blue-500 dark:text-blue-400 hover:underline font-medium"
+              >
+                Tümünü göster ({largeCategoryCounts.all})
+              </button>
+            )}
+          </div>
+        )}
+
         {filteredLargeFiles.length > 0 && (() => {
           const maxFileBytes = Math.max(...filteredLargeFiles.map((f) => f.sizeBytes), 1);
           return (
             <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
               {filteredLargeFiles.map((f) => {
                 const pct = Math.max(4, Math.round((f.sizeBytes / maxFileBytes) * 100));
+                const badge = CATEGORY_BADGE_MAP[f.category || 'other'];
+                const badgeLabel =
+                  f.category === 'game' && f.gameName ? `Oyun · ${f.gameName}` : badge.label;
                 return (
                   <div key={f.path} className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-2.5 space-y-1.5">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold truncate">{f.name}</div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-semibold truncate">{f.name}</span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full border font-medium shrink-0 ${badge.cls}`}
+                          >
+                            {badgeLabel}
+                          </span>
+                        </div>
                         <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">{f.path}</div>
                       </div>
                       <span className="text-xs font-bold font-mono text-rose-600 dark:text-rose-300 tabular-nums shrink-0">

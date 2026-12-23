@@ -369,12 +369,16 @@ export interface DiskHealthInfo {
   note?: string;
 }
 
+export type LargeFileCategory = 'junk' | 'installer' | 'media' | 'game' | 'other';
+
 export interface LargeFileEntry {
   name: string;
   path: string;
   sizeBytes: number;
   drive: string;
   modifiedAt: string;
+  category: LargeFileCategory;
+  gameName?: string;
 }
 
 export interface HardwareProfile {

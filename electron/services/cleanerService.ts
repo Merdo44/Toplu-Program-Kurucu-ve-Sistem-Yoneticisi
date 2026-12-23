@@ -504,12 +504,91 @@ export async function cleanSelectedCategories(ids: string[]): Promise<CleanExecu
   };
 }
 
+export type LargeFileCategory = 'junk' | 'installer' | 'media' | 'game' | 'other';
+
 export interface LargeFileEntry {
   name: string;
   path: string;
   sizeBytes: number;
   drive: string;
   modifiedAt: string;
+  category: LargeFileCategory;
+  gameName?: string;
+}
+
+const JUNK_EXTS = new Set(['.tmp', '.log', '.dmp', '.bak', '.old', '.chk', '.etl']);
+const GAME_EXTS = new Set(['.rpf', '.pak', '.vpk', '.bik', '.bk2', '.forge', '.ba2', '.ucas', '.utoc']);
+const INSTALLER_EXTS = new Set(['.iso', '.msi', '.msix', '.zip', '.rar', '.7z', '.tar', '.gz']);
+const MEDIA_EXTS = new Set(['.mp4', '.mkv', '.avi', '.mov', '.webm', '.flv', '.wav', '.flac']);
+
+const GAME_ROOT_MARKERS = [
+  '\\steamapps\\common\\',
+  '\\epic games\\',
+  '\\riot games\\',
+  '\\ea games\\',
+  '\\rockstar games\\',
+  '\\xboxgames\\',
+  '\\gog games\\',
+  '\\ubisoft\\',
+];
+
+export function classifyLargeFile(filePath: string): {
+  category: LargeFileCategory;
+  gameName?: string;
+} {
+  const lower = (filePath || '').toLowerCase();
+  const ext = path.extname(lower);
+
+  if (
+    lower.includes('\\temp\\') ||
+    lower.includes('\\crashdumps\\') ||
+    lower.includes('\\cache\\') ||
+    lower.includes('\\logs\\') ||
+    JUNK_EXTS.has(ext)
+  ) {
+    return { category: 'junk' };
+  }
+
+  for (const marker of GAME_ROOT_MARKERS) {
+    const idx = lower.indexOf(marker);
+    if (idx !== -1) {
+      const rest = filePath.slice(idx + marker.length);
+      const firstSeg = rest.split(/[\\/]/)[0]?.trim();
+      return {
+        category: 'game',
+        gameName: firstSeg || undefined,
+      };
+    }
+  }
+
+  if (GAME_EXTS.has(ext)) {
+    const parts = filePath.split(/[\\/]/).filter(Boolean);
+    const parent = parts.length >= 2 ? parts[parts.length - 2] : undefined;
+    const grandParent = parts.length >= 3 ? parts[parts.length - 3] : undefined;
+    const genericFolders = new Set([
+      'x64', 'x86', 'win64', 'win32', 'paks', 'content', 'movies', 'data',
+      'audio', 'levels', 'update', 'dlcpacks', 'bin', 'binaries', 'pc', 'game',
+    ]);
+    let inferred: string | undefined;
+    if (parent && !genericFolders.has(parent.toLowerCase())) {
+      inferred = parent;
+    } else if (grandParent && !genericFolders.has(grandParent.toLowerCase())) {
+      inferred = grandParent;
+    } else if (parts.length >= 4 && !genericFolders.has(parts[parts.length - 4].toLowerCase())) {
+      inferred = parts[parts.length - 4];
+    }
+    return { category: 'game', gameName: inferred };
+  }
+
+  if (INSTALLER_EXTS.has(ext) || (ext === '.exe' && lower.includes('\\downloads\\'))) {
+    return { category: 'installer' };
+  }
+
+  if (MEDIA_EXTS.has(ext)) {
+    return { category: 'media' };
+  }
+
+  return { category: 'other' };
 }
 
 export async function scanLargeFiles(minSizeMb = 100): Promise<LargeFileEntry[]> {
@@ -603,6 +682,14 @@ export async function scanLargeFiles(minSizeMb = 100): Promise<LargeFileEntry[]>
     @($found | Sort-Object sizeBytes -Descending | Select-Object -First 100) | ConvertTo-Json -Compress
   `;
   const res = await runPowerShell(script, { timeoutMs: 35000 });
-  const parsed = parsePsJson<LargeFileEntry[] | LargeFileEntry | null>(res.stdout, []);
-  return Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  const parsed = parsePsJson<Array<Omit<LargeFileEntry, 'category' | 'gameName'>> | Omit<LargeFileEntry, 'category' | 'gameName'> | null>(res.stdout, []);
+  const rawList = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  return rawList.map((entry) => {
+    const info = classifyLargeFile(entry.path || '');
+    return {
+      ...entry,
+      category: info.category,
+      ...(info.gameName ? { gameName: info.gameName } : {}),
+    };
+  });
 }
