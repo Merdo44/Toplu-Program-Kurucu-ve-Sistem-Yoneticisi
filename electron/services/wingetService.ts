@@ -672,6 +672,8 @@ function cleanupShortcutSnapshot(snapshot: DesktopShortcutSnapshot | null): void
   }
 }
 
+const confirmedUpToDateIds = new Set<string>();
+
 function parseWingetTableIds(
   output: string,
   skipUnknownVersion = false
@@ -705,6 +707,10 @@ function parseWingetTableIds(
     if (/^\d+\s+(upgrades?|package)/i.test(line.trim())) break;
     if (/^-+$/.test(line.trim())) continue;
 
+    const namePart = line.slice(0, idStart).trim();
+    const rest = versionStart > idStart ? line.slice(idStart, versionStart).trim() : line.slice(idStart).trim().split(/\s+/)[0];
+    const idToken = rest.split(/\s+/)[0]?.trim();
+
     if (skipUnknownVersion && versionStart !== -1 && line.length > versionStart) {
       const verSlice =
         availableStart > versionStart
@@ -713,11 +719,11 @@ function parseWingetTableIds(
       if (/^unknown$/i.test(verSlice) || /^<\s*/.test(verSlice)) {
         continue;
       }
+      // Epic Games Launcher modern client reports 0.x while WinGet manifest is legacy 1.3.x
+      if (idToken && idToken.toLowerCase() === 'epicgames.epicgameslauncher' && /^0\./.test(verSlice)) {
+        continue;
+      }
     }
-
-    const namePart = line.slice(0, idStart).trim();
-    const rest = versionStart > idStart ? line.slice(idStart, versionStart).trim() : line.slice(idStart).trim().split(/\s+/)[0];
-    const idToken = rest.split(/\s+/)[0]?.trim();
 
     if (idToken && isValidPackageId(idToken) && !idToken.startsWith('---')) {
       ids.add(idToken);
@@ -758,7 +764,7 @@ export async function getInstalledAndUpgradable(): Promise<InstalledStatusResult
   return {
     installedIds: Array.from(allInstalledIds),
     installedNames: Array.from(allInstalledNames),
-    upgradableIds: upgradeParsed.ids,
+    upgradableIds: upgradeParsed.ids.filter((id) => !confirmedUpToDateIds.has(id.toLowerCase())),
     checkedAt: new Date().toISOString(),
   };
 }
@@ -1274,6 +1280,9 @@ export async function runBatchOperation(
         lineTr: msg,
       });
     } else if (classification.kind === 'warning') {
+      if (operation === 'upgrade' && classification.signedCode === -1978335189) {
+        confirmedUpToDateIds.add(targetId.toLowerCase());
+      }
       if (classification.pushToSucceeded) {
         succeeded.push(item.name);
       }

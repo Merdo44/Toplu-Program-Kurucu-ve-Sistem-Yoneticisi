@@ -3,17 +3,14 @@ import { Reorder, motion } from 'framer-motion';
 import {
   ArrowUpCircle,
   Download,
-  Globe,
-  GripVertical,
   Square,
-  Store,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { useApp, ItemProgressEntry } from '../context/AppContext';
-import { AppIcon } from './AppIcon';
 import { ConfirmActionModal, ConfirmOperation } from './ConfirmActionModal';
+import { QueueRow } from './QueueRow';
 
 const STORE_ID_RE = /^(9[A-Z0-9]{11}|XP[A-Z0-9]{12})$/i;
 
@@ -163,93 +160,23 @@ export const QueueDrawer: React.FC = () => {
             </div>
           ) : (
             <Reorder.Group axis="y" values={queue} onReorder={reorderQueue} className="space-y-2">
-              {queue.map((item) => {
-                const progress = itemProgressMap[item.app.id];
-                const visuals = getProgressVisuals(progress);
-                return (
-                  <Reorder.Item
-                    key={item.app.id}
-                    value={item}
-                    title={progress?.reason || undefined}
-                    className="relative overflow-hidden glass-card rounded-xl p-2.5 flex items-center gap-2.5 cursor-grab active:cursor-grabbing"
-                  >
-                    {visuals && (
-                      <>
-                        <div
-                          className={`absolute inset-y-0 left-0 transition-all duration-300 pointer-events-none ${visuals.fillClass}`}
-                          style={{ width: `${visuals.pct}%` }}
-                        />
-                        <div
-                          className={`absolute bottom-0 left-0 h-[2px] transition-all duration-300 pointer-events-none ${visuals.stripClass}`}
-                          style={{ width: `${visuals.pct}%` }}
-                        />
-                      </>
-                    )}
-                    <GripVertical className="relative z-10 w-4 h-4 text-[var(--text-muted)] shrink-0" />
-                    <div className="relative z-10 shrink-0">
-                      <AppIcon
-                        name={item.app.name}
-                        catalogApp={item.app}
-                        exePath={item.app.exePath}
-                        size="sm"
-                      />
-                    </div>
-                    <div className="relative z-10 min-w-0 flex-1">
-                      <div className="text-xs font-semibold truncate">{item.app.name}</div>
-                      <div className="text-[10px] text-[var(--text-muted)] truncate">
-                        {progress?.reason && (progress.state === 'error' || progress.state === 'warning')
-                          ? progress.reason
-                          : getFriendlyQueueLabel(item.source, item.app, item.version)}
-                      </div>
-                    </div>
-                    {visuals && (
-                      <span
-                        className={`relative z-10 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold font-mono tabular-nums shrink-0 ${visuals.badgeClass}`}
-                      >
-                        {visuals.badgeText}
-                      </span>
-                    )}
-                    {item.app.hasDual && item.app.storeId && (
-                      <button
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setQueueItemSource(
-                            item.app.id,
-                            item.source === 'winget' ? 'msstore' : 'winget'
-                          );
-                        }}
-                        title="Kaynak değiştir"
-                        className={`relative z-10 p-1.5 rounded-lg border text-[10px] transition ${
-                          item.source === 'msstore'
-                            ? 'bg-indigo-500/15 dark:bg-indigo-500/20 border-indigo-500/30 text-indigo-700 dark:text-indigo-300'
-                            : 'bg-cyan-500/15 border-cyan-500/30 text-cyan-700 dark:text-cyan-300'
-                        }`}
-                      >
-                        {item.source === 'msstore' ? (
-                          <Store className="w-3.5 h-3.5" />
-                        ) : (
-                          <Globe className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeFromQueue(item.app.id);
-                      }}
-                      disabled={batchRunning}
-                      title="Kuyruktan çıkar"
-                      className="relative z-10 p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-500/10 transition disabled:opacity-40"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </Reorder.Item>
-                );
-              })}
+              {queue.map((item) => (
+                <QueueRow
+                  key={item.app.id}
+                  item={item}
+                  progress={itemProgressMap[item.app.id]}
+                  visuals={getProgressVisuals(itemProgressMap[item.app.id])}
+                  friendlyLabel={getFriendlyQueueLabel(item.source, item.app, item.version)}
+                  batchRunning={batchRunning}
+                  onToggleSource={() =>
+                    setQueueItemSource(
+                      item.app.id,
+                      item.source === 'winget' ? 'msstore' : 'winget'
+                    )
+                  }
+                  onRemove={() => removeFromQueue(item.app.id)}
+                />
+              ))}
             </Reorder.Group>
           )}
 
