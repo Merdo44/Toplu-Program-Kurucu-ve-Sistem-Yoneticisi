@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v2.3.0
+# 🚀 System Manager Pro v2.3.1
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v2.3.0-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v2.3.1-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -60,10 +60,10 @@ En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Topl
 
 | Platform | Mimari | Kurulumlu | Taşınabilir (Kurulumsuz) | Arşiv |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.3.0-win-x64-Setup.exe` | `SystemManagerPro-2.3.0-win-x64-Portable.exe` | `SystemManagerPro-2.3.0-win-x64.zip` |
-| **Windows** | 32-bit (`ia32`) | `SystemManagerPro-2.3.0-win-ia32-Setup.exe` | `SystemManagerPro-2.3.0-win-ia32-Portable.exe` | `SystemManagerPro-2.3.0-win-ia32.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.3.0-mac-arm64.dmg` | — | `SystemManagerPro-2.3.0-mac-arm64.zip` |
-| **macOS** | Intel (`x64`) | `SystemManagerPro-2.3.0-mac-x64.dmg` | — | `SystemManagerPro-2.3.0-mac-x64.zip` |
+| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.3.1-win-x64-Setup.exe` | `SystemManagerPro-2.3.1-win-x64-Portable.exe` | `SystemManagerPro-2.3.1-win-x64.zip` |
+| **Windows** | 32-bit (`ia32`) | `SystemManagerPro-2.3.1-win-ia32-Setup.exe` | `SystemManagerPro-2.3.1-win-ia32-Portable.exe` | `SystemManagerPro-2.3.1-win-ia32.zip` |
+| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.3.1-mac-arm64.dmg` | — | `SystemManagerPro-2.3.1-mac-arm64.zip` |
+| **macOS** | Intel (`x64`) | `SystemManagerPro-2.3.1-mac-x64.dmg` | — | `SystemManagerPro-2.3.1-mac-x64.zip` |
 
 > **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde tüm paketleri otomatik derleyip yayınlar.
 

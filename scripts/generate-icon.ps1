@@ -124,8 +124,8 @@ function Get-PngBytes {
   return ,$bytes
 }
 
-# Save 256x256 PNG
-$pngBmp = Render-AppIcon -Size 256
+# Save 1024x1024 PNG (required >=512x512 for macOS electron-builder)
+$pngBmp = Render-AppIcon -Size 1024
 $pngPath = Join-Path $outDir 'icon.png'
 $pngBmp.Save($pngPath, [System.Drawing.Imaging.ImageFormat]::Png)
 $pngBmp.Dispose()
