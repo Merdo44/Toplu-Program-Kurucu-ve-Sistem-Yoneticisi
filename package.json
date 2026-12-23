@@ -1,6 +1,6 @@
 {
   "name": "system-manager-pro",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "description": "Modern toplu program kurucu, Revo tarzı derin kaldırıcı, win-forge disk temizleyici ve sistem yöneticisi",
   "main": "dist-electron/main.js",
   "author": "Merdo44",
@@ -62,6 +62,7 @@
     ],
     "win": {
       "icon": "assets/icon.ico",
+      "artifactName": "SystemManagerPro-${version}-${arch}.${ext}",
       "requestedExecutionLevel": "requireAdministrator",
       "target": [
         {
@@ -91,10 +92,10 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "System Manager Pro",
-      "artifactName": "SystemManagerPro-${version}-win-${arch}-Setup.${ext}"
+      "artifactName": "SystemManagerPro-${version}-${arch}-Setup.${ext}"
     },
     "portable": {
-      "artifactName": "SystemManagerPro-${version}-win-${arch}-Portable.${ext}"
+      "artifactName": "SystemManagerPro-${version}-${arch}-Portable.${ext}"
     },
     "mac": {
       "icon": "assets/icon.png",
