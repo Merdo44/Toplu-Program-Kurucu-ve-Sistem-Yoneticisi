@@ -50,6 +50,7 @@ export interface SpeedTestResult {
 
 export interface SpeedTestProgressEvent {
   phase: 'ip' | 'ping' | 'download' | 'upload' | 'done';
+  progressPercent?: number;
   currentMbps: number;
   downloadMbps: number;
   uploadMbps: number;
@@ -328,9 +329,10 @@ export async function runSpeedTest(
   let downloadMbps = 0;
   let uploadMbps = 0;
 
-  const emit = (phase: SpeedTestProgressEvent['phase'], currentMbps: number) => {
+  const emit = (phase: SpeedTestProgressEvent['phase'], currentMbps: number, progressPercent?: number) => {
     onProgress?.({
       phase,
+      progressPercent,
       currentMbps,
       downloadMbps,
       uploadMbps,
@@ -343,7 +345,7 @@ export async function runSpeedTest(
   };
 
   // 1. Public IP & ISP (best effort)
-  emit('ip', 0);
+  emit('ip', 0, 4);
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
@@ -372,7 +374,7 @@ export async function runSpeedTest(
   }
 
   // 2. Real ICMP Ping & Jitter to 1.1.1.1 (4 samples, matching Ookla latency)
-  emit('ping', 0);
+  emit('ping', 0, 10);
   try {
     const pingRes = await runPowerShell(
       `$samples = @(Test-Connection -ComputerName '1.1.1.1' -Count 4 -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.ResponseTime }); @($samples) | ConvertTo-Json -Compress`,
@@ -407,94 +409,125 @@ export async function runSpeedTest(
     } catch {}
   }
 
-  // 3. Multi-stream streaming download (2 parallel streams × 10 MB; Cloudflare blocks >10MB/req or 4x15MB with 403)
-  emit('download', 0);
+  // 3. Steady-state multi-stream download (2 parallel workers × 10 MB loops, ~8.5s total)
+  const dlDurationMs = 8500;
+  const dlWarmupMs = 1000;
+  emit('download', 0, 10);
   try {
     const dlCtrl = new AbortController();
-    const dlCapTimer = setTimeout(() => dlCtrl.abort(), 7000);
+    const dlCapTimer = setTimeout(() => dlCtrl.abort(), dlDurationMs);
     let totalBytes = 0;
+    let steadyBytes = 0;
+    let steadyStart = 0;
     const dlStart = performance.now();
     let lastEmit = dlStart;
 
-    const runDlStream = async () => {
-      try {
-        const res = await fetch('https://speed.cloudflare.com/__down?bytes=10000000', {
-          cache: 'no-store',
-          headers: uaHeaders,
-          signal: dlCtrl.signal,
-        });
-        if (!res.ok || !res.body) return;
-        const reader = res.body.getReader();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            totalBytes += value.byteLength;
-            const now = performance.now();
-            if (now - lastEmit >= 100) {
-              lastEmit = now;
-              const elapsedSec = Math.max(0.1, (now - dlStart) / 1000);
-              const mbps = Number(((totalBytes * 8) / (elapsedSec * 1_000_000)).toFixed(2));
-              downloadMbps = mbps;
-              emit('download', mbps);
+    const dlTicker = setInterval(() => {
+      const now = performance.now();
+      const elapsedMs = now - dlStart;
+      const pct = Math.min(55, Math.round(10 + (elapsedMs / dlDurationMs) * 45));
+      if (steadyStart > 0 && now - steadyStart > 200) {
+        downloadMbps = Number(((steadyBytes * 8) / (((now - steadyStart) / 1000) * 1_000_000)).toFixed(2));
+      } else if (totalBytes > 0) {
+        downloadMbps = Number(((totalBytes * 8) / (Math.max(0.1, elapsedMs / 1000) * 1_000_000)).toFixed(2));
+      }
+      if (now - lastEmit >= 120) {
+        lastEmit = now;
+        emit('download', downloadMbps, pct);
+      }
+    }, 120);
+
+    const runDlWorker = async () => {
+      while (!dlCtrl.signal.aborted && performance.now() - dlStart < dlDurationMs) {
+        try {
+          const res = await fetch('https://speed.cloudflare.com/__down?bytes=10000000', {
+            cache: 'no-store',
+            headers: uaHeaders,
+            signal: dlCtrl.signal,
+          });
+          if (!res.ok || !res.body) break;
+          const reader = res.body.getReader();
+          while (!dlCtrl.signal.aborted) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              const now = performance.now();
+              totalBytes += value.byteLength;
+              if (now - dlStart >= dlWarmupMs) {
+                if (steadyStart === 0) steadyStart = now;
+                steadyBytes += value.byteLength;
+              }
             }
           }
+        } catch {
+          break;
         }
-      } catch {}
+      }
     };
 
-    await Promise.all([runDlStream(), runDlStream()]);
+    await Promise.all([runDlWorker(), runDlWorker()]);
     clearTimeout(dlCapTimer);
-    const dlElapsed = Math.max(0.1, (performance.now() - dlStart) / 1000);
-    if (totalBytes > 0) {
+    clearInterval(dlTicker);
+    const now = performance.now();
+    if (steadyStart > 0 && now - steadyStart > 200) {
+      downloadMbps = Number(((steadyBytes * 8) / (((now - steadyStart) / 1000) * 1_000_000)).toFixed(2));
+    } else if (totalBytes > 0) {
+      const dlElapsed = Math.max(0.1, (now - dlStart) / 1000);
       downloadMbps = Number(((totalBytes * 8) / (dlElapsed * 1_000_000)).toFixed(2));
     }
-    emit('download', downloadMbps);
+    emit('download', downloadMbps, 55);
   } catch {}
 
-  // 4. Multi-stream upload (2 parallel streams × 4 MB)
-  emit('upload', 0);
+  // 4. Steady-state multi-stream upload (2 parallel workers × 4 MB loops, ~6.0s total)
+  const upDurationMs = 6000;
+  emit('upload', 0, 55);
   try {
     const chunkBytes = 4_000_000;
     let uploadedBytes = 0;
+    let completed = false;
     const upStart = performance.now();
-    let activeTimer: ReturnType<typeof setInterval> | null = null;
-    activeTimer = setInterval(() => {
-      const elapsedSec = Math.max(0.15, (performance.now() - upStart) / 1000);
-      const est = Math.min(
-        uploadMbps > 0 ? uploadMbps : 999,
-        Number((((uploadedBytes + chunkBytes * 0.5) * 8) / (elapsedSec * 1_000_000)).toFixed(2))
-      );
-      if (uploadedBytes > 0) emit('upload', est);
-    }, 180);
+    const upTicker = setInterval(() => {
+      if (completed) return;
+      const elapsedMs = performance.now() - upStart;
+      const pct = Math.min(98, Math.round(55 + (elapsedMs / upDurationMs) * 43));
+      const elapsedSec = Math.max(0.25, elapsedMs / 1000);
+      const liveMbps =
+        uploadedBytes > 0
+          ? Number(((uploadedBytes * 8) / (elapsedSec * 1_000_000)).toFixed(2))
+          : uploadMbps;
+      emit('upload', liveMbps, pct);
+    }, 150);
 
-    const runUpStream = async () => {
-      try {
-        const payload = new Uint8Array(chunkBytes);
-        const res = await fetch('https://speed.cloudflare.com/__up', {
-          method: 'POST',
-          body: payload,
-          headers: uaHeaders,
-        });
-        if (res.ok) {
+    const runUpWorker = async () => {
+      while (performance.now() - upStart < upDurationMs) {
+        try {
+          const payload = new Uint8Array(chunkBytes);
+          const res = await fetch('https://speed.cloudflare.com/__up', {
+            method: 'POST',
+            body: payload,
+            headers: uaHeaders,
+          });
+          if (!res.ok) break;
           uploadedBytes += chunkBytes;
-          const elapsedSec = Math.max(0.1, (performance.now() - upStart) / 1000);
+          const elapsedSec = Math.max(0.15, (performance.now() - upStart) / 1000);
           uploadMbps = Number(((uploadedBytes * 8) / (elapsedSec * 1_000_000)).toFixed(2));
-          emit('upload', uploadMbps);
+        } catch {
+          break;
         }
-      } catch {}
+      }
     };
 
-    await Promise.all([runUpStream(), runUpStream()]);
-    if (activeTimer) clearInterval(activeTimer);
-    const upElapsed = Math.max(0.1, (performance.now() - upStart) / 1000);
+    await Promise.all([runUpWorker(), runUpWorker()]);
+    completed = true;
+    clearInterval(upTicker);
+    const upElapsed = Math.max(0.15, (performance.now() - upStart) / 1000);
     if (uploadedBytes > 0) {
       uploadMbps = Number(((uploadedBytes * 8) / (upElapsed * 1_000_000)).toFixed(2));
     }
-    emit('upload', uploadMbps);
+    emit('upload', uploadMbps, 98);
   } catch {}
 
-  emit('done', downloadMbps);
+  emit('done', downloadMbps, 100);
 
   return {
     downloadMbps,

@@ -474,6 +474,7 @@ export interface SpeedTestResult {
 
 export interface SpeedTestProgressEvent {
   phase: 'ip' | 'ping' | 'download' | 'upload' | 'done';
+  progressPercent?: number;
   currentMbps: number;
   downloadMbps: number;
   uploadMbps: number;

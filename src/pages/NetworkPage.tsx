@@ -86,9 +86,9 @@ const SpeedometerGauge: React.FC<{
   mbps: number;
   phase: 'idle' | SpeedTestProgressEvent['phase'];
 }> = ({ mbps, phase }) => {
-  const cx = 140;
-  const cy = 136;
-  const r = 104;
+  const cx = 170;
+  const cy = 154;
+  const r = 114;
   const frac = mbpsToFraction(mbps);
   const needleAngle = ARC_START_DEG + frac * ARC_SWEEP_DEG;
   const activeEnd = ARC_START_DEG + Math.max(0.001, frac) * ARC_SWEEP_DEG;
@@ -97,8 +97,8 @@ const SpeedometerGauge: React.FC<{
   const activePath = frac > 0.002 ? describeArc(cx, cy, r, ARC_START_DEG, activeEnd) : '';
 
   return (
-    <div className="relative w-full max-w-[300px] mx-auto select-none">
-      <svg viewBox="0 0 280 248" className="w-full h-auto overflow-visible">
+    <div className="relative w-full max-w-[350px] mx-auto select-none">
+      <svg viewBox="0 0 340 296" className="w-full h-auto overflow-visible">
         <defs>
           <linearGradient id="speedGradDl" x1="0%" y1="100%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="#0ea5e9" />
@@ -114,8 +114,8 @@ const SpeedometerGauge: React.FC<{
             <stop offset="0%" stopColor="rgba(148,163,184,0)" />
             <stop offset="100%" stopColor="#e2e8f0" />
           </linearGradient>
-          <filter id="arcGlow" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="4" result="blur" />
+          <filter id="arcGlow" filterUnits="userSpaceOnUse" x="0" y="0" width="340" height="296">
+            <feGaussianBlur stdDeviation="5" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -128,7 +128,7 @@ const SpeedometerGauge: React.FC<{
           d={trackPath}
           fill="none"
           stroke="rgba(148,163,184,0.18)"
-          strokeWidth="16"
+          strokeWidth="18"
           strokeLinecap="butt"
         />
 
@@ -138,16 +138,16 @@ const SpeedometerGauge: React.FC<{
             d={activePath}
             fill="none"
             stroke={isUpload ? 'url(#speedGradUl)' : 'url(#speedGradDl)'}
-            strokeWidth="16"
+            strokeWidth="18"
             strokeLinecap="butt"
             filter="url(#arcGlow)"
           />
         )}
 
-        {/* Scale labels */}
+        {/* Scale labels (cleanly separated from center readout) */}
         {SPEED_STOPS.map((stop, idx) => {
           const ang = ARC_START_DEG + (idx / (SPEED_STOPS.length - 1)) * ARC_SWEEP_DEG;
-          const pt = polarToCartesian(cx, cy, 80, ang);
+          const pt = polarToCartesian(cx, cy, 86, ang);
           return (
             <text
               key={stop}
@@ -167,7 +167,7 @@ const SpeedometerGauge: React.FC<{
           style={{ transition: 'transform 160ms ease-out' }}
         >
           <polygon
-            points={`${cx - 7},${cy + 8} ${cx + 7},${cy + 8} ${cx + 2.5},${cy - 66} ${cx - 2.5},${cy - 66}`}
+            points={`${cx - 7.5},${cy + 8} ${cx + 7.5},${cy + 8} ${cx + 2.5},${cy - 74} ${cx - 2.5},${cy - 74}`}
             fill="url(#needleGrad)"
           />
         </g>
@@ -175,16 +175,16 @@ const SpeedometerGauge: React.FC<{
         {/* Center digital readout */}
         <text
           x={cx}
-          y={cy + 62}
+          y={cy + 78}
           textAnchor="middle"
           className="fill-[var(--text-primary)] font-mono font-bold tabular-nums"
-          fontSize="30"
+          fontSize="32"
         >
           {mbps > 0 ? mbps.toFixed(2) : '— —'}
         </text>
         <text
           x={cx}
-          y={cy + 82}
+          y={cy + 100}
           textAnchor="middle"
           className="fill-[var(--text-secondary)] text-[11px] font-medium"
         >
@@ -419,7 +419,7 @@ export const NetworkPage: React.FC = () => {
       </div>
 
       {/* Ookla Speedtest-style Card */}
-      <div className="glass-card rounded-2xl p-5 space-y-4">
+      <div className="relative glass-card rounded-2xl overflow-hidden p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm font-semibold flex items-center gap-2">
             <Gauge className="w-4 h-4 text-cyan-400" />
@@ -490,7 +490,7 @@ export const NetworkPage: React.FC = () => {
 
         {/* ISP & IP Footer */}
         {(displayIp || displayIsp) && (
-          <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-xs border-t border-[var(--border-subtle)]">
+          <div className="flex flex-wrap items-center justify-center gap-8 mt-4 pt-4 pb-1 text-xs border-t border-[var(--border-subtle)]">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-full border border-[var(--border-strong)] flex items-center justify-center text-[var(--text-muted)]">
                 <User className="w-4 h-4" />
@@ -511,6 +511,22 @@ export const NetworkPage: React.FC = () => {
                 <div className="text-[11px] text-[var(--text-muted)]">{displayCity || 'Otomatik'}</div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Ookla-style Bottom Progress Bar */}
+        {(speedTesting || (speedLive?.progressPercent ?? 0) > 0) && (
+          <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/5 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-150 ${
+                gaugePhase === 'upload'
+                  ? 'bg-gradient-to-r from-indigo-500 via-purple-400 to-fuchsia-400 shadow-[0_0_10px_rgba(168,85,247,0.75)]'
+                  : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-teal-300 shadow-[0_0_10px_rgba(34,211,238,0.75)]'
+              }`}
+              style={{
+                width: `${Math.min(100, Math.max(0, speedLive?.progressPercent ?? (speedTesting ? 5 : 0)))}%`,
+              }}
+            />
           </div>
         )}
       </div>
