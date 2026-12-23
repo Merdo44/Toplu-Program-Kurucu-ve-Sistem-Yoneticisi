@@ -57,11 +57,13 @@ jobs:
 
             **Electron + React + TypeScript + Tailwind CSS + Framer Motion** ile tamamen yenilenen Fluent 2 / Glassmorphism sürümü!
 
-            ### ✨ Öne Çıkanlar (v2.3.0)
-            - **Bağlı Çevre Birimleri & Ağ Algılama:** Monitör (`WmiMonitorID`), klavye, fare, oyun kolu (Xbox/DualSense/DualShock/8BitDo/PlayStation), ses aygıtları ve aktif ağ bağdaştırıcısı / ağ geçidi / Wi-Fi SSID bilgileri 10 saniyelik TTL önbellekle canlı olarak izlenir.
-            - **Güncelleme Sırasında Masaüstü Kısayol & İkon Koruma:** `winget upgrade` öncesinde eşleşen `.lnk` kısayolları ve özel ikon bilgileri yedeklenir; güncelleme sonrası silinen veya ikonu sıfırlanan kısayollar otomatik olarak geri yüklenir.
-            - **Hızlı Ayrık Yayın Hattı:** Windows yayın işi macOS kuyruğunu beklemeden doğrudan GitHub Releases sayfasını günceller; macOS paketleri hazır olduğunda aynı sürüme otomatik eklenir.
-            - **156+ Uygulamalık Katalog, Revo Tarzı 4 Adımlı Derin Kaldırıcı, win-forge Disk Temizleyici, Sürücü Envanteri, Başlangıç Yöneticisi & Genişletilmiş Windows Defender Kontrolleri.**
+            ### ✨ Öne Çıkanlar (${{ github.ref_name }})
+            - **166 Doğrulanmış Uygulama & Otomatik Kısayol:** WinGet + Microsoft Store çift kaynak, kurulumda otomatik masaüstü kısayolu ve güncellemede ikon/konum koruma.
+            - **Canlı Sensör Kokpiti & Standart RAM Temizleyici:** CPU/GPU/RAM/NVMe sıcaklık, canlı turbo frekans, GPU/CPU watt & limit, VRAM, fan hızı, sparkline grafikleri, süreç yöneticisi ve tek tıkla RAM önbellek temizleme.
+            - **Disk Sağlığı (S.M.A.R.T.) & Görsel Disk Haritası (Treemap):** CrystalDiskInfo tarzı sağlık izleme, akıllı büyük dosya sınıflandırma (oyun filtresi dahil) ve etkileşimli disk haritası.
+            - **Ağ, DNS, Speedtest & TCPView:** Canlı hız testi, ping paketi, sistem teşhisi, aktif TCP bağlantıları/port monitörü.
+            - **Gizlilik & Windows Servisleri + Sürücü Yedekleme:** 10 geri alınabilir telemetri/gizlilik ayarı, 14 servis kontrolü, `Export-WindowsDriver` yedekleme & `pnputil` geri yükleme.
+            - **NVIDIA 3D Kontrol Paneli (NVAPI), Revo 4 Adımlı Derin Kaldırıcı, win-forge Disk Temizleyici & Windows Defender Merkezi.**
 
             ### 📦 İndirme Seçenekleri
             - **Windows 64-bit (`x64`):** `Setup.exe` (kurulumlu), `Portable.exe` (kurulumsuz), `.zip` (arşiv)
@@ -73,9 +75,9 @@ jobs:
 
   release-macos:
     name: Build & Attach macOS (arm64 & x64)
-    runs-on: macos-15-intel
+    runs-on: macos-15
     continue-on-error: true
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
 

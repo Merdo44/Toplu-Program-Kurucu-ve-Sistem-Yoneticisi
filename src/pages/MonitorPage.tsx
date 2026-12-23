@@ -190,7 +190,7 @@ export const MonitorPage: React.FC = () => {
       setLastRamClean(res);
       if (res.success) {
         pushToast(
-          'Standby RAM temizlendi',
+          'RAM önbelleği temizlendi',
           'success',
           `${formatBytes(res.freedBytes)} boşaltıldı (${res.trimmedProcesses} süreç).`
         );
@@ -289,7 +289,7 @@ export const MonitorPage: React.FC = () => {
             ) : (
               <Sparkles className="w-4 h-4" />
             )}
-            Standby RAM Temizle
+            Standart RAM Temizleyici
           </button>
         </div>
       </div>
@@ -540,7 +540,7 @@ export const MonitorPage: React.FC = () => {
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-[var(--text-secondary)]">Standby Önbellek</span>
+                      <span className="text-[var(--text-secondary)]">Bekleyen Önbellek (RAM)</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatBytes(sensors.ramStandbyBytes)}
                       </span>

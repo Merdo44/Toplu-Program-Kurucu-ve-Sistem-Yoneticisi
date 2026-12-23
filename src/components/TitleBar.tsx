@@ -46,7 +46,7 @@ export const TitleBar: React.FC = () => {
             System Manager Pro
           </span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20">
-            v4.0.1
+            v4.0.2
           </span>
           {updateInfo?.hasUpdate && (
             <button
