@@ -73,7 +73,7 @@ jobs:
 
   release-macos:
     name: Build & Attach macOS (arm64 & x64)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     continue-on-error: true
     timeout-minutes: 25
     env:
