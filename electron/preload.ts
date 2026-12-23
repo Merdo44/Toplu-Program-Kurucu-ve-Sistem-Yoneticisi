@@ -52,6 +52,10 @@ const api = {
     state: () => ipcRenderer.invoke('optimizer:state'),
     setPowerPlan: (mode: 'ultimate' | 'high' | 'balanced' | 'saver') =>
       ipcRenderer.invoke('optimizer:setPowerPlan', mode),
+    setPowerCustom: (
+      key: 'screenTimeoutMin' | 'sleepTimeoutMin' | 'minCpuPercent' | 'usbSelectiveSuspend',
+      value: number | boolean
+    ) => ipcRenderer.invoke('optimizer:setPowerCustom', key, value),
     setTweak: (id: string, enabled: boolean) =>
       ipcRenderer.invoke('optimizer:setTweak', id, enabled),
     setGameGpu: (exePath: string, highPerf: boolean) =>

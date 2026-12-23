@@ -105,9 +105,17 @@ export function removeCustomGame(id: string): { success: boolean } {
   return { success: true };
 }
 
+export interface PowerCustomSettings {
+  screenTimeoutMin: number;
+  sleepTimeoutMin: number;
+  minCpuPercent: number;
+  usbSelectiveSuspend: boolean;
+}
+
 export interface OptimizerState {
   profile: HardwareProfile;
   powerPlans: PowerPlanInfo[];
+  powerCustom: PowerCustomSettings;
   tweaks: WindowsTweakItem[];
   games: DetectedGame[];
 }
@@ -436,6 +444,21 @@ export async function getOptimizerState(): Promise<OptimizerState> {
 
     $plansRaw = (powercfg /list) -join "\`n"
 
+    # Read custom power scheme values (AC)
+    function Get-PowerAcHex([string]$sub, [string]$set) {
+      try {
+        $q = (powercfg /q SCHEME_CURRENT $sub $set 2>$null) -join "\`n"
+        if ($q -match 'Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)') {
+          return [Convert]::ToInt32($matches[1], 16)
+        }
+      } catch {}
+      return $null
+    }
+    $screenSec = Get-PowerAcHex '7516b95f-f776-4464-8c53-06167f40cc99' '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'
+    $sleepSec = Get-PowerAcHex '238c9fa8-0aad-41ed-83f4-97be242c8f20' '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'
+    $minCpu = Get-PowerAcHex '54533251-82be-4824-96c1-47b60b740d00' '893dee8e-2bef-41e0-89c6-b55d0929964c'
+    $usbSus = Get-PowerAcHex '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+
     # Read tweaks live state
     $gameMode = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\GameBar' -Name 'AutoGameModeEnabled' -ErrorAction Stop).AutoGameModeEnabled -eq 1 } catch { $true }
     $hags = try { [int](Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers' -Name 'HwSchMode' -ErrorAction Stop).HwSchMode -eq 2 } catch { $false }
@@ -473,6 +496,12 @@ export async function getOptimizerState(): Promise<OptimizerState> {
       gpuName = if ($gpu) { ([string]$gpu.Name).Trim() } else { 'Standart Ekran Bağdaştırıcısı' }
       ramTotalGb = if ($cs) { [math]::Round([double]$cs.TotalPhysicalMemory / 1GB, 1) } else { 0 }
       plansRaw = $plansRaw
+      powerCustom = @{
+        screenTimeoutMin = if ($null -ne $screenSec) { [int][math]::Round($screenSec / 60) } else { 15 }
+        sleepTimeoutMin = if ($null -ne $sleepSec) { [int][math]::Round($sleepSec / 60) } else { 0 }
+        minCpuPercent = if ($null -ne $minCpu) { [int]$minCpu } else { 5 }
+        usbSelectiveSuspend = if ($null -ne $usbSus) { [bool]($usbSus -eq 1) } else { $true }
+      }
       tweaks = @{
         gameMode = [bool]$gameMode
         hags = [bool]$hags
@@ -502,6 +531,7 @@ export async function getOptimizerState(): Promise<OptimizerState> {
     gpuName: string;
     ramTotalGb: number;
     plansRaw: string;
+    powerCustom?: PowerCustomSettings;
     tweaks: Record<string, boolean>;
     gpuPrefs: Record<string, string>;
   } | null>(res.stdout, null);
@@ -554,6 +584,12 @@ export async function getOptimizerState(): Promise<OptimizerState> {
       recommendationText,
     },
     powerPlans,
+    powerCustom: raw?.powerCustom || {
+      screenTimeoutMin: 15,
+      sleepTimeoutMin: 0,
+      minCpuPercent: 5,
+      usbSelectiveSuspend: true,
+    },
     tweaks,
     games,
   };
@@ -758,4 +794,32 @@ export async function setGameGpuPreference(
     return { success: true };
   }
   return { success: false, error: res.stderr.trim() || 'GPU tercihi kaydedilemedi.' };
+}
+
+export async function setPowerCustomSetting(
+  key: 'screenTimeoutMin' | 'sleepTimeoutMin' | 'minCpuPercent' | 'usbSelectiveSuspend',
+  value: number | boolean
+): Promise<{ success: boolean; error?: string }> {
+  let script = '';
+  if (key === 'screenTimeoutMin') {
+    const mins = Math.max(0, Math.min(240, Math.round(Number(value) || 0)));
+    script = `powercfg /change monitor-timeout-ac ${mins}; Write-Output 'OK'`;
+  } else if (key === 'sleepTimeoutMin') {
+    const mins = Math.max(0, Math.min(240, Math.round(Number(value) || 0)));
+    script = `powercfg /change standby-timeout-ac ${mins}; Write-Output 'OK'`;
+  } else if (key === 'minCpuPercent') {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    script = `powercfg /setacvalueindex SCHEME_CURRENT 54533251-82be-4824-96c1-47b60b740d00 893dee8e-2bef-41e0-89c6-b55d0929964c ${pct}; powercfg /setactive SCHEME_CURRENT; Write-Output 'OK'`;
+  } else if (key === 'usbSelectiveSuspend') {
+    const v = value ? 1 : 0;
+    script = `powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 ${v}; powercfg /setactive SCHEME_CURRENT; Write-Output 'OK'`;
+  } else {
+    return { success: false, error: 'Geçersiz güç ayarı.' };
+  }
+
+  const res = await runPowerShell(script, { timeoutMs: 10000 });
+  if (res.code === 0 && res.stdout.includes('OK')) {
+    return { success: true };
+  }
+  return { success: false, error: res.stderr.trim() || 'Güç ince ayarı kaydedilemedi.' };
 }

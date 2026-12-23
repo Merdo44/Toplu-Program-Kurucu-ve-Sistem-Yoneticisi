@@ -644,32 +644,45 @@ export const NetworkPage: React.FC = () => {
 
         {pings.length === 0 ? (
           <div className="text-xs text-[var(--text-muted)] py-3">
-            DNS ve oyun sunucularına olan gecikmeyi (ms) ölçmek için teste basın.
+            7 DNS ve 9 popüler oyun sunucusuna (TR & Avrupa) olan gecikmeyi (ms) ölçmek için teste basın.
           </div>
         ) : (
-          <div className="space-y-2">
-            {pings.map((p) => {
-              const barPct = p.avgMs === null ? 0 : Math.min(100, Math.max(8, (p.avgMs / 120) * 100));
-              const barColor =
-                p.status === 'good'
-                  ? 'bg-emerald-500'
-                  : p.status === 'fair'
-                  ? 'bg-amber-500'
-                  : p.status === 'high'
-                  ? 'bg-rose-500'
-                  : 'bg-slate-500';
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {([
+              { title: 'DNS Sunucuları', group: 'dns' as const },
+              { title: 'Oyun Sunucuları (TR & Avrupa)', group: 'game' as const },
+            ]).map((sec) => {
+              const list = pings.filter((p) => (p.group || 'dns') === sec.group);
+              if (list.length === 0) return null;
               return (
-                <div key={p.id} className="flex items-center gap-3 text-xs">
-                  <div className="w-36 shrink-0 font-medium truncate">{p.label}</div>
-                  <div className="w-28 shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
-                    {p.host}
+                <div key={sec.group} className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    {sec.title} ({list.length})
                   </div>
-                  <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
-                    <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${barPct}%` }} />
-                  </div>
-                  <div className="w-16 text-right font-mono font-semibold tabular-nums">
-                    {p.avgMs !== null ? `${p.avgMs} ms` : '—'}
-                  </div>
+                  {list.map((p) => {
+                    const barPct = p.avgMs === null ? 0 : Math.min(100, Math.max(8, (p.avgMs / 120) * 100));
+                    const barColor =
+                      p.status === 'good'
+                        ? 'bg-emerald-500'
+                        : p.status === 'fair'
+                        ? 'bg-amber-500'
+                        : p.status === 'high'
+                        ? 'bg-rose-500'
+                        : 'bg-slate-500';
+                    return (
+                      <div key={p.id} className="flex items-center gap-2.5 text-xs">
+                        <div className="w-44 shrink-0 font-medium truncate" title={p.host}>
+                          {p.label}
+                        </div>
+                        <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
+                          <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${barPct}%` }} />
+                        </div>
+                        <div className="w-14 text-right font-mono font-semibold tabular-nums shrink-0">
+                          {p.avgMs !== null ? `${p.avgMs} ms` : '—'}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })}

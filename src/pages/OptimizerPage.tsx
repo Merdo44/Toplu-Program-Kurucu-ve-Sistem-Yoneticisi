@@ -64,7 +64,37 @@ export const OptimizerPage: React.FC = () => {
   const [busyTweak, setBusyTweak] = useState<string | null>(null);
   const [busyGame, setBusyGame] = useState<string | null>(null);
   const [optimizingAll, setOptimizingAll] = useState(false);
+  const [busyPowerCustom, setBusyPowerCustom] = useState<string | null>(null);
   const [tweakCat, setTweakCat] = useState<'all' | 'gaming' | 'privacy' | 'ui'>('all');
+
+  const handleSetPowerCustom = async (
+    key: 'screenTimeoutMin' | 'sleepTimeoutMin' | 'minCpuPercent' | 'usbSelectiveSuspend',
+    value: number | boolean
+  ) => {
+    if (!window.smp?.optimizer) return;
+    setBusyPowerCustom(key);
+    try {
+      const res = await window.smp.optimizer.setPowerCustom(key, value);
+      if (res.success) {
+        setState((prev) =>
+          prev
+            ? {
+                ...prev,
+                powerCustom: {
+                  ...prev.powerCustom,
+                  [key]: value,
+                },
+              }
+            : prev
+        );
+        pushToast('Özel güç ayarı güncellendi', 'success');
+      } else {
+        pushToast('Güç ayarı değiştirilemedi', 'warning', res.error);
+      }
+    } finally {
+      setBusyPowerCustom(null);
+    }
+  };
 
   const handleAddCustomGame = async () => {
     if (!window.smp?.optimizer) return;
@@ -279,9 +309,14 @@ export const OptimizerPage: React.FC = () => {
 
       {/* Power Plans */}
       <div>
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
-          Güç & Pil Planları
-        </h2>
+        <div className="mb-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Güç & Pil Planları
+          </h2>
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            İşlemci hızı, uyku süresi ve pil tüketimini yönetir (alttaki Windows Ayarları ise işletim sistemi özelliklerini değiştirir).
+          </p>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {POWER_CARDS.map((card) => {
             const isActive = activePlanMode === card.mode;
@@ -322,6 +357,99 @@ export const OptimizerPage: React.FC = () => {
             );
           })}
         </div>
+
+        {/* Custom Power Fine-Tuning */}
+        {state?.powerCustom && (
+          <div className="glass-card rounded-2xl p-4 mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center">
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                Ekran Kapanma (Priz)
+              </label>
+              <select
+                value={state.powerCustom.screenTimeoutMin}
+                disabled={busyPowerCustom !== null}
+                onChange={(e) => handleSetPowerCustom('screenTimeoutMin', Number(e.target.value))}
+                className="w-full glass-card px-2.5 py-1.5 rounded-lg text-xs outline-none bg-transparent"
+              >
+                {[0, 5, 10, 15, 30, 60].map((m) => (
+                  <option key={m} value={m} className="bg-slate-900 text-white">
+                    {m === 0 ? 'Hiçbir zaman' : `${m} dakika`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                Uyku Modu (Priz)
+              </label>
+              <select
+                value={state.powerCustom.sleepTimeoutMin}
+                disabled={busyPowerCustom !== null}
+                onChange={(e) => handleSetPowerCustom('sleepTimeoutMin', Number(e.target.value))}
+                className="w-full glass-card px-2.5 py-1.5 rounded-lg text-xs outline-none bg-transparent"
+              >
+                {[0, 15, 30, 60, 120].map((m) => (
+                  <option key={m} value={m} className="bg-slate-900 text-white">
+                    {m === 0 ? 'Hiçbir zaman' : `${m} dakika`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                Min. İşlemci Durumu
+              </label>
+              <select
+                value={state.powerCustom.minCpuPercent}
+                disabled={busyPowerCustom !== null}
+                onChange={(e) => handleSetPowerCustom('minCpuPercent', Number(e.target.value))}
+                className="w-full glass-card px-2.5 py-1.5 rounded-lg text-xs outline-none bg-transparent"
+              >
+                {[5, 25, 50, 80, 100].map((p) => (
+                  <option key={p} value={p} className="bg-slate-900 text-white">
+                    %{p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-3 sm:pt-0">
+              <div>
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  USB Seçmeli Askı
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  Pil tasarrufu için USB kapat
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={state.powerCustom.usbSelectiveSuspend}
+                disabled={busyPowerCustom !== null}
+                onClick={() =>
+                  handleSetPowerCustom(
+                    'usbSelectiveSuspend',
+                    !state.powerCustom.usbSelectiveSuspend
+                  )
+                }
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 ${
+                  state.powerCustom.usbSelectiveSuspend
+                    ? 'bg-emerald-500 border-emerald-400'
+                    : 'bg-slate-600/60 border-white/15'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                    state.powerCustom.usbSelectiveSuspend ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Reversible Windows Tweaks */}

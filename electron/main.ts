@@ -16,6 +16,7 @@ import {
   getOptimizerState,
   removeCustomGame,
   setGameGpuPreference,
+  setPowerCustomSetting,
   setPowerPlan,
   setWindowsTweak,
 } from './services/optimizerService';
@@ -409,6 +410,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle('optimizer:state', () => getOptimizerState());
   ipcMain.handle('optimizer:setPowerPlan', (_e, mode: 'ultimate' | 'high' | 'balanced' | 'saver') =>
     setPowerPlan(mode)
+  );
+  ipcMain.handle(
+    'optimizer:setPowerCustom',
+    (
+      _e,
+      key: 'screenTimeoutMin' | 'sleepTimeoutMin' | 'minCpuPercent' | 'usbSelectiveSuspend',
+      value: number | boolean
+    ) => setPowerCustomSetting(key, value)
   );
   ipcMain.handle('optimizer:setTweak', (_e, id: string, enabled: boolean) =>
     setWindowsTweak(id, Boolean(enabled))

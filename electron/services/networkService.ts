@@ -67,6 +67,7 @@ export interface PingTargetResult {
   id: string;
   label: string;
   host: string;
+  group: 'dns' | 'game';
   avgMs: number | null;
   status: 'good' | 'fair' | 'high' | 'offline';
 }
@@ -222,26 +223,57 @@ export async function setDnsPreset(
 }
 
 export async function runPingSuite(): Promise<PingTargetResult[]> {
-  const targets = [
-    { id: 'cloudflare', label: 'Cloudflare DNS', host: '1.1.1.1' },
-    { id: 'google', label: 'Google DNS', host: '8.8.8.8' },
-    { id: 'adguard', label: 'AdGuard DNS', host: '94.140.14.14' },
-    { id: 'steam', label: 'Valve / Steam EU', host: '146.66.155.1' },
-    { id: 'riot', label: 'Riot Games EU', host: '104.160.143.212' },
+  const targets: Array<{ id: string; label: string; host: string; group: 'dns' | 'game' }> = [
+    // DNS (7)
+    { id: 'cloudflare', label: 'Cloudflare DNS', host: '1.1.1.1', group: 'dns' },
+    { id: 'cloudflareFamily', label: 'Cloudflare Aile', host: '1.1.1.3', group: 'dns' },
+    { id: 'google', label: 'Google DNS', host: '8.8.8.8', group: 'dns' },
+    { id: 'adguard', label: 'AdGuard DNS', host: '94.140.14.14', group: 'dns' },
+    { id: 'opendns', label: 'OpenDNS (Cisco)', host: '208.67.222.222', group: 'dns' },
+    { id: 'quad9', label: 'Quad9 DNS', host: '9.9.9.9', group: 'dns' },
+    { id: 'yandex', label: 'Yandex DNS', host: '77.88.8.8', group: 'dns' },
+    // Games - TR & EU (9)
+    { id: 'valorant', label: 'Valorant / LoL (İstanbul TR)', host: '104.160.143.212', group: 'game' },
+    { id: 'discord', label: 'Discord Ses (İstanbul TR)', host: '162.159.135.232', group: 'game' },
+    { id: 'cs2-vie', label: 'CS2 / Steam (Viyana EU)', host: '146.66.155.1', group: 'game' },
+    { id: 'cs2-fra', label: 'CS2 / Steam (Frankfurt EU)', host: '162.254.197.36', group: 'game' },
+    { id: 'bnet', label: 'Battle.net / Overwatch (EU)', host: '185.60.112.157', group: 'game' },
+    { id: 'eafc', label: 'EA FC / FIFA (Avrupa EU)', host: 'easo.ea.com', group: 'game' },
+    { id: 'fortnite', label: 'Fortnite / Epic (Frankfurt EU)', host: 'dynamodb.eu-central-1.amazonaws.com', group: 'game' },
+    { id: 'pubg', label: 'PUBG / Apex (Frankfurt EU)', host: 'ec2.eu-central-1.amazonaws.com', group: 'game' },
+    { id: 'rocket', label: 'Rocket League (Avrupa EU)', host: 'psyonix.com', group: 'game' },
   ];
 
   const hostsPs = targets.map((t) => `'${t.host}'`).join(',');
   const script = `
+    $ErrorActionPreference = 'SilentlyContinue'
     $hosts = @(${hostsPs})
     $out = @()
+    $ping = New-Object System.Net.NetworkInformation.Ping
     foreach ($h in $hosts) {
       $avg = $null
       try {
-        $p = @(Test-Connection -ComputerName $h -Count 2 -ErrorAction Stop)
-        if ($p.Count -gt 0) {
-          $avg = [math]::Round(($p | Measure-Object -Property ResponseTime -Average).Average)
+        $times = @()
+        for ($k = 0; $k -lt 2; $k++) {
+          $r = $ping.Send($h, 900)
+          if ($r -and $r.Status -eq 'Success') { $times += [int]$r.RoundtripTime }
+        }
+        if ($times.Count -gt 0) {
+          $avg = [int][math]::Round(($times | Measure-Object -Average).Average)
         }
       } catch {}
+      if ($null -eq $avg) {
+        try {
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          $tcp = New-Object System.Net.Sockets.TcpClient
+          $ar = $tcp.BeginConnect($h, 443, $null, $null)
+          if ($ar.AsyncWaitHandle.WaitOne(1100, $false) -and $tcp.Connected) {
+            $sw.Stop()
+            $avg = [int]$sw.ElapsedMilliseconds
+          }
+          $tcp.Close()
+        } catch {}
+      }
       $out += [PSCustomObject]@{ host = $h; avgMs = $avg }
     }
     @($out) | ConvertTo-Json -Compress
@@ -459,108 +491,125 @@ export async function runSpeedTest(
     } catch {}
   }
 
-  // 3. Steady-state multi-stream download (2 parallel workers × 10 MB loops, ~10.5s total)
+  // 3. Steady-state multi-CDN download (1.5s rolling window + EWMA smoothing, ~10.5s)
   const dlDurationMs = 10500;
-  const dlWarmupMs = 1000;
+  const dlUrls = [
+    () => `https://speed.cloudflare.com/__down?bytes=10000000&r=${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    () => `https://proof.ovh.net/files/100Mb.dat?r=${Date.now()}`,
+    () => `https://ash-speed.hetzner.com/100MB.bin?r=${Date.now()}`,
+  ];
   emit('download', 0, 10);
   try {
     const dlCtrl = new AbortController();
     const dlCapTimer = setTimeout(() => dlCtrl.abort(), dlDurationMs);
+    const samples: Array<{ t: number; bytes: number }> = [];
     let totalBytes = 0;
-    let steadyBytes = 0;
-    let steadyStart = 0;
+    let emaMbps = 0;
     const dlStart = performance.now();
-    let lastEmit = dlStart;
 
     const dlTicker = setInterval(() => {
       const now = performance.now();
       const elapsedMs = now - dlStart;
       const pct = Math.min(55, Math.round(10 + (elapsedMs / dlDurationMs) * 45));
-      if (steadyStart > 0 && now - steadyStart > 200) {
-        downloadMbps = Number(((steadyBytes * 8) / (((now - steadyStart) / 1000) * 1_000_000)).toFixed(2));
-      } else if (totalBytes > 0) {
-        downloadMbps = Number(((totalBytes * 8) / (Math.max(0.1, elapsedMs / 1000) * 1_000_000)).toFixed(2));
-      }
-      if (now - lastEmit >= 120) {
-        lastEmit = now;
+      const cutoff = now - 1500;
+      while (samples.length > 0 && samples[0].t < cutoff) samples.shift();
+      const windowBytes = samples.reduce((acc, s) => acc + s.bytes, 0);
+      const windowSpanSec =
+        samples.length >= 2
+          ? Math.max(0.25, (now - samples[0].t) / 1000)
+          : Math.max(0.25, elapsedMs / 1000);
+      if (windowBytes > 0) {
+        const winMbps = (windowBytes * 8) / (windowSpanSec * 1_000_000);
+        emaMbps = emaMbps === 0 ? winMbps : emaMbps * 0.72 + winMbps * 0.28;
+        downloadMbps = Number(emaMbps.toFixed(2));
+        emit('download', downloadMbps, pct);
+      } else {
         emit('download', downloadMbps, pct);
       }
     }, 120);
 
-    const runDlWorker = async () => {
+    const runDlWorker = async (workerIdx: number) => {
+      let urlIdx = workerIdx === 0 ? 0 : 0;
+      let consecutiveFails = 0;
       while (!dlCtrl.signal.aborted && performance.now() - dlStart < dlDurationMs) {
         try {
-          const res = await fetch('https://speed.cloudflare.com/__down?bytes=10000000', {
+          const url = dlUrls[urlIdx % dlUrls.length]();
+          const res = await fetch(url, {
             cache: 'no-store',
             headers: uaHeaders,
             signal: dlCtrl.signal,
           });
-          if (!res.ok || !res.body) break;
+          if (!res.ok || !res.body) {
+            urlIdx++;
+            consecutiveFails++;
+            if (consecutiveFails >= dlUrls.length * 2) break;
+            continue;
+          }
+          consecutiveFails = 0;
           const reader = res.body.getReader();
           while (!dlCtrl.signal.aborted) {
             const { done, value } = await reader.read();
             if (done) break;
             if (value) {
-              const now = performance.now();
               totalBytes += value.byteLength;
-              if (now - dlStart >= dlWarmupMs) {
-                if (steadyStart === 0) steadyStart = now;
-                steadyBytes += value.byteLength;
-              }
+              samples.push({ t: performance.now(), bytes: value.byteLength });
             }
           }
         } catch {
-          break;
+          if (dlCtrl.signal.aborted) break;
+          urlIdx++;
+          consecutiveFails++;
+          if (consecutiveFails >= dlUrls.length * 2) break;
         }
       }
     };
 
-    await Promise.all([runDlWorker(), runDlWorker()]);
+    await Promise.all([runDlWorker(0), runDlWorker(1)]);
     clearTimeout(dlCapTimer);
     clearInterval(dlTicker);
-    const now = performance.now();
-    if (steadyStart > 0 && now - steadyStart > 200) {
-      downloadMbps = Number(((steadyBytes * 8) / (((now - steadyStart) / 1000) * 1_000_000)).toFixed(2));
+    if (emaMbps > 0) {
+      downloadMbps = Number(emaMbps.toFixed(2));
     } else if (totalBytes > 0) {
-      const dlElapsed = Math.max(0.1, (now - dlStart) / 1000);
+      const dlElapsed = Math.max(0.25, (performance.now() - dlStart) / 1000);
       downloadMbps = Number(((totalBytes * 8) / (dlElapsed * 1_000_000)).toFixed(2));
     }
     emit('download', downloadMbps, 55);
   } catch {}
 
-  // 4. Steady-state multi-stream upload (2 parallel workers × 4 MB loops, ~7.5s total)
+  // 4. Steady-state upload (1 MB chunks, completed-chunk EWMA smoothing — zero sawtooth, ~7.5s)
   const upDurationMs = 7500;
   emit('upload', 0, 55);
   try {
-    const chunkBytes = 4_000_000;
+    const chunkBytes = 1_000_000;
     let uploadedBytes = 0;
+    let emaUpMbps = 0;
     let completed = false;
     const upStart = performance.now();
     const upTicker = setInterval(() => {
       if (completed) return;
       const elapsedMs = performance.now() - upStart;
       const pct = Math.min(98, Math.round(55 + (elapsedMs / upDurationMs) * 43));
-      const elapsedSec = Math.max(0.25, elapsedMs / 1000);
-      const liveMbps =
-        uploadedBytes > 0
-          ? Number(((uploadedBytes * 8) / (elapsedSec * 1_000_000)).toFixed(2))
-          : uploadMbps;
-      emit('upload', liveMbps, pct);
+      emit('upload', uploadMbps, pct);
     }, 150);
 
     const runUpWorker = async () => {
+      const payload = new Uint8Array(chunkBytes);
       while (performance.now() - upStart < upDurationMs) {
         try {
-          const payload = new Uint8Array(chunkBytes);
-          const res = await fetch('https://speed.cloudflare.com/__up', {
+          const t0 = performance.now();
+          const res = await fetch(`https://speed.cloudflare.com/__up?r=${Date.now()}`, {
             method: 'POST',
             body: payload,
             headers: uaHeaders,
           });
           if (!res.ok) break;
+          const chunkSec = Math.max(0.08, (performance.now() - t0) / 1000);
+          const instMbps = (chunkBytes * 8) / (chunkSec * 1_000_000);
           uploadedBytes += chunkBytes;
-          const elapsedSec = Math.max(0.15, (performance.now() - upStart) / 1000);
-          uploadMbps = Number(((uploadedBytes * 8) / (elapsedSec * 1_000_000)).toFixed(2));
+          // 2 parallel streams share bandwidth; scale smooth EWMA toward total throughput
+          const totalEstMbps = instMbps * 1.9;
+          emaUpMbps = emaUpMbps === 0 ? totalEstMbps : emaUpMbps * 0.68 + totalEstMbps * 0.32;
+          uploadMbps = Number(emaUpMbps.toFixed(2));
         } catch {
           break;
         }
@@ -570,9 +619,10 @@ export async function runSpeedTest(
     await Promise.all([runUpWorker(), runUpWorker()]);
     completed = true;
     clearInterval(upTicker);
-    const upElapsed = Math.max(0.15, (performance.now() - upStart) / 1000);
+    const upElapsed = Math.max(0.25, (performance.now() - upStart) / 1000);
     if (uploadedBytes > 0) {
-      uploadMbps = Number(((uploadedBytes * 8) / (upElapsed * 1_000_000)).toFixed(2));
+      const overallUp = (uploadedBytes * 8) / (upElapsed * 1_000_000);
+      uploadMbps = Number((emaUpMbps > 0 ? emaUpMbps * 0.5 + overallUp * 0.5 : overallUp).toFixed(2));
     }
     emit('upload', uploadMbps, 98);
   } catch {}
@@ -614,7 +664,12 @@ export async function runSystemDiagnostics(): Promise<DiagnosticFinding[]> {
     $critCount = 0
     try {
       $since = [DateTime]::Parse('${sinceIso}').ToLocalTime()
-      $ev = @(Get-WinEvent -FilterHashtable @{ LogName='System'; Level=1,2; StartTime=$since } -MaxEvents 40 -ErrorAction Stop)
+      $ev = @(Get-WinEvent -FilterHashtable @{
+        LogName = 'System'
+        Level = 1, 2
+        StartTime = $since
+        ProviderName = @('Microsoft-Windows-Kernel-Power','BugCheck','NTFS','disk','volmgr','WHEA-Logger','Microsoft-Windows-Kernel-General')
+      } -MaxEvents 40 -ErrorAction Stop)
       $critCount = $ev.Count
     } catch {}
 

@@ -417,9 +417,17 @@ export interface DetectedGame {
   isCustom?: boolean;
 }
 
+export interface PowerCustomSettings {
+  screenTimeoutMin: number;
+  sleepTimeoutMin: number;
+  minCpuPercent: number;
+  usbSelectiveSuspend: boolean;
+}
+
 export interface OptimizerState {
   profile: HardwareProfile;
   powerPlans: PowerPlanInfo[];
+  powerCustom: PowerCustomSettings;
   tweaks: WindowsTweakItem[];
   games: DetectedGame[];
 }
@@ -446,6 +454,7 @@ export interface PingTargetResult {
   id: string;
   label: string;
   host: string;
+  group: 'dns' | 'game';
   avgMs: number | null;
   status: 'good' | 'fair' | 'high' | 'offline';
 }
@@ -575,6 +584,10 @@ declare global {
       optimizer: {
         state: () => Promise<OptimizerState>;
         setPowerPlan: (mode: 'ultimate' | 'high' | 'balanced' | 'saver') => Promise<{ success: boolean; message: string }>;
+        setPowerCustom: (
+          key: 'screenTimeoutMin' | 'sleepTimeoutMin' | 'minCpuPercent' | 'usbSelectiveSuspend',
+          value: number | boolean
+        ) => Promise<{ success: boolean; error?: string }>;
         setTweak: (id: string, enabled: boolean) => Promise<{ success: boolean; error?: string; requiresReboot?: boolean }>;
         setGameGpu: (exePath: string, highPerf: boolean) => Promise<{ success: boolean; error?: string }>;
         pickAndAddGame: () => Promise<{ success: boolean; cancelled?: boolean; error?: string }>;
