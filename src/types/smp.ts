@@ -424,10 +424,24 @@ export interface PowerCustomSettings {
   usbSelectiveSuspend: boolean;
 }
 
+export interface NvidiaGpuInfo {
+  detected: boolean;
+  name: string;
+  driverVersion: string;
+  tempC: number;
+  fanPercent: number;
+  vramUsedMb: number;
+  vramTotalMb: number;
+  powerWatts: number;
+  pState: string;
+  shaderCacheMb: number;
+}
+
 export interface OptimizerState {
   profile: HardwareProfile;
   powerPlans: PowerPlanInfo[];
   powerCustom: PowerCustomSettings;
+  nvidia: NvidiaGpuInfo | null;
   tweaks: WindowsTweakItem[];
   games: DetectedGame[];
 }
@@ -592,6 +606,8 @@ declare global {
         setGameGpu: (exePath: string, highPerf: boolean) => Promise<{ success: boolean; error?: string }>;
         pickAndAddGame: () => Promise<{ success: boolean; cancelled?: boolean; error?: string }>;
         removeCustomGame: (id: string) => Promise<{ success: boolean }>;
+        clearNvidiaCache: () => Promise<{ success: boolean; freedMb: number }>;
+        openNvidiaPanel: () => Promise<boolean>;
       };
       network: {
         state: () => Promise<NetworkAndRepairState>;

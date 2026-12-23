@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   BatteryCharging,
   Cpu,
+  ExternalLink,
   Gamepad2,
   Gauge,
   Laptop,
@@ -12,6 +13,7 @@ import {
   Shield,
   Sliders,
   Sparkles,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -65,7 +67,24 @@ export const OptimizerPage: React.FC = () => {
   const [busyGame, setBusyGame] = useState<string | null>(null);
   const [optimizingAll, setOptimizingAll] = useState(false);
   const [busyPowerCustom, setBusyPowerCustom] = useState<string | null>(null);
+  const [clearingNvCache, setClearingNvCache] = useState(false);
   const [tweakCat, setTweakCat] = useState<'all' | 'gaming' | 'privacy' | 'ui'>('all');
+
+  const handleClearNvidiaCache = async () => {
+    if (!window.smp?.optimizer) return;
+    setClearingNvCache(true);
+    try {
+      const res = await window.smp.optimizer.clearNvidiaCache();
+      pushToast(
+        'NVIDIA Shader Cache temizlendi',
+        'success',
+        res?.freedMb > 0 ? `${res.freedMb} MB alan açıldı.` : 'Silinecek kullanılmayan önbellek yok.'
+      );
+      await load();
+    } finally {
+      setClearingNvCache(false);
+    }
+  };
 
   const handleSetPowerCustom = async (
     key: 'screenTimeoutMin' | 'sleepTimeoutMin' | 'minCpuPercent' | 'usbSelectiveSuspend',
@@ -360,7 +379,7 @@ export const OptimizerPage: React.FC = () => {
 
         {/* Custom Power Fine-Tuning */}
         {state?.powerCustom && (
-          <div className="glass-card rounded-2xl p-4 mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center">
+          <div className="glass-card rounded-2xl p-4 mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
             <div className="space-y-1">
               <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
                 Ekran Kapanma (Priz)
@@ -377,6 +396,9 @@ export const OptimizerPage: React.FC = () => {
                   </option>
                 ))}
               </select>
+              <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                Bilgisayara dokunulmadığında monitörün kapanma süresi. Hem masaüstü hem laptopta OLED/elektrik tasarrufu sağlar.
+              </p>
             </div>
 
             <div className="space-y-1">
@@ -395,6 +417,9 @@ export const OptimizerPage: React.FC = () => {
                   </option>
                 ))}
               </select>
+              <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                Boşta kaldığında PC'nin uyku moduna geçme süresi. Masaüstünde uzun indirme/oyun için "Hiçbir zaman" uygundur.
+              </p>
             </div>
 
             <div className="space-y-1">
@@ -413,44 +438,103 @@ export const OptimizerPage: React.FC = () => {
                   </option>
                 ))}
               </select>
+              <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                CPU'nun boşta ineceği en düşük hız. %5 serin/sessiz tutar; %100 sadece masaüstü rekabetçi oyun içindir.
+              </p>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-3 sm:pt-0">
-              <div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
                   USB Seçmeli Askı
                 </div>
-                <div className="text-[10px] text-[var(--text-muted)]">
-                  Pil tasarrufu için USB kapat
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={state.powerCustom.usbSelectiveSuspend}
-                disabled={busyPowerCustom !== null}
-                onClick={() =>
-                  handleSetPowerCustom(
-                    'usbSelectiveSuspend',
-                    !state.powerCustom.usbSelectiveSuspend
-                  )
-                }
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 ${
-                  state.powerCustom.usbSelectiveSuspend
-                    ? 'bg-emerald-500 border-emerald-400'
-                    : 'bg-slate-600/60 border-white/15'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                    state.powerCustom.usbSelectiveSuspend ? 'translate-x-6' : 'translate-x-1'
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={state.powerCustom.usbSelectiveSuspend}
+                  disabled={busyPowerCustom !== null}
+                  onClick={() =>
+                    handleSetPowerCustom(
+                      'usbSelectiveSuspend',
+                      !state.powerCustom.usbSelectiveSuspend
+                    )
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 ${
+                    state.powerCustom.usbSelectiveSuspend
+                      ? 'bg-emerald-500 border-emerald-400'
+                      : 'bg-slate-600/60 border-white/15'
                   }`}
-                />
-              </button>
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                      state.powerCustom.usbSelectiveSuspend ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+              <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                Kullanılmayan USB portlarını uyutur. Laptopta pil kazandırır; masaüstünde kablosuz fare/kulaklık kopmaması için kapalı tutulabilir.
+              </p>
             </div>
           </div>
         )}
       </div>
+
+      {/* NVIDIA GPU & Control Panel */}
+      {state?.nvidia?.detected && (
+        <div className="glass-card rounded-2xl p-4 space-y-3 border border-emerald-500/25">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-bold flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+                <span>{state.nvidia.name}</span>
+                <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                  Sürücü {state.nvidia.driverVersion}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                Canlı NVIDIA GPU telemetrisi, Shader Cache temizliği ve Denetim Masası kısayolu
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleClearNvidiaCache}
+                disabled={clearingNvCache}
+                className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-emerald-500/40 disabled:opacity-50 transition"
+              >
+                {clearingNvCache ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5 text-emerald-400" />
+                )}
+                Shader Cache Temizle ({state.nvidia.shaderCacheMb} MB)
+              </button>
+              <button
+                onClick={() => window.smp?.optimizer.openNvidiaPanel()}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                NVIDIA Denetim Masası'nı Aç
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            {[
+              { label: 'Sıcaklık', value: `${state.nvidia.tempC} °C` },
+              { label: 'Fan Hızı', value: `%${state.nvidia.fanPercent}` },
+              { label: 'VRAM', value: `${(state.nvidia.vramUsedMb / 1024).toFixed(1)} / ${(state.nvidia.vramTotalMb / 1024).toFixed(0)} GB` },
+              { label: 'Güç Tüketimi', value: `${state.nvidia.powerWatts} W` },
+              { label: 'Güç Durumu', value: state.nvidia.pState },
+            ].map((m) => (
+              <div key={m.label} className="rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-[var(--border-subtle)] px-3 py-2">
+                <div className="text-[10px] text-[var(--text-muted)]">{m.label}</div>
+                <div className="text-sm font-bold font-mono tabular-nums mt-0.5">{m.value}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Reversible Windows Tweaks */}
       <div>

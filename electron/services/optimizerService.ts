@@ -112,10 +112,24 @@ export interface PowerCustomSettings {
   usbSelectiveSuspend: boolean;
 }
 
+export interface NvidiaGpuInfo {
+  detected: boolean;
+  name: string;
+  driverVersion: string;
+  tempC: number;
+  fanPercent: number;
+  vramUsedMb: number;
+  vramTotalMb: number;
+  powerWatts: number;
+  pState: string;
+  shaderCacheMb: number;
+}
+
 export interface OptimizerState {
   profile: HardwareProfile;
   powerPlans: PowerPlanInfo[];
   powerCustom: PowerCustomSettings;
+  nvidia: NvidiaGpuInfo | null;
   tweaks: WindowsTweakItem[];
   games: DetectedGame[];
 }
@@ -570,6 +584,48 @@ export async function getOptimizerState(): Promise<OptimizerState> {
 
   const games = scanInstalledGames(raw?.gpuPrefs || {});
 
+  // Read NVIDIA GPU live stats via nvidia-smi + shader cache size
+  let nvidia: NvidiaGpuInfo | null = null;
+  try {
+    const nvRes = await runPowerShell(
+      `$s = nvidia-smi --query-gpu=name,driver_version,temperature.gpu,fan.speed,memory.used,memory.total,power.draw,pstate --format=csv,noheader,nounits 2>$null; if ($s) { Write-Output $s }`,
+      { timeoutMs: 5000 }
+    );
+    const firstLine = nvRes.stdout.trim().split(/\r?\n/)[0] || '';
+    const parts = firstLine.split(',').map((p) => p.trim());
+    if (parts.length >= 8 && parts[0]) {
+      let cacheBytes = 0;
+      const localApp = process.env.LOCALAPPDATA || '';
+      const cacheDirs = [
+        path.join(localApp, 'NVIDIA', 'DXCache'),
+        path.join(localApp, 'NVIDIA', 'GLCache'),
+      ];
+      for (const cd of cacheDirs) {
+        if (!cd || !fs.existsSync(cd)) continue;
+        try {
+          for (const e of fs.readdirSync(cd, { withFileTypes: true })) {
+            const full = path.join(cd, e.name);
+            try {
+              if (e.isFile()) cacheBytes += fs.statSync(full).size;
+            } catch {}
+          }
+        } catch {}
+      }
+      nvidia = {
+        detected: true,
+        name: parts[0],
+        driverVersion: parts[1],
+        tempC: Math.round(Number(parts[2]) || 0),
+        fanPercent: Math.round(Number(parts[3]) || 0),
+        vramUsedMb: Math.round(Number(parts[4]) || 0),
+        vramTotalMb: Math.round(Number(parts[5]) || 0),
+        powerWatts: Number((Number(parts[6]) || 0).toFixed(1)),
+        pState: parts[7] || '—',
+        shaderCacheMb: Math.round(cacheBytes / (1024 * 1024)),
+      };
+    }
+  } catch {}
+
   return {
     profile: {
       formFactor: isLaptop ? 'laptop' : 'desktop',
@@ -590,6 +646,7 @@ export async function getOptimizerState(): Promise<OptimizerState> {
       minCpuPercent: 5,
       usbSelectiveSuspend: true,
     },
+    nvidia,
     tweaks,
     games,
   };
@@ -822,4 +879,45 @@ export async function setPowerCustomSetting(
     return { success: true };
   }
   return { success: false, error: res.stderr.trim() || 'Güç ince ayarı kaydedilemedi.' };
+}
+
+export async function clearNvidiaShaderCache(): Promise<{ success: boolean; freedMb: number }> {
+  const localApp = process.env.LOCALAPPDATA || '';
+  const dirs = [
+    path.join(localApp, 'NVIDIA', 'DXCache'),
+    path.join(localApp, 'NVIDIA', 'GLCache'),
+  ];
+  let freedBytes = 0;
+  for (const d of dirs) {
+    if (!d || !fs.existsSync(d)) continue;
+    try {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const full = path.join(d, e.name);
+        if (!e.isFile()) continue;
+        try {
+          const sz = fs.statSync(full).size;
+          fs.unlinkSync(full);
+          freedBytes += sz;
+        } catch {
+          // Ignore shader files currently locked by running games/drivers.
+        }
+      }
+    } catch {}
+  }
+  return { success: true, freedMb: Math.round(freedBytes / (1024 * 1024)) };
+}
+
+export async function openNvidiaControlPanel(): Promise<boolean> {
+  const script = `
+    $p = 'C:\\Program Files\\NVIDIA Corporation\\Control Panel Client\\nvcplui.exe'
+    if (Test-Path -LiteralPath $p) {
+      Start-Process -FilePath $p
+      Write-Output 'OK'
+    } else {
+      Start-Process 'explorer.exe' 'shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel'
+      Write-Output 'OK'
+    }
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 8000 });
+  return res.code === 0 && res.stdout.includes('OK');
 }

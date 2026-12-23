@@ -644,7 +644,7 @@ export const NetworkPage: React.FC = () => {
 
         {pings.length === 0 ? (
           <div className="text-xs text-[var(--text-muted)] py-3">
-            7 DNS ve 9 popüler oyun sunucusuna (TR & Avrupa) olan gecikmeyi (ms) ölçmek için teste basın.
+            7 DNS ve 6 gerçek oyun sunucusuna (TR & Avrupa) olan gecikmeyi (ms) ölçmek için teste basın.
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

@@ -62,6 +62,8 @@ const api = {
       ipcRenderer.invoke('optimizer:setGameGpu', exePath, highPerf),
     pickAndAddGame: () => ipcRenderer.invoke('optimizer:pickAndAddGame'),
     removeCustomGame: (id: string) => ipcRenderer.invoke('optimizer:removeCustomGame', id),
+    clearNvidiaCache: () => ipcRenderer.invoke('optimizer:clearNvidiaCache'),
+    openNvidiaPanel: () => ipcRenderer.invoke('optimizer:openNvidiaPanel'),
   },
   network: {
     state: () => ipcRenderer.invoke('network:state'),

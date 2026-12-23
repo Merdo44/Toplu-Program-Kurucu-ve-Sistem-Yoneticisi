@@ -13,7 +13,9 @@ import { getSystemTelemetry, isRunningAsAdmin, MonitorDetail } from './services/
 import { cleanSelectedCategories, scanCleanerCategories, scanLargeFiles } from './services/cleanerService';
 import {
   addCustomGame,
+  clearNvidiaShaderCache,
   getOptimizerState,
+  openNvidiaControlPanel,
   removeCustomGame,
   setGameGpuPreference,
   setPowerCustomSetting,
@@ -245,23 +247,25 @@ function registerIpcHandlers(): void {
           return null;
         });
 
-        const monitorDetails: MonitorDetail[] = displays.map((d, i) => {
-          let name = matchedNames[i];
-          if (!name) {
-            const unusedIdx = wmiMonitors.findIndex((_m, j) => !usedIndices.has(j));
-            if (unusedIdx !== -1) {
-              usedIndices.add(unusedIdx);
-              name = wmiMonitors[unusedIdx];
+        const monitorDetails: MonitorDetail[] = displays
+          .map((d, i) => {
+            let name = matchedNames[i];
+            if (!name) {
+              const unusedIdx = wmiMonitors.findIndex((_m, j) => !usedIndices.has(j));
+              if (unusedIdx !== -1) {
+                usedIndices.add(unusedIdx);
+                name = wmiMonitors[unusedIdx];
+              }
             }
-          }
-          return {
-            name: name || d.label || 'Monitör',
-            width: Math.round(d.size.width * d.scaleFactor),
-            height: Math.round(d.size.height * d.scaleFactor),
-            refreshRate: Math.round(d.displayFrequency || 0),
-            isPrimary: d.id === primaryId,
-          };
-        });
+            return {
+              name: name || d.label || 'Monitör',
+              width: Math.round(d.size.width * d.scaleFactor),
+              height: Math.round(d.size.height * d.scaleFactor),
+              refreshRate: Math.round(d.displayFrequency || 0),
+              isPrimary: d.id === primaryId,
+            };
+          })
+          .sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
         telemetry.peripherals.monitorDetails = monitorDetails;
       } catch {}
     }
@@ -438,6 +442,8 @@ function registerIpcHandlers(): void {
     return addCustomGame(res.filePaths[0]);
   });
   ipcMain.handle('optimizer:removeCustomGame', (_e, id: string) => removeCustomGame(id));
+  ipcMain.handle('optimizer:clearNvidiaCache', () => clearNvidiaShaderCache());
+  ipcMain.handle('optimizer:openNvidiaPanel', () => openNvidiaControlPanel());
 
   // Network & Repair
   ipcMain.handle('network:state', () => getNetworkAndRepairState());
