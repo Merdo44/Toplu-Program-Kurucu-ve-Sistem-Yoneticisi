@@ -9,11 +9,15 @@ export interface GpuSensorInfo {
   tempC: number;
   fanPercent: number;
   powerWatts: number;
+  powerLimitWatts: number;
+  powerMaxLimitWatts: number;
   clockCoreMhz: number;
   clockMemMhz: number;
   utilPercent: number;
+  memUtilPercent: number;
   vramUsedMb: number;
   vramTotalMb: number;
+  pState: string;
 }
 
 export interface DiskSensorEntry {
@@ -28,9 +32,16 @@ export interface SensorSnapshot {
   timestamp: string;
   cpuModel: string;
   cpuCores: number;
+  cpuPhysicalCores: number;
+  cpuLogicalCores: number;
   cpuUsagePercent: number;
+  cpuBaseClockMhz: number;
   cpuClockMhz: number;
+  cpuPowerWatts: number;
+  cpuMaxTdpWatts: number;
+  cpuPowerEstimated: boolean;
   cpuTempC: number | null;
+  cpuTempSource: 'sensor' | 'acpi' | 'none';
   ramTotalBytes: number;
   ramUsedBytes: number;
   ramFreeBytes: number;
@@ -82,12 +93,24 @@ function sampleCpuUsagePercent(): number {
   return Math.min(100, Math.max(0, Math.round((1 - idleDiff / totalDiff) * 100)));
 }
 
+function estimateCpuTdpWatts(cpuModel: string): number {
+  const m = (cpuModel || '').toUpperCase();
+  if (/I9-.*K|14900K|13900K|12900K|I7-.*K|14700K|13700K/.test(m)) return 253;
+  if (/I5-.*K|14600K|13600K|12600K/.test(m)) return 181;
+  if (/RYZEN 9.*X/.test(m)) return 170;
+  if (/RYZEN 7.*X3D|RYZEN 7.*X/.test(m)) return 120;
+  if (/RYZEN 5.*X/.test(m)) return 105;
+  if (/\b\d+[A-Z]*HX\b|\b\d+[A-Z]*H\b/.test(m)) return 65;
+  if (/\b\d+[A-Z]*P\b|\b\d+[A-Z]*U\b/.test(m)) return 28;
+  return 95;
+}
+
 async function getGpuSensor(): Promise<GpuSensorInfo | null> {
   try {
     const res = await runCommand(
       'nvidia-smi',
       [
-        '--query-gpu=name,temperature.gpu,fan.speed,power.draw,clocks.gr,clocks.mem,utilization.gpu,memory.used,memory.total',
+        '--query-gpu=name,temperature.gpu,fan.speed,power.draw,power.limit,power.max_limit,clocks.gr,clocks.mem,utilization.gpu,utilization.memory,memory.used,memory.total,pstate',
         '--format=csv,noheader,nounits',
       ],
       { timeoutMs: 4000 }
@@ -95,17 +118,21 @@ async function getGpuSensor(): Promise<GpuSensorInfo | null> {
     if (res.code !== 0 || !res.stdout.trim()) return null;
     const firstLine = res.stdout.trim().split(/\r?\n/)[0];
     const parts = firstLine.split(',').map((s) => s.trim());
-    if (parts.length < 9) return null;
+    if (parts.length < 13) return null;
     return {
       name: parts[0],
       tempC: Math.round((parseFloat(parts[1]) || 0) * 10) / 10,
       fanPercent: Math.round(parseFloat(parts[2]) || 0),
       powerWatts: Math.round((parseFloat(parts[3]) || 0) * 10) / 10,
-      clockCoreMhz: Math.round(parseFloat(parts[4]) || 0),
-      clockMemMhz: Math.round(parseFloat(parts[5]) || 0),
-      utilPercent: Math.round(parseFloat(parts[6]) || 0),
-      vramUsedMb: Math.round(parseFloat(parts[7]) || 0),
-      vramTotalMb: Math.round(parseFloat(parts[8]) || 0),
+      powerLimitWatts: Math.round((parseFloat(parts[4]) || 0) * 10) / 10,
+      powerMaxLimitWatts: Math.round((parseFloat(parts[5]) || 0) * 10) / 10,
+      clockCoreMhz: Math.round(parseFloat(parts[6]) || 0),
+      clockMemMhz: Math.round(parseFloat(parts[7]) || 0),
+      utilPercent: Math.round(parseFloat(parts[8]) || 0),
+      memUtilPercent: Math.round(parseFloat(parts[9]) || 0),
+      vramUsedMb: Math.round(parseFloat(parts[10]) || 0),
+      vramTotalMb: Math.round(parseFloat(parts[11]) || 0),
+      pState: parts[12] || 'P0',
     };
   } catch {
     return null;
@@ -136,9 +163,9 @@ async function getCachedDiskSensors(): Promise<DiskSensorEntry[]> {
 export async function getSensorSnapshot(): Promise<SensorSnapshot> {
   const cpus = os.cpus();
   const cpuModel = cpus[0]?.model?.trim() || 'CPU';
-  const cpuCores = cpus.length;
+  const logicalFallback = cpus.length;
   const fallbackClock = cpus[0]?.speed || 0;
-  const cpuUsagePercent = sampleCpuUsagePercent();
+  let cpuUsagePercent = sampleCpuUsagePercent();
 
   const totalMem = os.totalmem();
   const freeMem = os.freemem();
@@ -147,21 +174,47 @@ export async function getSensorSnapshot(): Promise<SensorSnapshot> {
 
   const psScript = `
     $ErrorActionPreference = 'SilentlyContinue'
-    $clock = (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty CurrentClockSpeed)
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,LoadPercentage
+    $perfCpu = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" | Select-Object -First 1 PercentProcessorPerformance,PercentProcessorUtility
     $perfMem = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory | Select-Object -First 1
     $standby = 0
     if ($perfMem) {
-      $standby = [int64]$perfMem.StandbyCacheNormalPriorityBytes + [int64]$perfMem.StandbyCacheCoreBytes + [int64]$perfMem.ModifiedPageListBytes
+      $standby = [int64]$perfMem.StandbyCacheNormalPriorityBytes + [int64]$perfMem.StandbyCacheCoreBytes + [int64]$perfMem.StandbyCacheReserveBytes
     }
-    $tempC = $null
-    $tz = Get-CimInstance -Namespace root\\wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1
-    if ($tz -and $tz.CurrentTemperature -gt 2732) {
-      $tempC = [math]::Round(($tz.CurrentTemperature / 10.0) - 273.15, 1)
+    $hwTemp = $null
+    $hwPower = $null
+    $tempSrc = 'none'
+    foreach ($ns in @('root\\LibreHardwareMonitor','root\\OpenHardwareMonitor')) {
+      $sensors = Get-CimInstance -Namespace $ns -ClassName Sensor -ErrorAction SilentlyContinue
+      if ($sensors) {
+        if ($null -eq $hwTemp) {
+          $t = $sensors | Where-Object { $_.SensorType -eq 'Temperature' -and ($_.Name -match 'CPU Package|Core \\(Tctl/Tdie\\)|CPU Core #1') } | Select-Object -First 1
+          if ($t -and $t.Value -gt 0 -and $t.Value -lt 130) { $hwTemp = [math]::Round([double]$t.Value, 1); $tempSrc = 'sensor' }
+        }
+        if ($null -eq $hwPower) {
+          $pw = $sensors | Where-Object { $_.SensorType -eq 'Power' -and $_.Name -match 'CPU Package|Package' } | Select-Object -First 1
+          if ($pw -and $pw.Value -gt 0 -and $pw.Value -lt 500) { $hwPower = [math]::Round([double]$pw.Value, 1) }
+        }
+      }
+    }
+    if ($null -eq $hwTemp) {
+      $tz = Get-CimInstance -Namespace root\\wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1
+      if ($tz -and $tz.CurrentTemperature -gt 2732) {
+        $hwTemp = [math]::Round(($tz.CurrentTemperature / 10.0) - 273.15, 1)
+        $tempSrc = 'acpi'
+      }
     }
     [PSCustomObject]@{
-      cpuClockMhz = if ($clock) { [int]$clock } else { 0 }
+      cpuPhysicalCores = if ($cpu.NumberOfCores) { [int]$cpu.NumberOfCores } else { 0 }
+      cpuLogicalCores = if ($cpu.NumberOfLogicalProcessors) { [int]$cpu.NumberOfLogicalProcessors } else { 0 }
+      cpuBaseClockMhz = if ($cpu.MaxClockSpeed) { [int]$cpu.MaxClockSpeed } else { 0 }
+      cpuLoadPct = if ($null -ne $cpu.LoadPercentage) { [int]$cpu.LoadPercentage } else { -1 }
+      perfPct = if ($perfCpu.PercentProcessorPerformance) { [double]$perfCpu.PercentProcessorPerformance } else { 0 }
+      perfUtil = if ($null -ne $perfCpu.PercentProcessorUtility) { [double]$perfCpu.PercentProcessorUtility } else { -1 }
       ramStandbyBytes = [int64]$standby
-      cpuTempC = $tempC
+      cpuTempC = $hwTemp
+      cpuTempSource = $tempSrc
+      cpuPowerWatts = $hwPower
     } | ConvertTo-Json -Compress
   `;
 
@@ -172,18 +225,61 @@ export async function getSensorSnapshot(): Promise<SensorSnapshot> {
   ]);
 
   const parsed = parsePsJson<{
-    cpuClockMhz?: number;
+    cpuPhysicalCores?: number;
+    cpuLogicalCores?: number;
+    cpuBaseClockMhz?: number;
+    cpuLoadPct?: number;
+    perfPct?: number;
+    perfUtil?: number;
     ramStandbyBytes?: number;
     cpuTempC?: number | null;
+    cpuTempSource?: 'sensor' | 'acpi' | 'none';
+    cpuPowerWatts?: number | null;
   }>(psRes.stdout, {});
+
+  const cpuPhysicalCores = Number(parsed.cpuPhysicalCores) || Math.max(1, Math.floor(logicalFallback / 2));
+  const cpuLogicalCores = Number(parsed.cpuLogicalCores) || logicalFallback;
+  const cpuBaseClockMhz = Number(parsed.cpuBaseClockMhz) || fallbackClock;
+  const perfPct = Number(parsed.perfPct) || 0;
+  const cpuClockMhz =
+    perfPct > 10 ? Math.round(cpuBaseClockMhz * (perfPct / 100)) : cpuBaseClockMhz;
+
+  if (cpuUsagePercent === 0 && typeof parsed.cpuLoadPct === 'number' && parsed.cpuLoadPct > 0) {
+    cpuUsagePercent = Math.min(100, Math.round(parsed.cpuLoadPct));
+  }
+
+  const cpuMaxTdpWatts = estimateCpuTdpWatts(cpuModel);
+  const hasRealPower = typeof parsed.cpuPowerWatts === 'number' && parsed.cpuPowerWatts > 0;
+  let cpuPowerWatts: number;
+  if (hasRealPower) {
+    cpuPowerWatts = Number(parsed.cpuPowerWatts!.toFixed(1));
+  } else {
+    const idleFloor = Math.max(8, Math.round(cpuMaxTdpWatts * 0.08));
+    const turboRatio = cpuBaseClockMhz > 0 ? Math.min(1.6, Math.max(0.6, cpuClockMhz / cpuBaseClockMhz)) : 1;
+    const loadFactor = Math.max(0, Math.min(1, cpuUsagePercent / 100));
+    cpuPowerWatts = Math.min(
+      cpuMaxTdpWatts,
+      Number((idleFloor + (cpuMaxTdpWatts - idleFloor) * Math.pow(loadFactor, 0.85) * (0.6 + 0.4 * turboRatio)).toFixed(1))
+    );
+  }
+
+  const rawTemp = parsed.cpuTempC;
+  const validTemp = typeof rawTemp === 'number' && rawTemp > 0 && rawTemp < 130 ? rawTemp : null;
 
   return {
     timestamp: new Date().toISOString(),
     cpuModel,
-    cpuCores,
+    cpuCores: cpuLogicalCores,
+    cpuPhysicalCores,
+    cpuLogicalCores,
     cpuUsagePercent,
-    cpuClockMhz: Number(parsed.cpuClockMhz) || fallbackClock,
-    cpuTempC: typeof parsed.cpuTempC === 'number' && parsed.cpuTempC > 0 && parsed.cpuTempC < 130 ? parsed.cpuTempC : null,
+    cpuBaseClockMhz,
+    cpuClockMhz,
+    cpuPowerWatts,
+    cpuMaxTdpWatts,
+    cpuPowerEstimated: !hasRealPower,
+    cpuTempC: validTemp,
+    cpuTempSource: validTemp !== null ? (parsed.cpuTempSource || 'acpi') : 'none',
     ramTotalBytes: totalMem,
     ramUsedBytes: usedMem,
     ramFreeBytes: freeMem,

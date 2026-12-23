@@ -175,7 +175,7 @@ async function readToggleStates(): Promise<PrivacyToggleItem[]> {
 
   const script = `
     $ErrorActionPreference = 'SilentlyContinue'
-    $defs = @('${payload}' | ConvertFrom-Json)
+    $defs = ('${payload}' | ConvertFrom-Json)
     $out = @()
     foreach ($d in $defs) {
       $val = $null
@@ -276,7 +276,7 @@ export async function setPrivacyToggle(
       if (-not (Test-Path -LiteralPath '${escapePsString(def.regPath)}')) {
         New-Item -Path '${escapePsString(def.regPath)}' -Force -ErrorAction Stop | Out-Null
       }
-      Set-ItemProperty -LiteralPath '${escapePsString(def.regPath)}' -Name '${escapePsString(def.valueName)}' -Value ${targetVal} -Type DWord -Force -ErrorAction Stop
+      New-ItemProperty -Path '${escapePsString(def.regPath)}' -Name '${escapePsString(def.valueName)}' -Value ${targetVal} -PropertyType DWord -Force -ErrorAction Stop | Out-Null
       Write-Output 'OK'
     } catch {
       Write-Output "ERR:$($_.Exception.Message)"

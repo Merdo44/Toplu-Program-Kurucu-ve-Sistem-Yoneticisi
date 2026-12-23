@@ -542,11 +542,15 @@ export interface GpuSensorInfo {
   tempC: number;
   fanPercent: number;
   powerWatts: number;
+  powerLimitWatts: number;
+  powerMaxLimitWatts: number;
   clockCoreMhz: number;
   clockMemMhz: number;
   utilPercent: number;
+  memUtilPercent: number;
   vramUsedMb: number;
   vramTotalMb: number;
+  pState: string;
 }
 
 export interface DiskSensorEntry {
@@ -561,9 +565,16 @@ export interface SensorSnapshot {
   timestamp: string;
   cpuModel: string;
   cpuCores: number;
+  cpuPhysicalCores: number;
+  cpuLogicalCores: number;
   cpuUsagePercent: number;
+  cpuBaseClockMhz: number;
   cpuClockMhz: number;
+  cpuPowerWatts: number;
+  cpuMaxTdpWatts: number;
+  cpuPowerEstimated: boolean;
   cpuTempC: number | null;
+  cpuTempSource: 'sensor' | 'acpi' | 'none';
   ramTotalBytes: number;
   ramUsedBytes: number;
   ramFreeBytes: number;
