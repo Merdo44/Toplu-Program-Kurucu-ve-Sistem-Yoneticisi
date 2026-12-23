@@ -1,0 +1,567 @@
+import fs from 'fs';
+import path from 'path';
+import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
+
+export interface HardwareProfile {
+  formFactor: 'desktop' | 'laptop';
+  hasBattery: boolean;
+  onAcPower: boolean;
+  batteryPercent: number | null;
+  cpuModel: string;
+  cpuCores: number;
+  gpuName: string;
+  ramTotalGb: number;
+  recommendedPlan: 'ultimate' | 'high' | 'balanced' | 'saver';
+  recommendationText: string;
+}
+
+export interface PowerPlanInfo {
+  guid: string;
+  name: string;
+  active: boolean;
+  mode: 'ultimate' | 'high' | 'balanced' | 'saver' | 'custom';
+}
+
+export interface WindowsTweakItem {
+  id: string;
+  title: string;
+  description: string;
+  category: 'gaming' | 'privacy' | 'ui';
+  enabled: boolean;
+  requiresAdmin: boolean;
+  requiresReboot?: boolean;
+}
+
+export interface DetectedGame {
+  id: string;
+  name: string;
+  launcher: 'Steam' | 'Epic Games' | 'Xbox / Other';
+  installDir: string;
+  exePath: string;
+  highPerfGpu: boolean;
+}
+
+export interface OptimizerState {
+  profile: HardwareProfile;
+  powerPlans: PowerPlanInfo[];
+  tweaks: WindowsTweakItem[];
+  games: DetectedGame[];
+}
+
+const ULTIMATE_GUID = 'e9a42b02-d5df-448d-aa00-03f14749eb61';
+const HIGH_GUID = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c';
+const BALANCED_GUID = '381b4222-f694-41f0-9685-ff5bb260df2e';
+const SAVER_GUID = 'a1841308-3541-4fab-bc81-f71556f20b4a';
+
+const TWEAK_DEFS: Array<Omit<WindowsTweakItem, 'enabled'>> = [
+  {
+    id: 'gameMode',
+    title: 'Windows Oyun Modu',
+    description: 'Oyun sırasında arka plan güncellemelerini ve bildirimleri sınırlar.',
+    category: 'gaming',
+    requiresAdmin: false,
+  },
+  {
+    id: 'hags',
+    title: 'Donanım Hızlandırmalı GPU Zamanlaması (HAGS)',
+    description: 'GPU bellek yönetimini ekran kartına devrederek gecikmeyi azaltır.',
+    category: 'gaming',
+    requiresAdmin: true,
+    requiresReboot: true,
+  },
+  {
+    id: 'classicContextMenu',
+    title: 'Windows 11 Klasik Sağ Tık Menüsü',
+    description: 'Modern "Daha fazla seçenek göster" katmanını kaldırıp eski hızlı menüyü açar.',
+    category: 'ui',
+    requiresAdmin: false,
+  },
+  {
+    id: 'disableTelemetry',
+    title: 'Telemetri & Tanılama Kısıtlama',
+    description: 'Windows kullanım verilerinin Microsoft sunucularına gönderimini en aza indirir.',
+    category: 'privacy',
+    requiresAdmin: true,
+  },
+  {
+    id: 'disableBingSearch',
+    title: 'Başlat Menüsünde Bing Web Aramalarını Kapat',
+    description: 'Arama kutusunu yalnızca yerel dosya ve uygulamalar için hızlandırır.',
+    category: 'ui',
+    requiresAdmin: false,
+  },
+  {
+    id: 'disableBgApps',
+    title: 'Arka Plan UWP Uygulamalarını Durdur',
+    description: 'Microsoft Store uygulamalarının arka planda CPU/RAM tüketmesini engeller.',
+    category: 'gaming',
+    requiresAdmin: false,
+  },
+];
+
+function classifyPowerPlan(guid: string, name: string): PowerPlanInfo['mode'] {
+  const g = guid.toLowerCase();
+  const n = name.toLowerCase();
+  if (g === ULTIMATE_GUID || n.includes('ultimate') || n.includes('nihai')) return 'ultimate';
+  if (g === HIGH_GUID || n.includes('high') || n.includes('yüksek')) return 'high';
+  if (g === BALANCED_GUID || n.includes('balanced') || n.includes('dengeli')) return 'balanced';
+  if (g === SAVER_GUID || n.includes('power saver') || n.includes('güç tasarrufu')) return 'saver';
+  return 'custom';
+}
+
+function findMainGameExe(dirPath: string): string {
+  if (!dirPath || !fs.existsSync(dirPath)) return '';
+  const skipRe = /^(unins|crash|vc_redist|dxsetup|unitycrash|ue4prereq|redist|setup|launcher|update|easyanticheat|battleye)/i;
+  const candidates: Array<{ full: string; score: number }> = [];
+
+  const scan = (dir: string, depth: number) => {
+    if (depth > 2) return;
+    try {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const e of entries) {
+        if (e.isDirectory()) {
+          if (depth < 2 && !/^(common|redist|_commonredist|directx|engine|crash|logs|screenshots)$/i.test(e.name)) {
+            scan(path.join(dir, e.name), depth + 1);
+          }
+          continue;
+        }
+        if (!e.isFile() || !/\.exe$/i.test(e.name) || skipRe.test(e.name)) continue;
+        const full = path.join(dir, e.name);
+        let size = 0;
+        try {
+          size = fs.statSync(full).size;
+        } catch {}
+        if (size < 250 * 1024) continue;
+        let score = size / (1024 * 1024);
+        if (depth === 0) score += 20;
+        if (/shipping\.exe$/i.test(e.name)) score += 100;
+        candidates.push({ full, score });
+      }
+    } catch {}
+  };
+
+  scan(dirPath, 0);
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.full || '';
+}
+
+function scanInstalledGames(gpuPrefs: Record<string, string>): DetectedGame[] {
+  const games: DetectedGame[] = [];
+  const seenDirs = new Set<string>();
+
+  const hasHighPerf = (exePath: string): boolean => {
+    if (!exePath) return false;
+    const key = exePath.toLowerCase();
+    for (const [k, v] of Object.entries(gpuPrefs)) {
+      if (k.toLowerCase() === key && /GpuPreference=2/i.test(String(v))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // 1. Steam libraries
+  const steamRoots = [
+    'C:\\Program Files (x86)\\Steam',
+    'C:\\Program Files\\Steam',
+    'D:\\SteamLibrary',
+    'E:\\SteamLibrary',
+  ];
+  const libraryFolders = new Set<string>();
+  for (const sr of steamRoots) {
+    if (fs.existsSync(path.join(sr, 'steamapps'))) {
+      libraryFolders.add(path.join(sr, 'steamapps'));
+    }
+    const vdf = path.join(sr, 'steamapps', 'libraryfolders.vdf');
+    if (fs.existsSync(vdf)) {
+      try {
+        const raw = fs.readFileSync(vdf, 'utf8');
+        const matches = raw.matchAll(/"path"\s+"([^"]+)"/g);
+        for (const m of matches) {
+          const libPath = m[1].replace(/\\\\/g, '\\');
+          const sa = path.join(libPath, 'steamapps');
+          if (fs.existsSync(sa)) libraryFolders.add(sa);
+        }
+      } catch {}
+    }
+  }
+
+  for (const sa of libraryFolders) {
+    try {
+      const files = fs.readdirSync(sa);
+      for (const f of files) {
+        if (!/^appmanifest_\d+\.acf$/i.test(f)) continue;
+        try {
+          const content = fs.readFileSync(path.join(sa, f), 'utf8');
+          const appId = content.match(/"appid"\s+"(\d+)"/)?.[1] || f;
+          const name = content.match(/"name"\s+"([^"]+)"/)?.[1] || '';
+          const installdir = content.match(/"installdir"\s+"([^"]+)"/)?.[1] || '';
+          if (!name || !installdir) continue;
+          if (/steamworks|proton|redistributable|wallpaper engine|soundpad|lossless scaling/i.test(name)) {
+            continue;
+          }
+          const fullDir = path.join(sa, 'common', installdir);
+          if (!fs.existsSync(fullDir)) continue;
+          const norm = fullDir.toLowerCase();
+          if (seenDirs.has(norm)) continue;
+          seenDirs.add(norm);
+          const exePath = findMainGameExe(fullDir);
+          if (!exePath) continue;
+          games.push({
+            id: `steam-${appId}`,
+            name,
+            launcher: 'Steam',
+            installDir: fullDir,
+            exePath,
+            highPerfGpu: hasHighPerf(exePath),
+          });
+        } catch {}
+      }
+    } catch {}
+  }
+
+  // 2. Epic Games Manifests
+  const epicDir = 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests';
+  if (fs.existsSync(epicDir)) {
+    try {
+      for (const f of fs.readdirSync(epicDir)) {
+        if (!f.endsWith('.item')) continue;
+        try {
+          const data = JSON.parse(fs.readFileSync(path.join(epicDir, f), 'utf8'));
+          const name = String(data.DisplayName || '').trim();
+          const loc = String(data.InstallLocation || '').trim();
+          const launchExe = String(data.LaunchExecutable || '').trim();
+          if (!name || !loc || !fs.existsSync(loc)) continue;
+          const norm = loc.toLowerCase();
+          if (seenDirs.has(norm)) continue;
+          seenDirs.add(norm);
+          const candidateExe = launchExe ? path.join(loc, launchExe) : '';
+          const exePath = candidateExe && fs.existsSync(candidateExe) ? candidateExe : findMainGameExe(loc);
+          if (!exePath) continue;
+          games.push({
+            id: `epic-${data.AppName || f}`,
+            name,
+            launcher: 'Epic Games',
+            installDir: loc,
+            exePath,
+            highPerfGpu: hasHighPerf(exePath),
+          });
+        } catch {}
+      }
+    } catch {}
+  }
+
+  // 3. Riot Games common folder
+  const riotRoot = 'C:\\Riot Games';
+  if (fs.existsSync(riotRoot)) {
+    try {
+      for (const d of fs.readdirSync(riotRoot, { withFileTypes: true })) {
+        if (!d.isDirectory() || /riot client/i.test(d.name)) continue;
+        const fullDir = path.join(riotRoot, d.name);
+        if (seenDirs.has(fullDir.toLowerCase())) continue;
+        const exePath = findMainGameExe(fullDir);
+        if (!exePath) continue;
+        seenDirs.add(fullDir.toLowerCase());
+        games.push({
+          id: `riot-${d.name}`,
+          name: d.name,
+          launcher: 'Xbox / Other',
+          installDir: fullDir,
+          exePath,
+          highPerfGpu: hasHighPerf(exePath),
+        });
+      }
+    } catch {}
+  }
+
+  return games.sort((a, b) => a.name.localeCompare(b.name, 'tr-TR'));
+}
+
+export async function getOptimizerState(): Promise<OptimizerState> {
+  const script = `
+    $ErrorActionPreference = 'SilentlyContinue'
+    $batt = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+    $enc = Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue | Select-Object -First 1
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    $gpu = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Basic Display' } | Select-Object -First 1
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue | Select-Object -First 1
+
+    $chassis = @($enc.ChassisTypes)
+    $laptopTypes = @(8,9,10,11,14,30,31,32)
+    $isLaptopChassis = ($chassis | Where-Object { $laptopTypes -contains [int]$_ }).Count -gt 0
+    $hasBatt = $batt.Count -gt 0
+    $isLaptop = $hasBatt -or $isLaptopChassis
+    $onAc = $true
+    $battPct = $null
+    if ($hasBatt) {
+      $b = $batt[0]
+      $battPct = if ($null -ne $b.EstimatedChargeRemaining) { [int]$b.EstimatedChargeRemaining } else { $null }
+      $onAc = ([int]$b.BatteryStatus -eq 2 -or [int]$b.BatteryStatus -eq 6 -or [int]$b.BatteryStatus -eq 7 -or [int]$b.BatteryStatus -eq 8)
+    }
+
+    $plansRaw = (powercfg /list) -join "\`n"
+
+    # Read tweaks live state
+    $gameMode = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\GameBar' -Name 'AutoGameModeEnabled' -ErrorAction Stop).AutoGameModeEnabled -eq 1 } catch { $true }
+    $hags = try { [int](Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers' -Name 'HwSchMode' -ErrorAction Stop).HwSchMode -eq 2 } catch { $false }
+    $classicCtx = Test-Path -LiteralPath 'HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32'
+    $noTelem = try { [int](Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection' -Name 'AllowTelemetry' -ErrorAction Stop).AllowTelemetry -eq 0 } catch { $false }
+    $noBing = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer' -Name 'DisableSearchBoxSuggestions' -ErrorAction Stop).DisableSearchBoxSuggestions -eq 1 } catch { $false }
+    $noBg = try { [int](Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications' -Name 'GlobalUserDisabled' -ErrorAction Stop).GlobalUserDisabled -eq 1 } catch { $false }
+
+    # Read DirectX UserGpuPreferences
+    $gpuPrefs = @{}
+    $gpPath = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
+    if (Test-Path -LiteralPath $gpPath) {
+      $props = Get-ItemProperty -LiteralPath $gpPath -ErrorAction SilentlyContinue
+      if ($props) {
+        foreach ($p in $props.PSObject.Properties) {
+          if ($p.Name -in @('PSPath','PSParentPath','PSChildName','PSDrive','PSProvider')) { continue }
+          $gpuPrefs[$p.Name] = [string]$p.Value
+        }
+      }
+    }
+
+    [PSCustomObject]@{
+      isLaptop = [bool]$isLaptop
+      hasBattery = [bool]$hasBatt
+      onAcPower = [bool]$onAc
+      batteryPercent = $battPct
+      cpuModel = if ($cpu) { ([string]$cpu.Name).Trim() } else { 'Bilinmiyor' }
+      cpuCores = if ($cpu) { [int]$cpu.NumberOfLogicalProcessors } else { 0 }
+      gpuName = if ($gpu) { ([string]$gpu.Name).Trim() } else { 'Standart Ekran Bağdaştırıcısı' }
+      ramTotalGb = if ($cs) { [math]::Round([double]$cs.TotalPhysicalMemory / 1GB, 1) } else { 0 }
+      plansRaw = $plansRaw
+      tweaks = @{
+        gameMode = [bool]$gameMode
+        hags = [bool]$hags
+        classicContextMenu = [bool]$classicCtx
+        disableTelemetry = [bool]$noTelem
+        disableBingSearch = [bool]$noBing
+        disableBgApps = [bool]$noBg
+      }
+      gpuPrefs = $gpuPrefs
+    } | ConvertTo-Json -Depth 4 -Compress
+  `;
+
+  const res = await runPowerShell(script, { timeoutMs: 20000 });
+  const raw = parsePsJson<{
+    isLaptop: boolean;
+    hasBattery: boolean;
+    onAcPower: boolean;
+    batteryPercent: number | null;
+    cpuModel: string;
+    cpuCores: number;
+    gpuName: string;
+    ramTotalGb: number;
+    plansRaw: string;
+    tweaks: Record<string, boolean>;
+    gpuPrefs: Record<string, string>;
+  } | null>(res.stdout, null);
+
+  const isLaptop = Boolean(raw?.isLaptop);
+  const onAcPower = raw?.onAcPower ?? true;
+  const recommendedPlan: HardwareProfile['recommendedPlan'] = isLaptop
+    ? onAcPower
+      ? 'balanced'
+      : 'saver'
+    : 'ultimate';
+  const recommendationText = isLaptop
+    ? onAcPower
+      ? 'Laptop prize bağlı algılandı: Termal ve sessizlik dengesi için Dengeli (oyunlarda Yüksek Performans) önerilir.'
+      : 'Laptop pilde çalışıyor: Pil ömrünü uzatmak için Güç Tasarrufu ve arka plan uygulaması kısıtlama önerilir.'
+    : 'Masaüstü sistem algılandı: Maksimum FPS ve düşük gecikme için Nihai Performans + Oyun Modu + HAGS önerilir.';
+
+  const powerPlans: PowerPlanInfo[] = [];
+  const lines = String(raw?.plansRaw || '').split(/\r?\n/);
+  for (const line of lines) {
+    const m = line.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s+\(([^)]+)\)\s*(\*)?/i);
+    if (!m) continue;
+    powerPlans.push({
+      guid: m[1].toLowerCase(),
+      name: m[2].trim(),
+      active: Boolean(m[3]),
+      mode: classifyPowerPlan(m[1], m[2]),
+    });
+  }
+
+  const tweakState = raw?.tweaks || {};
+  const tweaks: WindowsTweakItem[] = TWEAK_DEFS.map((def) => ({
+    ...def,
+    enabled: Boolean(tweakState[def.id]),
+  }));
+
+  const games = scanInstalledGames(raw?.gpuPrefs || {});
+
+  return {
+    profile: {
+      formFactor: isLaptop ? 'laptop' : 'desktop',
+      hasBattery: Boolean(raw?.hasBattery),
+      onAcPower,
+      batteryPercent: raw?.batteryPercent ?? null,
+      cpuModel: raw?.cpuModel || 'Bilinmiyor',
+      cpuCores: raw?.cpuCores || 0,
+      gpuName: raw?.gpuName || 'Bilinmiyor',
+      ramTotalGb: raw?.ramTotalGb || 0,
+      recommendedPlan,
+      recommendationText,
+    },
+    powerPlans,
+    tweaks,
+    games,
+  };
+}
+
+export async function setPowerPlan(
+  mode: 'ultimate' | 'high' | 'balanced' | 'saver'
+): Promise<{ success: boolean; message: string }> {
+  const script = `
+    $mode = '${mode}'
+    $list = (powercfg /list) -join "\`n"
+    $targetGuid = ''
+    if ($mode -eq 'ultimate') {
+      if ($list -match '([0-9a-fA-F-]{36})\\s+\\([^)]*(Ultimate|Nihai)[^)]*\\)') {
+        $targetGuid = $matches[1]
+      } else {
+        $dup = (powercfg -duplicatescheme ${ULTIMATE_GUID} 2>&1) -join ' '
+        if ($dup -match '([0-9a-fA-F-]{36})') { $targetGuid = $matches[1] } else { $targetGuid = '${HIGH_GUID}' }
+      }
+    } elseif ($mode -eq 'high') {
+      $targetGuid = '${HIGH_GUID}'
+    } elseif ($mode -eq 'balanced') {
+      $targetGuid = '${BALANCED_GUID}'
+    } else {
+      $targetGuid = '${SAVER_GUID}'
+    }
+    powercfg /setactive $targetGuid 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+      Write-Output "OK:$targetGuid"
+    } else {
+      Write-Error "Güç planı etkinleştirilemedi ($targetGuid)"
+      exit 1
+    }
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 12000 });
+  if (res.code === 0 && res.stdout.includes('OK:')) {
+    const names: Record<string, string> = {
+      ultimate: 'Nihai Performans',
+      high: 'Yüksek Performans',
+      balanced: 'Dengeli',
+      saver: 'Güç Tasarrufu',
+    };
+    return { success: true, message: `${names[mode]} güç planı etkinleştirildi.` };
+  }
+  return {
+    success: false,
+    message: (res.stderr || res.stdout).trim() || 'Güç planı değiştirilemedi (Yönetici izni gerekebilir).',
+  };
+}
+
+export async function setWindowsTweak(
+  id: string,
+  enabled: boolean
+): Promise<{ success: boolean; error?: string; requiresReboot?: boolean }> {
+  let script = '';
+  let requiresReboot = false;
+  switch (id) {
+    case 'gameMode':
+      script = `
+        $p = 'HKCU:\\Software\\Microsoft\\GameBar'
+        if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
+        Set-ItemProperty -LiteralPath $p -Name 'AutoGameModeEnabled' -Value ${enabled ? 1 : 0} -Type DWord -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'hags':
+      requiresReboot = true;
+      script = `
+        $p = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers'
+        Set-ItemProperty -LiteralPath $p -Name 'HwSchMode' -Value ${enabled ? 2 : 1} -Type DWord -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'classicContextMenu':
+      requiresReboot = false;
+      script = enabled
+        ? `
+          $p = 'HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32'
+          New-Item -Path $p -Force | Out-Null
+          Set-ItemProperty -LiteralPath $p -Name '(Default)' -Value '' -ErrorAction Stop
+          Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+          Write-Output 'OK'
+        `
+        : `
+          $p = 'HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
+          if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop }
+          Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+          Write-Output 'OK'
+        `;
+      break;
+    case 'disableTelemetry':
+      script = `
+        $p = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection'
+        if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
+        ${
+          enabled
+            ? `Set-ItemProperty -LiteralPath $p -Name 'AllowTelemetry' -Value 0 -Type DWord -ErrorAction Stop`
+            : `Remove-ItemProperty -LiteralPath $p -Name 'AllowTelemetry' -ErrorAction SilentlyContinue`
+        }
+        Write-Output 'OK'
+      `;
+      break;
+    case 'disableBingSearch':
+      script = `
+        $p = 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer'
+        if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
+        Set-ItemProperty -LiteralPath $p -Name 'DisableSearchBoxSuggestions' -Value ${enabled ? 1 : 0} -Type DWord -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    case 'disableBgApps':
+      script = `
+        $p = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications'
+        if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
+        Set-ItemProperty -LiteralPath $p -Name 'GlobalUserDisabled' -Value ${enabled ? 1 : 0} -Type DWord -ErrorAction Stop
+        Write-Output 'OK'
+      `;
+      break;
+    default:
+      return { success: false, error: 'Geçersiz optimizasyon ayarı.' };
+  }
+
+  const res = await runPowerShell(script, { timeoutMs: 12000 });
+  if (res.code === 0 && res.stdout.includes('OK')) {
+    return { success: true, requiresReboot };
+  }
+  return {
+    success: false,
+    error: (res.stderr || res.stdout).trim() || 'Ayar değiştirilemedi (Yönetici izni gerekebilir).',
+  };
+}
+
+export async function setGameGpuPreference(
+  exePath: string,
+  highPerf: boolean
+): Promise<{ success: boolean; error?: string }> {
+  if (!exePath || !fs.existsSync(exePath)) {
+    return { success: false, error: 'Oyun yürütülebilir dosyası bulunamadı.' };
+  }
+  const escaped = escapePsString(exePath);
+  const script = highPerf
+    ? `
+      $p = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
+      if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
+      Set-ItemProperty -LiteralPath $p -Name '${escaped}' -Value 'GpuPreference=2;' -Type String -ErrorAction Stop
+      Write-Output 'OK'
+    `
+    : `
+      $p = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
+      if (Test-Path $p) { Remove-ItemProperty -LiteralPath $p -Name '${escaped}' -ErrorAction SilentlyContinue }
+      Write-Output 'OK'
+    `;
+  const res = await runPowerShell(script, { timeoutMs: 10000 });
+  if (res.code === 0 && res.stdout.includes('OK')) {
+    return { success: true };
+  }
+  return { success: false, error: res.stderr.trim() || 'GPU tercihi kaydedilemedi.' };
+}

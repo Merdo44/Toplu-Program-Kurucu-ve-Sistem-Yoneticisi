@@ -1,0 +1,424 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  BatteryCharging,
+  Cpu,
+  Gamepad2,
+  Gauge,
+  Laptop,
+  Loader2,
+  Monitor,
+  RefreshCw,
+  Shield,
+  Sliders,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
+import { DetectedGame, OptimizerState, WindowsTweakItem } from '../types/smp';
+import { useApp } from '../context/AppContext';
+import { AppIcon } from '../components/AppIcon';
+
+const POWER_CARDS: Array<{
+  mode: 'ultimate' | 'high' | 'balanced' | 'saver';
+  title: string;
+  desc: string;
+  accent: string;
+  Icon: React.FC<{ className?: string }>;
+}> = [
+  {
+    mode: 'ultimate',
+    title: 'Nihai Performans',
+    desc: 'Masaüstü oyun ve iş istasyonu için sıfır gecikmeli maksimum saat hızı.',
+    accent: 'text-rose-400',
+    Icon: Zap,
+  },
+  {
+    mode: 'high',
+    title: 'Yüksek Performans',
+    desc: 'Güçlü FPS ve hızlı yanıt, laptop prizdeyken ideal.',
+    accent: 'text-amber-400',
+    Icon: Gauge,
+  },
+  {
+    mode: 'balanced',
+    title: 'Dengeli',
+    desc: 'Sıcaklık, ses ve performans arasında otomatik denge.',
+    accent: 'text-sky-400',
+    Icon: Sliders,
+  },
+  {
+    mode: 'saver',
+    title: 'Güç Tasarrufu',
+    desc: 'Laptop pil ömrünü uzatmak ve fan gürültüsünü düşürmek için.',
+    accent: 'text-emerald-400',
+    Icon: BatteryCharging,
+  },
+];
+
+export const OptimizerPage: React.FC = () => {
+  const { pushToast } = useApp();
+  const [state, setState] = useState<OptimizerState | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const [busyTweak, setBusyTweak] = useState<string | null>(null);
+  const [busyGame, setBusyGame] = useState<string | null>(null);
+  const [optimizingAll, setOptimizingAll] = useState(false);
+
+  const load = useCallback(
+    async (notify = false) => {
+      if (!window.smp?.optimizer) return;
+      setLoading(true);
+      try {
+        const res = await window.smp.optimizer.state();
+        setState(res);
+        if (notify) pushToast('Optimizasyon verileri yenilendi', 'success');
+      } catch {
+        pushToast('Optimizasyon verileri okunamadı', 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [pushToast]
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const activePlanMode = state?.powerPlans.find((p) => p.active)?.mode ?? null;
+
+  const handleSetPlan = async (mode: 'ultimate' | 'high' | 'balanced' | 'saver') => {
+    if (!window.smp?.optimizer) return;
+    setBusyPlan(mode);
+    try {
+      const res = await window.smp.optimizer.setPowerPlan(mode);
+      if (res.success) {
+        pushToast('Güç planı güncellendi', 'success', res.message);
+        await load();
+      } else {
+        pushToast('Güç planı değiştirilemedi', 'warning', res.message);
+      }
+    } finally {
+      setBusyPlan(null);
+    }
+  };
+
+  const handleToggleTweak = async (tweak: WindowsTweakItem) => {
+    if (!window.smp?.optimizer) return;
+    const next = !tweak.enabled;
+    setBusyTweak(tweak.id);
+    try {
+      const res = await window.smp.optimizer.setTweak(tweak.id, next);
+      if (res.success) {
+        setState((prev) =>
+          prev
+            ? {
+                ...prev,
+                tweaks: prev.tweaks.map((t) =>
+                  t.id === tweak.id ? { ...t, enabled: next } : t
+                ),
+              }
+            : prev
+        );
+        pushToast(
+          next ? `${tweak.title} açıldı` : `${tweak.title} kapatıldı`,
+          'success',
+          res.requiresReboot ? 'Etkisi için bilgisayarınızı yeniden başlatın.' : undefined
+        );
+      } else {
+        pushToast('Değişiklik uygulanamadı', 'warning', res.error);
+      }
+    } finally {
+      setBusyTweak(null);
+    }
+  };
+
+  const handleToggleGameGpu = async (game: DetectedGame) => {
+    if (!window.smp?.optimizer) return;
+    const next = !game.highPerfGpu;
+    setBusyGame(game.id);
+    try {
+      const res = await window.smp.optimizer.setGameGpu(game.exePath, next);
+      if (res.success) {
+        setState((prev) =>
+          prev
+            ? {
+                ...prev,
+                games: prev.games.map((g) =>
+                  g.id === game.id ? { ...g, highPerfGpu: next } : g
+                ),
+              }
+            : prev
+        );
+        pushToast(
+          next ? 'Yüksek Performans GPU atandı' : 'Varsayılan GPU geri yüklendi',
+          'success',
+          game.name
+        );
+      } else {
+        pushToast('GPU tercihi değiştirilemedi', 'warning', res.error);
+      }
+    } finally {
+      setBusyGame(null);
+    }
+  };
+
+  const handleOptimizeAllGames = async () => {
+    if (!window.smp?.optimizer || !state || state.games.length === 0) return;
+    setOptimizingAll(true);
+    let count = 0;
+    try {
+      for (const g of state.games) {
+        if (!g.highPerfGpu) {
+          const res = await window.smp.optimizer.setGameGpu(g.exePath, true);
+          if (res.success) count++;
+        }
+      }
+      pushToast(
+        'Oyun GPU optimizasyonu tamamlandı',
+        'success',
+        count > 0 ? `${count} oyun Yüksek Performans GPU'ya ayarlandı.` : 'Tüm oyunlar zaten optimize edilmiş.'
+      );
+      await load();
+    } finally {
+      setOptimizingAll(false);
+    }
+  };
+
+  const profile = state?.profile;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2.5">
+            <Gauge className="w-6 h-6 text-blue-400" />
+            <span>Optimizasyon & Oyun Merkezi</span>
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
+            Masaüstü / Laptop donanımına göre güç planı, Windows hızlandırma ayarları ve oyun GPU önceliklendirmesi
+          </p>
+        </div>
+        <button
+          onClick={() => load(true)}
+          disabled={loading}
+          className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Yenile
+        </button>
+      </div>
+
+      {/* Hardware Profile Banner */}
+      {profile && (
+        <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 border border-blue-500/25">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="w-11 h-11 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center shrink-0 text-blue-400">
+              {profile.formFactor === 'laptop' ? (
+                <Laptop className="w-5 h-5" />
+              ) : (
+                <Monitor className="w-5 h-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold flex flex-wrap items-center gap-2">
+                <span>
+                  {profile.formFactor === 'laptop' ? 'Laptop / Dizüstü Profili' : 'Masaüstü PC Profili'}
+                </span>
+                {profile.hasBattery && profile.batteryPercent !== null && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                    Pil: %{profile.batteryPercent} · {profile.onAcPower ? 'Prizde' : 'Pilde'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                {profile.recommendationText}
+              </p>
+              <div className="text-[11px] font-mono text-[var(--text-muted)] mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span className="inline-flex items-center gap-1">
+                  <Cpu className="w-3 h-3" /> {profile.cpuModel} ({profile.cpuCores}T)
+                </span>
+                <span>{profile.gpuName}</span>
+                <span>{profile.ramTotalGb} GB RAM</span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={() => handleSetPlan(profile.recommendedPlan)}
+            disabled={busyPlan !== null}
+            className="px-4 py-2 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Önerilen Planı Uygula
+          </button>
+        </div>
+      )}
+
+      {/* Power Plans */}
+      <div>
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
+          Güç & Pil Planları
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {POWER_CARDS.map((card) => {
+            const isActive = activePlanMode === card.mode;
+            const isRec = profile?.recommendedPlan === card.mode;
+            const isBusy = busyPlan === card.mode;
+            return (
+              <button
+                key={card.mode}
+                onClick={() => handleSetPlan(card.mode)}
+                disabled={busyPlan !== null}
+                className={`glass-card rounded-2xl p-4 text-left transition border ${
+                  isActive
+                    ? 'border-blue-500/60 bg-blue-500/10'
+                    : 'hover:border-blue-500/35'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <card.Icon className={`w-5 h-5 ${card.accent}`} />
+                  <div className="flex items-center gap-1">
+                    {isRec && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                        Önerilen
+                      </span>
+                    )}
+                    {isActive && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                        Aktif
+                      </span>
+                    )}
+                    {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
+                  </div>
+                </div>
+                <div className="text-sm font-semibold">{card.title}</div>
+                <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
+                  {card.desc}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Reversible Windows Tweaks */}
+      <div>
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
+          Geri Alınabilir Windows Ayarları
+        </h2>
+        <div className="glass-card rounded-2xl divide-y divide-[var(--border-subtle)] overflow-hidden">
+          {loading && !state ? (
+            <div className="p-8 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
+              <Loader2 className="w-4 h-4 animate-spin" /> Ayarlar okunuyor...
+            </div>
+          ) : (
+            (state?.tweaks || []).map((tweak) => (
+              <div
+                key={tweak.id}
+                className="p-4 flex items-center justify-between gap-4 hover:bg-white/[0.02] transition"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
+                    <span>{tweak.title}</span>
+                    {tweak.requiresAdmin && (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                        <Shield className="w-2.5 h-2.5" /> Yönetici
+                      </span>
+                    )}
+                    {tweak.requiresReboot && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/30">
+                        Yeniden Başlatma
+                      </span>
+                    )}
+                    {busyTweak === tweak.id && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{tweak.description}</p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={tweak.enabled}
+                  disabled={busyTweak !== null}
+                  onClick={() => handleToggleTweak(tweak)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 ${
+                    tweak.enabled
+                      ? 'bg-emerald-500 border-emerald-400'
+                      : 'bg-slate-600/60 border-white/15'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                      tweak.enabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Installed Games GPU Tuning */}
+      <div>
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+            <Gamepad2 className="w-3.5 h-3.5" />
+            <span>Yüklü Oyunlar & GPU Önceliği ({state?.games.length ?? 0})</span>
+          </h2>
+          {state && state.games.length > 0 && (
+            <button
+              onClick={handleOptimizeAllGames}
+              disabled={optimizingAll}
+              className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+            >
+              {optimizingAll && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Tüm Oyunları Optimize Et
+            </button>
+          )}
+        </div>
+
+        <div className="glass-card rounded-2xl overflow-hidden divide-y divide-[var(--border-subtle)]">
+          {!state || state.games.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+              Steam, Epic Games veya Riot kütüphanesinde yüklü oyun algılanmadı.
+            </div>
+          ) : (
+            state.games.map((g) => (
+              <div
+                key={g.id}
+                className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-white/5 transition"
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <AppIcon name={g.name} exePath={g.exePath} size="md" />
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold truncate">{g.name}</div>
+                    <div className="text-[11px] text-[var(--text-muted)] truncate">
+                      {g.launcher} · <span className="font-mono">{g.exePath}</span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleToggleGameGpu(g)}
+                  disabled={busyGame === g.id}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border shrink-0 transition ${
+                    g.highPerfGpu
+                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                      : 'glass-card hover:border-blue-500/40'
+                  }`}
+                >
+                  {busyGame === g.id
+                    ? 'Kaydediliyor...'
+                    : g.highPerfGpu
+                    ? 'Yüksek Performans GPU ✓'
+                    : 'GPU Önceliği Ver'}
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

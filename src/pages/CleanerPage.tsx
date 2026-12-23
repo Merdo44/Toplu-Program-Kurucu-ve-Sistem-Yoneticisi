@@ -15,7 +15,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { CleanerScanReport } from '../types/smp';
+import { CleanerScanReport, LargeFileEntry } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 
@@ -28,6 +28,43 @@ export const CleanerPage: React.FC = () => {
   const [scanning, setScanning] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [lastFreed, setLastFreed] = useState<number | null>(null);
+  const [largeFiles, setLargeFiles] = useState<LargeFileEntry[]>([]);
+  const [scanningLarge, setScanningLarge] = useState(false);
+  const [trashingPath, setTrashingPath] = useState<string | null>(null);
+
+  const handleScanLargeFiles = async () => {
+    if (!window.smp?.cleaner) return;
+    setScanningLarge(true);
+    try {
+      const files = await window.smp.cleaner.scanLargeFiles(100);
+      setLargeFiles(Array.isArray(files) ? files : []);
+      pushToast(
+        'Büyük dosya taraması tamamlandı',
+        'success',
+        `${Array.isArray(files) ? files.length : 0} dosya bulundu (100 MB+).`
+      );
+    } catch {
+      pushToast('Büyük dosya taraması başarısız', 'error');
+    } finally {
+      setScanningLarge(false);
+    }
+  };
+
+  const handleTrashLargeFile = async (file: LargeFileEntry) => {
+    if (!window.smp?.cleaner) return;
+    setTrashingPath(file.path);
+    try {
+      const res = await window.smp.cleaner.trashFile(file.path);
+      if (res.success) {
+        setLargeFiles((prev) => prev.filter((f) => f.path !== file.path));
+        pushToast('Geri Dönüşüm Kutusuna taşındı', 'success', file.name);
+      } else {
+        pushToast('Taşınamadı', 'warning', res.error);
+      }
+    } finally {
+      setTrashingPath(null);
+    }
+  };
 
   const safeCategories = useMemo(
     () => (Array.isArray(report?.categories) ? report!.categories : []),
@@ -438,6 +475,80 @@ export const CleanerPage: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* Large File Finder (100 MB+) */}
+      <div className="glass-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-display font-bold flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-rose-400" />
+              <span>Büyük Dosyalar (100 MB+)</span>
+            </h2>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              Masaüstü, İndirilenler, Belgeler, Videolar ve Temp içindeki yer kaplayan dosyaları bulup güvenle Geri Dönüşüm Kutusuna taşıyın
+            </p>
+          </div>
+          <button
+            onClick={handleScanLargeFiles}
+            disabled={scanningLarge}
+            className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-rose-500/40 disabled:opacity-50 transition"
+          >
+            {scanningLarge ? <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400" /> : <Search className="w-3.5 h-3.5" />}
+            {scanningLarge ? 'Taranıyor...' : 'Büyük Dosyaları Tara'}
+          </button>
+        </div>
+
+        {largeFiles.length > 0 && (() => {
+          const maxFileBytes = Math.max(...largeFiles.map((f) => f.sizeBytes), 1);
+          return (
+            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+              {largeFiles.map((f) => {
+                const pct = Math.max(4, Math.round((f.sizeBytes / maxFileBytes) * 100));
+                return (
+                  <div key={f.path} className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold truncate">{f.name}</div>
+                        <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">{f.path}</div>
+                      </div>
+                      <span className="text-xs font-bold font-mono text-rose-600 dark:text-rose-300 tabular-nums shrink-0">
+                        {formatBytes(f.sizeBytes)}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => window.smp?.cleaner.revealFile(f.path)}
+                          title="Klasörde Aç"
+                          className="glass-card p-1.5 rounded-lg hover:border-blue-500/40 transition"
+                        >
+                          <FolderOpen className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleTrashLargeFile(f)}
+                          disabled={trashingPath === f.path}
+                          title="Geri Dönüşüm Kutusuna Taşı"
+                          className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-600 dark:text-rose-300 disabled:opacity-50 transition"
+                        >
+                          {trashingPath === f.path ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </div>
     </div>
   );
 };

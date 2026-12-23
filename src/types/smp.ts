@@ -369,12 +369,104 @@ export interface DiskHealthInfo {
   note?: string;
 }
 
+export interface LargeFileEntry {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  drive: string;
+  modifiedAt: string;
+}
+
+export interface HardwareProfile {
+  formFactor: 'desktop' | 'laptop';
+  hasBattery: boolean;
+  onAcPower: boolean;
+  batteryPercent: number | null;
+  cpuModel: string;
+  cpuCores: number;
+  gpuName: string;
+  ramTotalGb: number;
+  recommendedPlan: 'ultimate' | 'high' | 'balanced' | 'saver';
+  recommendationText: string;
+}
+
+export interface PowerPlanInfo {
+  guid: string;
+  name: string;
+  active: boolean;
+  mode: 'ultimate' | 'high' | 'balanced' | 'saver' | 'custom';
+}
+
+export interface WindowsTweakItem {
+  id: string;
+  title: string;
+  description: string;
+  category: 'gaming' | 'privacy' | 'ui';
+  enabled: boolean;
+  requiresAdmin: boolean;
+  requiresReboot?: boolean;
+}
+
+export interface DetectedGame {
+  id: string;
+  name: string;
+  launcher: 'Steam' | 'Epic Games' | 'Xbox / Other';
+  installDir: string;
+  exePath: string;
+  highPerfGpu: boolean;
+}
+
+export interface OptimizerState {
+  profile: HardwareProfile;
+  powerPlans: PowerPlanInfo[];
+  tweaks: WindowsTweakItem[];
+  games: DetectedGame[];
+}
+
+export type DnsPreset = 'auto' | 'cloudflare' | 'google' | 'adguard' | 'quad9';
+export type RepairTool = 'flushdns' | 'winsock' | 'sfc' | 'dism' | 'restorePoint';
+
+export interface DnsStatus {
+  adapterName: string;
+  interfaceDescription: string;
+  dnsServers: string[];
+  activePreset: DnsPreset | 'custom';
+}
+
+export interface PingTargetResult {
+  id: string;
+  label: string;
+  host: string;
+  avgMs: number | null;
+  status: 'good' | 'fair' | 'high' | 'offline';
+}
+
+export interface RestorePointInfo {
+  sequenceNumber: number;
+  description: string;
+  creationTime: string;
+}
+
+export interface NetworkAndRepairState {
+  dns: DnsStatus;
+  restorePoints: RestorePointInfo[];
+}
+
+export interface AppUpdateInfo {
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+}
+
 export type PageId =
   | 'dashboard'
   | 'catalog'
   | 'uninstaller'
   | 'cleaner'
   | 'diskHealth'
+  | 'optimizer'
+  | 'network'
   | 'security'
   | 'drivers'
   | 'startup'
@@ -431,6 +523,25 @@ declare global {
       cleaner: {
         scan: () => Promise<CleanerScanReport>;
         clean: (ids: string[]) => Promise<CleanExecutionResult>;
+        scanLargeFiles: (minSizeMb?: number) => Promise<LargeFileEntry[]>;
+        revealFile: (filePath: string) => Promise<boolean>;
+        trashFile: (filePath: string) => Promise<{ success: boolean; error?: string }>;
+      };
+      app: {
+        checkUpdate: () => Promise<AppUpdateInfo>;
+      };
+      optimizer: {
+        state: () => Promise<OptimizerState>;
+        setPowerPlan: (mode: 'ultimate' | 'high' | 'balanced' | 'saver') => Promise<{ success: boolean; message: string }>;
+        setTweak: (id: string, enabled: boolean) => Promise<{ success: boolean; error?: string; requiresReboot?: boolean }>;
+        setGameGpu: (exePath: string, highPerf: boolean) => Promise<{ success: boolean; error?: string }>;
+      };
+      network: {
+        state: () => Promise<NetworkAndRepairState>;
+        setDns: (adapterName: string, preset: DnsPreset) => Promise<{ success: boolean; error?: string }>;
+        pingSuite: () => Promise<PingTargetResult[]>;
+        runRepair: (tool: RepairTool) => Promise<{ success: boolean; message: string }>;
+        onLog: (cb: (line: string) => void) => () => void;
       };
       defender: {
         status: () => Promise<DefenderStatus>;

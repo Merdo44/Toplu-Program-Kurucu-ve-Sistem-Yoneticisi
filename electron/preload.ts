@@ -41,6 +41,34 @@ const api = {
   cleaner: {
     scan: () => ipcRenderer.invoke('cleaner:scan'),
     clean: (ids: string[]) => ipcRenderer.invoke('cleaner:clean', ids),
+    scanLargeFiles: (minSizeMb?: number) => ipcRenderer.invoke('cleaner:scanLargeFiles', minSizeMb),
+    revealFile: (filePath: string) => ipcRenderer.invoke('cleaner:revealFile', filePath),
+    trashFile: (filePath: string) => ipcRenderer.invoke('cleaner:trashFile', filePath),
+  },
+  app: {
+    checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
+  },
+  optimizer: {
+    state: () => ipcRenderer.invoke('optimizer:state'),
+    setPowerPlan: (mode: 'ultimate' | 'high' | 'balanced' | 'saver') =>
+      ipcRenderer.invoke('optimizer:setPowerPlan', mode),
+    setTweak: (id: string, enabled: boolean) =>
+      ipcRenderer.invoke('optimizer:setTweak', id, enabled),
+    setGameGpu: (exePath: string, highPerf: boolean) =>
+      ipcRenderer.invoke('optimizer:setGameGpu', exePath, highPerf),
+  },
+  network: {
+    state: () => ipcRenderer.invoke('network:state'),
+    setDns: (adapterName: string, preset: 'auto' | 'cloudflare' | 'google' | 'adguard' | 'quad9') =>
+      ipcRenderer.invoke('network:setDns', adapterName, preset),
+    pingSuite: () => ipcRenderer.invoke('network:pingSuite'),
+    runRepair: (tool: 'flushdns' | 'winsock' | 'sfc' | 'dism' | 'restorePoint') =>
+      ipcRenderer.invoke('network:runRepair', tool),
+    onLog: (cb: (line: string) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, line: string) => cb(line);
+      ipcRenderer.on('network:log', handler);
+      return () => ipcRenderer.removeListener('network:log', handler);
+    },
   },
   defender: {
     status: () => ipcRenderer.invoke('defender:status'),

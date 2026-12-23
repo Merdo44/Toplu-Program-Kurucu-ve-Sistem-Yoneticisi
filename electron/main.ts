@@ -10,7 +10,21 @@ import {
   runBatchOperation,
 } from './services/wingetService';
 import { getSystemTelemetry, isRunningAsAdmin, MonitorDetail } from './services/systemService';
-import { cleanSelectedCategories, scanCleanerCategories } from './services/cleanerService';
+import { cleanSelectedCategories, scanCleanerCategories, scanLargeFiles } from './services/cleanerService';
+import {
+  getOptimizerState,
+  setGameGpuPreference,
+  setPowerPlan,
+  setWindowsTweak,
+} from './services/optimizerService';
+import {
+  DnsPreset,
+  getNetworkAndRepairState,
+  RepairTool,
+  runPingSuite,
+  runRepairTool,
+  setDnsPreset,
+} from './services/networkService';
 import {
   cancelDefenderScan,
   DefenderSettingKey,
@@ -313,6 +327,100 @@ function registerIpcHandlers(): void {
   // Cleaner
   ipcMain.handle('cleaner:scan', () => scanCleanerCategories());
   ipcMain.handle('cleaner:clean', (_e, ids: string[]) => cleanSelectedCategories(ids));
+  ipcMain.handle('cleaner:scanLargeFiles', (_e, minSizeMb?: number) =>
+    scanLargeFiles(typeof minSizeMb === 'number' ? minSizeMb : 100)
+  );
+  ipcMain.handle('cleaner:revealFile', (_e, filePath: string) => {
+    if (typeof filePath === 'string' && filePath && fs.existsSync(filePath)) {
+      shell.showItemInFolder(filePath);
+      return true;
+    }
+    return false;
+  });
+  ipcMain.handle('cleaner:trashFile', async (_e, filePath: string) => {
+    try {
+      if (typeof filePath !== 'string' || !filePath || !fs.existsSync(filePath)) {
+        return { success: false, error: 'Dosya bulunamadı.' };
+      }
+      const norm = path.resolve(filePath).toLowerCase();
+      if (
+        norm.startsWith('c:\\windows\\') ||
+        norm.startsWith('c:\\program files\\') ||
+        norm.startsWith('c:\\program files (x86)\\')
+      ) {
+        return { success: false, error: 'Sistem klasöründeki dosyalar güvenlik nedeniyle silinemez.' };
+      }
+      await shell.trashItem(filePath);
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: (err as Error).message };
+    }
+  });
+
+  // App Update Checker (GitHub Releases)
+  ipcMain.handle('app:checkUpdate', async () => {
+    const currentVersion = app.getVersion();
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(
+        'https://api.github.com/repos/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest',
+        {
+          signal: ctrl.signal,
+          headers: { 'User-Agent': 'System-Manager-Pro' },
+        }
+      );
+      clearTimeout(timer);
+      if (!res.ok) {
+        return { hasUpdate: false, currentVersion, latestVersion: currentVersion, releaseUrl: '' };
+      }
+      const data = (await res.json()) as { tag_name?: string; html_url?: string };
+      const latestRaw = String(data.tag_name || '').replace(/^v/i, '').trim();
+      const parseVer = (v: string) => v.split('.').map((n) => parseInt(n, 10) || 0);
+      const curP = parseVer(currentVersion);
+      const latP = parseVer(latestRaw);
+      let hasUpdate = false;
+      for (let i = 0; i < 3; i++) {
+        if ((latP[i] || 0) > (curP[i] || 0)) {
+          hasUpdate = true;
+          break;
+        }
+        if ((latP[i] || 0) < (curP[i] || 0)) break;
+      }
+      return {
+        hasUpdate,
+        currentVersion,
+        latestVersion: latestRaw || currentVersion,
+        releaseUrl:
+          data.html_url ||
+          'https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest',
+      };
+    } catch {
+      return { hasUpdate: false, currentVersion, latestVersion: currentVersion, releaseUrl: '' };
+    }
+  });
+
+  // Optimizer
+  ipcMain.handle('optimizer:state', () => getOptimizerState());
+  ipcMain.handle('optimizer:setPowerPlan', (_e, mode: 'ultimate' | 'high' | 'balanced' | 'saver') =>
+    setPowerPlan(mode)
+  );
+  ipcMain.handle('optimizer:setTweak', (_e, id: string, enabled: boolean) =>
+    setWindowsTweak(id, Boolean(enabled))
+  );
+  ipcMain.handle('optimizer:setGameGpu', (_e, exePath: string, highPerf: boolean) =>
+    setGameGpuPreference(exePath, Boolean(highPerf))
+  );
+
+  // Network & Repair
+  ipcMain.handle('network:state', () => getNetworkAndRepairState());
+  ipcMain.handle('network:setDns', (_e, adapterName: string, preset: DnsPreset) =>
+    setDnsPreset(adapterName, preset)
+  );
+  ipcMain.handle('network:pingSuite', () => runPingSuite());
+  ipcMain.handle('network:runRepair', (_e, tool: RepairTool) =>
+    runRepairTool(tool, (line) => mainWindow?.webContents.send('network:log', line))
+  );
 
   // Defender
   ipcMain.handle('defender:status', () => getDefenderStatus());

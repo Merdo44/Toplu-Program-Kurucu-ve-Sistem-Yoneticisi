@@ -503,3 +503,75 @@ export async function cleanSelectedCategories(ids: string[]): Promise<CleanExecu
         : [],
   };
 }
+
+export interface LargeFileEntry {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  drive: string;
+  modifiedAt: string;
+}
+
+export async function scanLargeFiles(minSizeMb = 100): Promise<LargeFileEntry[]> {
+  const minBytes = Math.max(10, Math.round(minSizeMb)) * 1024 * 1024;
+  const script = `
+    $ErrorActionPreference = 'SilentlyContinue'
+    $minBytes = [int64]${minBytes}
+    $roots = @(
+      [Environment]::GetFolderPath('Desktop'),
+      [Environment]::GetFolderPath('MyDocuments'),
+      [Environment]::GetFolderPath('MyVideos'),
+      (Join-Path $env:USERPROFILE 'Downloads'),
+      $env:TEMP
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+
+    $skipRe = '\\\\Windows(\\\\|$)|\\\\Program Files( \\(x86\\))?(\\\\|$)|\\\\ProgramData\\\\Microsoft(\\\\|$)|\\\\\\$Recycle\\.Bin(\\\\|$)|\\\\System Volume Information(\\\\|$)'
+    $seen = @{}
+    $found = @()
+
+    foreach ($r in $roots) {
+      Get-ChildItem -LiteralPath $r -File -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.Length -ge $minBytes -and $_.FullName -notmatch $skipRe } |
+        ForEach-Object {
+          $k = $_.FullName.ToLower()
+          if (-not $seen.ContainsKey($k)) {
+            $seen[$k] = $true
+            $found += [PSCustomObject]@{
+              name = $_.Name
+              path = $_.FullName
+              sizeBytes = [int64]$_.Length
+              drive = if ($_.FullName.Length -ge 2) { $_.FullName.Substring(0, 2).ToUpper() } else { 'C:' }
+              modifiedAt = $_.LastWriteTime.ToString('o')
+            }
+          }
+        }
+    }
+
+    # Also check top-level folders of secondary fixed drives
+    Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | ForEach-Object {
+      $d = "$($_.DeviceID)\\"
+      if ($d -ne 'C:\\' -and (Test-Path -LiteralPath $d)) {
+        Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue |
+          Where-Object { $_.Length -ge $minBytes } |
+          ForEach-Object {
+            $k = $_.FullName.ToLower()
+            if (-not $seen.ContainsKey($k)) {
+              $seen[$k] = $true
+              $found += [PSCustomObject]@{
+                name = $_.Name
+                path = $_.FullName
+                sizeBytes = [int64]$_.Length
+                drive = $_.FullName.Substring(0, 2).ToUpper()
+                modifiedAt = $_.LastWriteTime.ToString('o')
+              }
+            }
+          }
+      }
+    }
+
+    @($found | Sort-Object sizeBytes -Descending | Select-Object -First 30) | ConvertTo-Json -Compress
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 25000 });
+  const parsed = parsePsJson<LargeFileEntry[] | LargeFileEntry | null>(res.stdout, []);
+  return Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+}

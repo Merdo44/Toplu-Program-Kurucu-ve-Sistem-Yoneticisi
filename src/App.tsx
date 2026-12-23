@@ -15,6 +15,8 @@ import { CatalogPage } from './pages/CatalogPage';
 import { DeepUninstallerPage } from './pages/DeepUninstallerPage';
 import { CleanerPage } from './pages/CleanerPage';
 import { DiskHealthPage } from './pages/DiskHealthPage';
+import { OptimizerPage } from './pages/OptimizerPage';
+import { NetworkPage } from './pages/NetworkPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { DriversPage } from './pages/DriversPage';
 import { StartupPage } from './pages/StartupPage';
@@ -43,6 +45,10 @@ const Shell: React.FC = () => {
         return <CleanerPage />;
       case 'diskHealth':
         return <DiskHealthPage />;
+      case 'optimizer':
+        return <OptimizerPage />;
+      case 'network':
+        return <NetworkPage />;
       case 'security':
         return <SecurityPage />;
       case 'drivers':
