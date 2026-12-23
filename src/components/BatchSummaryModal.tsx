@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { QueueItem } from '../types/smp';
+import { AppIcon } from './AppIcon';
 
 export const BatchSummaryModal: React.FC = () => {
   const {
@@ -28,7 +29,14 @@ export const BatchSummaryModal: React.FC = () => {
       if (e.key === 'Escape') clearBatchSummary();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    const findCatalogApp = (id?: string, name?: string) =>
+    catalog.find(
+      (a) =>
+        (id && a.id === id) ||
+        (name && a.name.toLowerCase().trim() === name.toLowerCase().trim())
+    );
+
+  return () => window.removeEventListener('keydown', onKeyDown);
   }, [lastBatchSummary, clearBatchSummary]);
 
   if (!lastBatchSummary) return null;
@@ -113,6 +121,13 @@ export const BatchSummaryModal: React.FC = () => {
     clearBatchSummary();
   };
 
+  const findCatalogApp = (id?: string, name?: string) =>
+    catalog.find(
+      (a) =>
+        (id && a.id === id) ||
+        (name && a.name.toLowerCase().trim() === name.toLowerCase().trim())
+    );
+
   return (
     <div
       role="dialog"
@@ -174,15 +189,19 @@ export const BatchSummaryModal: React.FC = () => {
                 Başarılı ({succeeded.length})
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {succeeded.map((item, idx) => (
-                  <span
-                    key={`${item.id || item.name}-${idx}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium"
-                  >
-                    <CheckCircle2 className="w-3 h-3 shrink-0" />
-                    {item.name}
-                  </span>
-                ))}
+                {succeeded.map((item, idx) => {
+                  const matched = findCatalogApp(item.id, item.name);
+                  return (
+                    <span
+                      key={`${item.id || item.name}-${idx}`}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium"
+                    >
+                      <AppIcon name={item.name} catalogApp={matched} size="sm" />
+                      <span>{item.name}</span>
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -195,22 +214,26 @@ export const BatchSummaryModal: React.FC = () => {
                 Uyarı / Zaten Güncel ({warnings.length})
               </div>
               <div className="space-y-1.5">
-                {warnings.map((item, idx) => (
-                  <div
-                    key={`${item.id || item.name}-${idx}`}
-                    className="px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/30 text-amber-200 text-[11px]"
-                  >
-                    <div className="font-semibold flex items-center gap-1.5">
-                      <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />
-                      {item.name}
-                    </div>
-                    {item.reason && (
-                      <div className="text-[10px] text-amber-300/85 mt-0.5 leading-relaxed">
-                        {item.reason}
+                {warnings.map((item, idx) => {
+                  const matched = findCatalogApp(item.id, item.name);
+                  return (
+                    <div
+                      key={`${item.id || item.name}-${idx}`}
+                      className="px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/30 text-amber-200 text-[11px]"
+                    >
+                      <div className="font-semibold flex items-center gap-2">
+                        <AppIcon name={item.name} catalogApp={matched} size="sm" />
+                        <span className="truncate flex-1">{item.name}</span>
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       </div>
-                    )}
-                  </div>
-                ))}
+                      {item.reason && (
+                        <div className="text-[10px] text-amber-300/85 mt-1 leading-relaxed">
+                          {item.reason}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -223,29 +246,35 @@ export const BatchSummaryModal: React.FC = () => {
                 Başarısız ({failed.length})
               </div>
               <div className="space-y-1.5">
-                {failed.map((item, idx) => (
-                  <div
-                    key={`${item.id || item.name}-${idx}`}
-                    className="px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/30 text-rose-200 text-[11px]"
-                  >
-                    <div className="font-semibold flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 min-w-0 truncate">
-                        <XCircle className="w-3 h-3 text-rose-400 shrink-0" />
-                        <span className="truncate">{item.name}</span>
-                      </span>
-                      {item.exitCode !== undefined && item.exitCode !== '' && (
-                        <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/35 text-rose-300 shrink-0">
-                          Kod: {item.exitCode}
+                {failed.map((item, idx) => {
+                  const matched = findCatalogApp(item.id, item.name);
+                  return (
+                    <div
+                      key={`${item.id || item.name}-${idx}`}
+                      className="px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/30 text-rose-200 text-[11px]"
+                    >
+                      <div className="font-semibold flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 min-w-0 truncate">
+                          <AppIcon name={item.name} catalogApp={matched} size="sm" />
+                          <span className="truncate">{item.name}</span>
                         </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {item.exitCode !== undefined && item.exitCode !== '' && (
+                            <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/35 text-rose-300">
+                              Kod: {item.exitCode}
+                            </span>
+                          )}
+                          <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        </span>
+                      </div>
+                      {item.reason && (
+                        <div className="text-[10px] text-rose-300/90 mt-1 leading-relaxed">
+                          {item.reason}
+                        </div>
                       )}
                     </div>
-                    {item.reason && (
-                      <div className="text-[10px] text-rose-300/90 mt-0.5 leading-relaxed">
-                        {item.reason}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

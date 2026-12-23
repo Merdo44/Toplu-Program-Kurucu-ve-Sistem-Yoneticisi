@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v2.6.1
+# 🚀 System Manager Pro v2.7.0
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v2.6.1-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v2.7.0-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -60,16 +60,23 @@ En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Topl
 
 | Platform | Mimari | Kurulumlu | Taşınabilir (Kurulumsuz) | Arşiv |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.6.1-x64-Setup.exe` | `SystemManagerPro-2.6.1-x64-Portable.exe` | `SystemManagerPro-2.6.1-x64.zip` |
-| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.6.1-x86-Setup.exe` | `SystemManagerPro-2.6.1-x86-Portable.exe` | `SystemManagerPro-2.6.1-x86.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.6.1-mac-arm64.dmg` | — | `SystemManagerPro-2.6.1-mac-arm64.zip` |
-| **macOS** | Intel (`x64`) | `SystemManagerPro-2.6.1-mac-x64.dmg` | — | `SystemManagerPro-2.6.1-mac-x64.zip` |
+| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.7.0-x64-Setup.exe` | `SystemManagerPro-2.7.0-x64-Portable.exe` | `SystemManagerPro-2.7.0-x64.zip` |
+| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.7.0-x86-Setup.exe` | `SystemManagerPro-2.7.0-x86-Portable.exe` | `SystemManagerPro-2.7.0-x86.zip` |
+| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.7.0-mac-arm64.dmg` | — | `SystemManagerPro-2.7.0-mac-arm64.zip` |
+| **macOS** | Intel (`x64`) | `SystemManagerPro-2.7.0-mac-x64.dmg` | — | `SystemManagerPro-2.7.0-mac-x64.zip` |
 
 > **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde tüm paketleri otomatik derleyip yayınlar.
 
 ---
 
-## ✨ Neler Yeni? (v2.6.1)
+## ✨ Neler Yeni? (v2.7.0)
+
+- **🛍️ Microsoft Store `--architecture` Hatası Düzeltildi:** `Instagram` ve diğer Store uygulamalarının *"Paket bulunamadı"* hatası giderildi; `%100` doğrulanmış **147 uygulamalık** katalog.
+- **🧹 OBS Studio / Zen Browser / VLC Derin Temizlik Düzeltmesi:** 3+ harfli tokenlar, birleşik/tireli varyantlar, `LocalLow` ve `HKCU\SOFTWARE\Classes` taraması eklendi (`OBS` 3, `Zen` 3, `VLC` 2 kalıntı bulundu).
+- **🧠 Akıllı Kuyruk Butonları & Toggle `Kuyruk`:** Kurulu olmayan uygulamada yalnızca *Seçilenleri Kur* görünür; üstteki *Kuyruk* butonu tekrar basınca kapanır; *Özet* penceresinde uygulama logoları ve kaldırma sonrası **derin temizlik** seçeneği.
+- **✅ Gerçek Uçtan Uca (E2E) Doğrulama:** `PeaZip 11.4.0` kuruldu → `11.5.0`'a güncellendi → kaldırıldı → 2 kalıntı klasör bulundu ve temizlendi.
+
+### v2.6.1 Öne Çıkanlar
 
 - **⚡ Tam Görev Yöneticisi Başlangıç Desteği (`16 → 38`):** Kayıt Defteri ve Başlangıç Klasörüne ek olarak **UWP / Microsoft Store `StartupTask`** uygulamaları ve **Logon Zamanlanmış Görevler** eklendi; gereksiz *Kayıt Defteri* etiketleri temizlendi.
 - **🔢 Doğru Güncelleme Sayısı:** `Genel Bakış` üzerindeki *Bekleyen Güncelleme* sayısı artık `Program Kurucu`'daki *Tümünü Güncelle* sayısıyla birebir eşleşiyor.

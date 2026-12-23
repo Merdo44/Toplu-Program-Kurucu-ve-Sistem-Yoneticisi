@@ -847,6 +847,8 @@ export async function runBatchOperation(
 
     const item = items[i];
     const targetId = item.source === 'msstore' && item.storeId ? item.storeId : item.normalId || item.wingetId;
+    const isStoreId = /^(9[A-Z0-9]{11}|XP[A-Z0-9]{12})$/i.test(targetId);
+    const isStore = item.source === 'msstore' || isStoreId;
     const basePercent = Math.round((i / Math.max(total, 1)) * 100);
     const donePercent = Math.round(((i + 1) / Math.max(total, 1)) * 100);
 
@@ -897,14 +899,17 @@ export async function runBatchOperation(
     if (operation !== 'uninstall') {
       args.push('--accept-package-agreements');
     }
-    if (item.source === 'msstore') {
+    if (isStore) {
       args.push('--source', 'msstore');
     }
     if (item.version && isValidVersion(item.version) && operation === 'install') {
       args.push('--version', item.version);
     }
-    if (item.arch && ['x64', 'x86', 'arm64'].includes(item.arch) && operation === 'install') {
-      args.push('--architecture', item.arch);
+    const passedArch =
+      !isStore &&
+      Boolean(item.arch && ['x64', 'x86', 'arm64'].includes(item.arch) && operation === 'install');
+    if (passedArch) {
+      args.push('--architecture', item.arch!);
     }
 
     const shortcutSnapshot =
@@ -994,6 +999,112 @@ export async function runBatchOperation(
     let classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
 
     if (
+      operation === 'install' &&
+      !isStore &&
+      passedArch &&
+      classification.signedCode === -1978335212 &&
+      !batchCancelled
+    ) {
+      const retryMsg = '↻ Mimari filtresi olmadan yeniden deneniyor...';
+      onProgress({
+        operation,
+        status: 'item-log',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'pending',
+        itemPercent: 10,
+        percent: Math.min(99, Math.round(((i + 0.1) / Math.max(total, 1)) * 100)),
+        line: retryMsg,
+        lineTr: retryMsg,
+      });
+
+      const retryArgs = args.filter(
+        (arg, idx) => arg !== '--architecture' && args[idx - 1] !== '--architecture'
+      );
+
+      lastMeaningfulLine = '';
+      itemPercent = 10;
+      itemState = 'pending';
+      try {
+        res = await runCommand(winget, retryArgs, {
+          timeoutMs: 600000,
+          onProcess: (p) => {
+            activeBatchProcess = p;
+          },
+          onStdoutLine: (line) => {
+            if (isSpinnerLine(line)) return;
+            lastMeaningfulLine = line.trim();
+            const next = parseWingetLineProgress(line, itemPercent, itemState);
+            itemPercent = next.itemPercent;
+            itemState = next.itemState;
+            const overallPercent = Math.min(
+              99,
+              Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+            );
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              itemState,
+              itemPercent,
+              percent: overallPercent,
+              line,
+              lineTr: translateWingetLine(line),
+            });
+          },
+          onStderrLine: (line) => {
+            if (isSpinnerLine(line)) return;
+            lastMeaningfulLine = line.trim();
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              itemState,
+              itemPercent,
+              percent: Math.min(
+                99,
+                Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+              ),
+              line: `[STDERR] ${line}`,
+              lineTr: `[HATA] ${translateWingetLine(line)}`,
+            });
+          },
+        });
+      } finally {
+        activeBatchProcess = null;
+      }
+
+      if (batchCancelled) {
+        cleanupShortcutSnapshot(shortcutSnapshot);
+        const cancelLine = 'İşlem iptal edildi.';
+        onProgress({
+          operation,
+          status: 'cancelled',
+          currentIndex: i + 1,
+          total,
+          itemState: 'error',
+          percent: Math.round((i / Math.max(total, 1)) * 100),
+          line: cancelLine,
+          lineTr: cancelLine,
+          succeeded,
+          warnings,
+          failed,
+        });
+        return { succeeded, warnings, failed, cancelled: true };
+      }
+
+      classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+    }
+
+    if (
       operation === 'upgrade' &&
       (classification.signedCode === -1978335090 || classification.signedCode === -1978335184) &&
       !batchCancelled
@@ -1024,7 +1135,7 @@ export async function runBatchOperation(
         '--accept-source-agreements',
         '--disable-interactivity',
       ];
-      if (item.source === 'msstore') {
+      if (isStore) {
         retryArgs.push('--source', 'msstore');
       }
 

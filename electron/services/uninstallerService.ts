@@ -201,18 +201,66 @@ export async function scanProgramLeftovers(
   publisher: string,
   installLocation: string
 ): Promise<LeftoverItem[]> {
-  const rawTokens = `${appName}`
-    .replace(/\([^)]*\)/g, ' ')
-    .replace(/[0-9._\-]+/g, ' ')
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 4);
-
-  const blocked = new Set([
+  const genericWords = new Set([
     'microsoft', 'windows', 'system', 'program', 'files', 'update', 'installer', 'runtime',
-    'version', 'client', 'desktop', 'application', 'software', 'corporation', 'studio', 'viewer', 'setup', 'service', 'common',
+    'version', 'client', 'desktop', 'application', 'software', 'corporation', 'viewer', 'setup',
+    'service', 'common', 'browser', 'player', 'editor', 'app', 'pro', 'free', 'plus', 'home',
+    'media', 'tools', 'tool', 'launcher', 'inc', 'llc', 'ltd', 'gmbh', 'corp', 'the',
   ]);
-  const tokens = Array.from(new Set(rawTokens.filter((t) => !blocked.has(t.toLowerCase())))).slice(0, 3);
+  // Standalone-only exclusions so paired names like "OBS Studio" remain intact
+  const standaloneExcluded = new Set([...genericWords, 'studio']);
+
+  const cleanedApp = `${appName || ''}`
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b\d+(?:\.\d+)+\b/g, ' ')
+    .replace(/[^a-zA-Z0-9\s\-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+  const words = cleanedApp
+    .split(/[\s\-]+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+
+  const tokenSet = new Set<string>();
+
+  // 1. Full normalized name & paired variants (e.g. "obs studio", "obs-studio", "obsstudio")
+  if (cleanedApp.length >= 3 && !standaloneExcluded.has(cleanedApp)) {
+    const hasNonGeneric = words.some((w) => w.length >= 3 && !genericWords.has(w));
+    if (hasNonGeneric) {
+      tokenSet.add(cleanedApp);
+      if (words.length >= 2) {
+        const joined = words.join('');
+        const hyphenated = words.join('-');
+        if (joined.length >= 4) tokenSet.add(joined);
+        if (hyphenated.length >= 4) tokenSet.add(hyphenated);
+      }
+    }
+  }
+
+  // 2. Individual app tokens (length >= 3, excluding generic words & standalone 'studio')
+  for (const w of words) {
+    if (w.length >= 3 && !standaloneExcluded.has(w)) {
+      tokenSet.add(w);
+    }
+  }
+
+  // 3. Optional publisher token (length >= 4, non-generic)
+  if (publisher) {
+    const pubWords = `${publisher}`
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/[^a-zA-Z0-9\s\-]/g, ' ')
+      .toLowerCase()
+      .split(/[\s\-]+/)
+      .map((w) => w.trim())
+      .filter((w) => w.length >= 4 && !standaloneExcluded.has(w));
+    for (const pw of pubWords.slice(0, 1)) {
+      tokenSet.add(pw);
+    }
+  }
+
+  const tokens = Array.from(tokenSet).slice(0, 8);
   if (tokens.length === 0 && !installLocation) return [];
 
   const tokensLiteral = tokens.map((t) => `'${escapePsString(t)}'`).join(',');
@@ -224,53 +272,80 @@ export async function scanProgramLeftovers(
     $found = @()
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
+    function Test-LeftoverMatch {
+      param([string]$Name)
+      if (-not $Name) { return $false }
+      foreach ($tok in $tokens) {
+        if ($tok.Length -le 3) {
+          $escaped = [regex]::Escape($tok)
+          if ($Name -match "(?i)(^|[^a-zA-Z0-9])$escaped([^a-zA-Z0-9]|$)") { return $true }
+        } else {
+          if ($Name -like "*$tok*") { return $true }
+        }
+      }
+      return $false
+    }
+
     $roots = @(
       $env:APPDATA,
       $env:LOCALAPPDATA,
+      (Join-Path $env:USERPROFILE 'AppData\\LocalLow'),
       $env:PROGRAMDATA,
       'C:\\Program Files',
       'C:\\Program Files (x86)'
     )
 
     if ($instLoc -and (Test-Path -LiteralPath $instLoc) -and $instLoc.Length -gt 12) {
-      if ($seen.Add($instLoc)) {
-        $sz = 0.0
-        try { Get-ChildItem -LiteralPath $instLoc -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $sz += $_.Length } } catch {}
-        $found += [PSCustomObject]@{ type='folder'; path=$instLoc; sizeBytes=[math]::Round($sz) }
+      $lowInst = $instLoc.ToLower()
+      if (-not ($lowInst -match '\\\\microsoft(\\\\windows)?$' -or $lowInst -match '\\\\system32' -or $lowInst -in @('c:\\windows','c:\\program files','c:\\program files (x86)'))) {
+        if ($seen.Add($instLoc)) {
+          $sz = 0.0
+          try { Get-ChildItem -LiteralPath $instLoc -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $sz += $_.Length } } catch {}
+          $found += [PSCustomObject]@{ type='folder'; path=$instLoc; sizeBytes=[math]::Round($sz) }
+        }
       }
     }
 
+    $skipDirs = @('Microsoft','Windows','WindowsApps','Common Files','Package Cache','Packages','System32','SysWOW64')
     foreach ($r in $roots) {
       if (-not $r -or -not (Test-Path -LiteralPath $r)) { continue }
       Get-ChildItem -LiteralPath $r -Directory -ErrorAction SilentlyContinue | ForEach-Object {
         $dn = $_.Name
-        if ($dn -in @('Microsoft','Windows','WindowsApps','Common Files','Package Cache','Packages')) { return }
-        foreach ($tok in $tokens) {
-          if ($dn -like "*$tok*") {
-            if ($seen.Add($_.FullName)) {
-              $sz = 0.0
-              try { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $sz += $_.Length } } catch {}
-              $found += [PSCustomObject]@{ type='folder'; path=$_.FullName; sizeBytes=[math]::Round($sz) }
-            }
-            break
+        if ($dn -in $skipDirs) { return }
+        if (Test-LeftoverMatch $dn) {
+          if ($seen.Add($_.FullName)) {
+            $sz = 0.0
+            try { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $sz += $_.Length } } catch {}
+            $found += [PSCustomObject]@{ type='folder'; path=$_.FullName; sizeBytes=[math]::Round($sz) }
           }
         }
       }
     }
 
-    $regRoots = @('HKCU:\\SOFTWARE', 'HKLM:\\SOFTWARE', 'HKLM:\\SOFTWARE\\WOW6432Node')
+    $skipReg = @('Microsoft','Windows','Classes','Clients','Policies','RegisteredApplications','WOW6432Node','CLSID','TypeLib','Interface','DirectShow','Media Type','ODBC')
+    $regRoots = @('HKCU:\\SOFTWARE', 'HKLM:\\SOFTWARE', 'HKLM:\\SOFTWARE\\WOW6432Node', 'HKCU:\\SOFTWARE\\Classes')
     foreach ($rr in $regRoots) {
       if (-not (Test-Path -LiteralPath $rr)) { continue }
+      $isClasses = $rr -like '*\\Classes'
       Get-ChildItem -LiteralPath $rr -ErrorAction SilentlyContinue | ForEach-Object {
         $kn = $_.PSChildName
-        if ($kn -in @('Microsoft','Windows','Classes','Clients','Policies','RegisteredApplications')) { return }
-        foreach ($tok in $tokens) {
-          if ($kn -like "*$tok*") {
-            $rp = "$rr\\$kn"
-            if ($seen.Add($rp)) {
-              $found += [PSCustomObject]@{ type='registry'; path=$rp; sizeBytes=0 }
+        if ($kn -in $skipReg) { return }
+        $rp = "$rr\\$kn"
+        if (Test-LeftoverMatch $kn) {
+          if ($seen.Add($rp)) {
+            $found += [PSCustomObject]@{ type='registry'; path=$rp; sizeBytes=0 }
+          }
+        } elseif (-not $isClasses) {
+          # Check 2nd level for vendor-nested keys (e.g. HKCU:\\SOFTWARE\\Mozilla\\Zen)
+          Get-ChildItem -LiteralPath $rp -ErrorAction SilentlyContinue | ForEach-Object {
+            $subName = $_.PSChildName
+            if ($subName -in $skipReg) { return }
+            if (Test-LeftoverMatch $subName) {
+              $srp = "$rp\\$subName"
+              if ($seen.Add($srp)) {
+                $found += [PSCustomObject]@{ type='registry'; path=$srp; sizeBytes=0 }
+              }
             }
-            break
           }
         }
       }
@@ -315,10 +390,30 @@ export async function deleteLeftoverItems(items: LeftoverItem[]): Promise<{ dele
   if (items.length === 0) return { deletedCount: 0, freedBytes: 0 };
 
   const safeItems = items.filter((it) => {
-    const low = it.path.toLowerCase();
+    const low = it.path.toLowerCase().replace(/[\\/]+$/, '');
     if (low.length < 14) return false;
-    if (low === 'c:\\windows' || low === 'c:\\program files' || low === 'c:\\program files (x86)') return false;
-    if (low.includes('\\microsoft\\windows') || low.includes('\\system32')) return false;
+    if (
+      low === 'c:\\windows' ||
+      low === 'c:\\program files' ||
+      low === 'c:\\program files (x86)' ||
+      low === 'c:\\programdata' ||
+      low === 'hkcu:\\software' ||
+      low === 'hklm:\\software' ||
+      low === 'hklm:\\software\\wow6432node' ||
+      low === 'hkcu:\\software\\classes'
+    ) {
+      return false;
+    }
+    if (
+      low.includes('\\microsoft\\windows') ||
+      low.includes('\\system32') ||
+      low.includes('\\syswow64') ||
+      low.endsWith('\\appdata\\roaming') ||
+      low.endsWith('\\appdata\\local') ||
+      low.endsWith('\\appdata\\locallow')
+    ) {
+      return false;
+    }
     return true;
   });
 
@@ -326,7 +421,8 @@ export async function deleteLeftoverItems(items: LeftoverItem[]): Promise<{ dele
 
   const payload = JSON.stringify(safeItems).replace(/'/g, "''");
   const script = `
-    $items = @('${payload}' | ConvertFrom-Json)
+    $raw = '${payload}' | ConvertFrom-Json
+    $items = if ($raw -is [array]) { $raw } else { @($raw) }
     $deleted = 0; $freed = 0.0
     foreach ($it in $items) {
       try {

@@ -62,7 +62,11 @@ interface AppContextValue {
   itemProgressMap: Record<string, ItemProgressEntry>;
   lastBatchSummary: BatchSummary | null;
   clearBatchSummary: () => void;
-  runBatch: (operation: 'install' | 'upgrade' | 'uninstall', customItems?: QueueItem[]) => Promise<void>;
+  runBatch: (
+    operation: 'install' | 'upgrade' | 'uninstall',
+    customItems?: QueueItem[],
+    deepCleanAfterUninstall?: boolean
+  ) => Promise<void>;
   cancelBatch: () => Promise<void>;
   selectedDetailApp: CatalogApp | null;
   setSelectedDetailApp: (app: CatalogApp | null) => void;
@@ -94,6 +98,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const queueRef = useRef<QueueItem[]>([]);
   const activeBatchItemsRef = useRef<QueueItem[]>([]);
   const itemProgressMapRef = useRef<Record<string, ItemProgressEntry>>({});
+  const deepCleanRef = useRef(false);
+  const lastBatchAppsRef = useRef<CatalogApp[]>([]);
 
   useEffect(() => {
     queueRef.current = queue;
@@ -380,7 +386,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             failCount > 0 ? 'warning' : warnCount > 0 ? 'info' : 'success',
             parts.join(', ')
           );
+
+          if (deepCleanRef.current && cleanSucceeded.length > 0 && window.smp?.uninstaller) {
+            deepCleanRef.current = false;
+            const appsSnapshot = lastBatchAppsRef.current;
+            const succeededNames = new Set(cleanSucceeded.map((s) => s.name.toLowerCase().trim()));
+            const targetApps = appsSnapshot.filter((a) =>
+              succeededNames.has(a.name.toLowerCase().trim())
+            );
+            (async () => {
+              let totalDeleted = 0;
+              let totalFreed = 0;
+              for (const app of targetApps) {
+                try {
+                  const found = await window.smp!.uninstaller.scanLeftovers(
+                    app.name,
+                    app.publisher || '',
+                    app.exePath || ''
+                  );
+                  if (found && found.length > 0) {
+                    const res = await window.smp!.uninstaller.deleteLeftovers(found);
+                    totalDeleted += res?.deletedCount ?? 0;
+                    totalFreed += res?.freedBytes ?? 0;
+                  }
+                } catch {}
+              }
+              const formatBytes = (b: number) => {
+                if (b <= 0) return '0 B';
+                const units = ['B', 'KB', 'MB', 'GB'];
+                const i = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+                return `${(b / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+              };
+              pushToast(
+                'Derin temizlik tamamlandı',
+                totalDeleted > 0 ? 'success' : 'info',
+                totalDeleted > 0
+                  ? `${totalDeleted} kalıntı silindi (${formatBytes(totalFreed)} alan açıldı)`
+                  : 'Kaldırılan uygulamalara ait kalıntı bulunamadı.'
+              );
+            })();
+          } else {
+            deepCleanRef.current = false;
+          }
         } else {
+          deepCleanRef.current = false;
           pushToast('İşlem iptal edildi', 'warning');
         }
       }
@@ -493,7 +542,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const clearBatchSummary = useCallback(() => setLastBatchSummary(null), []);
 
   const runBatch = useCallback(
-    async (operation: 'install' | 'upgrade' | 'uninstall', customItems?: QueueItem[]) => {
+    async (
+      operation: 'install' | 'upgrade' | 'uninstall',
+      customItems?: QueueItem[],
+      deepCleanAfterUninstall = false
+    ) => {
       if (!window.smp) {
         pushToast('Electron ortamı gerekli', 'warning', 'Bu işlem masaüstü uygulamasında çalışır.');
         return;
@@ -506,6 +559,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (activePage !== 'catalog') {
         setQueueOpen(true);
       }
+      deepCleanRef.current = Boolean(operation === 'uninstall' && deepCleanAfterUninstall);
+      lastBatchAppsRef.current = target.map((t) => t.app);
       activeBatchItemsRef.current = target;
       const initialProgress: Record<string, ItemProgressEntry> = {};
       for (const q of target) {

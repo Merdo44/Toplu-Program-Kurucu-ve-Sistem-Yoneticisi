@@ -15,7 +15,7 @@ import {
 import { useApp } from '../context/AppContext';
 
 export const TitleBar: React.FC = () => {
-  const { settings, updateSettings, telemetry, queue, setQueueOpen, pushToast } = useApp();
+  const { settings, updateSettings, telemetry, queue, isQueueOpen, setQueueOpen, pushToast } = useApp();
   const [isMax, setIsMax] = useState(false);
 
   useEffect(() => {
@@ -41,7 +41,7 @@ export const TitleBar: React.FC = () => {
             System Manager Pro
           </span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20">
-            v2.6.1
+            v2.7.0
           </span>
         </div>
       </div>
@@ -70,7 +70,7 @@ export const TitleBar: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setQueueOpen(true)}
+          onClick={() => setQueueOpen(!isQueueOpen)}
           className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/25 hover:bg-blue-500/25 transition"
         >
           <ListChecks className="w-3.5 h-3.5" />

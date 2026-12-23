@@ -86,7 +86,13 @@ export const QueueDrawer: React.FC = () => {
     itemProgressMap,
     runBatch,
     cancelBatch,
+    isAppInstalled,
+    isAppUpgradable,
   } = useApp();
+
+  const notInstalledCount = queue.filter((q) => !isAppInstalled(q.app)).length;
+  const installedCount = queue.filter((q) => isAppInstalled(q.app)).length;
+  const upgradableCount = queue.filter((q) => isAppUpgradable(q.app)).length;
 
   const logContainerRef = useRef<HTMLDivElement>(null);
   const [confirmOp, setConfirmOp] = useState<ConfirmOperation | null>(null);
@@ -106,11 +112,11 @@ export const QueueDrawer: React.FC = () => {
 
   if (!isQueueOpen) return null;
 
-  const handleConfirmAction = () => {
+  const handleConfirmAction = (deepClean?: boolean) => {
     if (!confirmOp) return;
     const op = confirmOp;
     setConfirmOp(null);
-    runBatch(op);
+    runBatch(op, undefined, deepClean);
   };
 
   return (
@@ -314,29 +320,43 @@ export const QueueDrawer: React.FC = () => {
             </button>
           ) : (
             <>
-              <button
-                onClick={() => setConfirmOp('install')}
-                disabled={queue.length === 0}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-glow disabled:opacity-40 transition"
-              >
-                <Download className="w-4 h-4" /> Seçilenleri Kur ({queue.length})
-              </button>
-              <div className="grid grid-cols-2 gap-2">
+              {(notInstalledCount > 0 || queue.length === 0) && (
                 <button
-                  onClick={() => setConfirmOp('upgrade')}
+                  onClick={() => setConfirmOp('install')}
                   disabled={queue.length === 0}
-                  className="py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-glow disabled:opacity-40 transition"
                 >
-                  <ArrowUpCircle className="w-3.5 h-3.5" /> Güncelle
+                  <Download className="w-4 h-4" /> Seçilenleri Kur ({notInstalledCount})
                 </button>
+              )}
+              {queue.length > 0 && notInstalledCount === 0 && upgradableCount === 0 && (
                 <button
-                  onClick={() => setConfirmOp('uninstall')}
-                  disabled={queue.length === 0}
-                  className="py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
+                  onClick={() => setConfirmOp('install')}
+                  className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-medium flex items-center justify-center gap-1.5 transition"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Bilgisayardan Kaldır
+                  <Download className="w-3.5 h-3.5" /> Yeniden Kur ({queue.length})
                 </button>
-              </div>
+              )}
+              {(upgradableCount > 0 || installedCount > 0) && (
+                <div className={upgradableCount > 0 && installedCount > 0 ? 'grid grid-cols-2 gap-2' : 'flex flex-col gap-2'}>
+                  {upgradableCount > 0 && (
+                    <button
+                      onClick={() => setConfirmOp('upgrade')}
+                      className="py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                    >
+                      <ArrowUpCircle className="w-3.5 h-3.5" /> Güncelle ({upgradableCount})
+                    </button>
+                  )}
+                  {installedCount > 0 && (
+                    <button
+                      onClick={() => setConfirmOp('uninstall')}
+                      className="py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Bilgisayardan Kaldır ({installedCount})
+                    </button>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>

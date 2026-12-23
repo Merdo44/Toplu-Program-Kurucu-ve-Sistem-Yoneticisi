@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { AlertTriangle, ArrowUpCircle, Download, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpCircle, Check, Download, Trash2, X } from 'lucide-react';
 import { CatalogApp } from '../types/smp';
 import { AppIcon } from './AppIcon';
 
@@ -9,7 +9,7 @@ export type ConfirmOperation = 'install' | 'upgrade' | 'uninstall';
 interface ConfirmActionModalProps {
   operation: ConfirmOperation | null;
   apps: CatalogApp[];
-  onConfirm: () => void;
+  onConfirm: (deepClean?: boolean) => void;
   onCancel: () => void;
 }
 
@@ -19,6 +19,14 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const [deepClean, setDeepClean] = useState(true);
+
+  useEffect(() => {
+    if (operation === 'uninstall') {
+      setDeepClean(true);
+    }
+  }, [operation]);
+
   useEffect(() => {
     if (!operation) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -108,13 +116,39 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
             {/* Body */}
             <div className="p-4 space-y-3">
               {operation === 'uninstall' && (
-                <div className="rounded-xl bg-rose-500/12 border border-rose-500/35 px-3 py-2.5 flex items-start gap-2 text-[11px] text-rose-200 leading-snug">
-                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                  <span>
-                    Dikkat: Bu işlem geri alınamayabilir. Kaldırma öncesinde açık uygulamalarınızı
-                    kaydetmeniz önerilir.
-                  </span>
-                </div>
+                <>
+                  <div className="rounded-xl bg-rose-500/12 border border-rose-500/35 px-3 py-2.5 flex items-start gap-2 text-[11px] text-rose-200 leading-snug">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>
+                      Dikkat: Bu işlem geri alınamayabilir. Kaldırma öncesinde açık uygulamalarınızı
+                      kaydetmeniz önerilir.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={deepClean}
+                    onClick={() => setDeepClean((v) => !v)}
+                    className={`w-full text-left rounded-xl border px-3 py-2.5 flex items-center gap-2.5 transition ${
+                      deepClean
+                        ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-200'
+                        : 'bg-white/5 border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-white/10'
+                    }`}
+                  >
+                    <span
+                      className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
+                        deepClean
+                          ? 'bg-emerald-500 border-emerald-400 text-white'
+                          : 'border-[var(--border-strong)] bg-black/20'
+                      }`}
+                    >
+                      {deepClean && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
+                    <span className="text-[11px] font-medium leading-snug">
+                      Kaldırma sonrası derin temizlik yap (kalıntı klasör ve kayıt defteri tara &amp; sil)
+                    </span>
+                  </button>
+                </>
               )}
 
               <div className="max-h-56 overflow-y-auto rounded-xl bg-black/20 border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
@@ -147,7 +181,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onConfirm}
+                onClick={() => onConfirm(operation === 'uninstall' ? deepClean : false)}
                 className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${config.confirmBtn}`}
               >
                 <config.Icon className="w-3.5 h-3.5" />
