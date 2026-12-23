@@ -1,26 +1,89 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  Cloud,
   ExternalLink,
   FolderSearch,
   Loader2,
   RefreshCw,
   ShieldAlert,
+  ShieldBan,
   ShieldCheck,
   Square,
   Terminal,
+  UploadCloud,
   Zap,
   Radar,
+  Lock,
 } from 'lucide-react';
 import { DefenderStatus } from '../types/smp';
 import { useApp } from '../context/AppContext';
+
+type DefenderSettingKey = 'realTime' | 'ransomware' | 'cloud' | 'samples' | 'pua';
+
+interface ProtectionToggleItem {
+  key: DefenderSettingKey;
+  title: string;
+  description: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  accent: string;
+  getValue: (s: DefenderStatus | null) => boolean;
+}
+
+const PROTECTION_TOGGLES: ProtectionToggleItem[] = [
+  {
+    key: 'realTime',
+    title: 'Gerçek Zamanlı Koruma',
+    description:
+      'Kötü amaçlı yazılımların çalışmadan önce tespit edilmesini ve engellenmesini sağlar. Tamper Protection açıksa Windows Güvenliği üzerinden değiştirilmelidir.',
+    Icon: ShieldCheck,
+    accent: 'text-emerald-400',
+    getValue: (s) => Boolean(s?.realTimeProtectionEnabled),
+  },
+  {
+    key: 'ransomware',
+    title: 'Fidye Yazılımı Koruması (Denetimli Klasör Erişimi)',
+    description:
+      'Önemli klasörlerinizi yetkisiz uygulamalara ve fidye yazılımı şifreleme girişimlerine karşı korur.',
+    Icon: Lock,
+    accent: 'text-cyan-400',
+    getValue: (s) => Boolean(s?.controlledFolderAccess),
+  },
+  {
+    key: 'cloud',
+    title: 'Bulut Tabanlı Koruma',
+    description:
+      'Yeni ve gelişmekte olan tehditlere karşı gerçek zamanlı bulut koruması ve daha hızlı tespit sunar.',
+    Icon: Cloud,
+    accent: 'text-blue-400',
+    getValue: (s) => Boolean(s?.cloudProtection),
+  },
+  {
+    key: 'samples',
+    title: 'Otomatik Örnek Gönderimi',
+    description:
+      'Şüpheli dosyaları Microsoft\'a otomatik göndererek korumanızın hızlıca güncellenmesine yardımcı olur.',
+    Icon: UploadCloud,
+    accent: 'text-indigo-400',
+    getValue: (s) => Boolean(s?.sampleSubmission),
+  },
+  {
+    key: 'pua',
+    title: 'İstenmeyen Uygulama (PUA) Koruması',
+    description:
+      'Reklam yazılımı, paketlenmiş ek araçlar ve düşük itibarlı istenmeyen yazılımları engeller.',
+    Icon: ShieldBan,
+    accent: 'text-amber-400',
+    getValue: (s) => Boolean(s?.puaProtection),
+  },
+];
 
 export const SecurityPage: React.FC = () => {
   const { pushToast } = useApp();
   const [status, setStatus] = useState<DefenderStatus | null>(null);
   const [scanning, setScanning] = useState(false);
   const [updating, setUpdating] = useState(false);
-  const [togglingRt, setTogglingRt] = useState(false);
+  const [togglingKey, setTogglingKey] = useState<DefenderSettingKey | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
 
@@ -97,15 +160,15 @@ export const SecurityPage: React.FC = () => {
     }
   };
 
-  const handleToggleRealTime = async () => {
-    if (!window.smp || !status || togglingRt) return;
-    const next = !status.realTimeProtectionEnabled;
-    setTogglingRt(true);
+  const handleToggleSetting = async (item: ProtectionToggleItem) => {
+    if (!window.smp || !status || togglingKey !== null) return;
+    const next = !item.getValue(status);
+    setTogglingKey(item.key);
     try {
-      const res = await window.smp.defender.setRealTime(next);
+      const res = await window.smp.defender.setSetting(item.key, next);
       if (res?.success) {
         pushToast(
-          next ? 'Gerçek zamanlı koruma açıldı' : 'Gerçek zamanlı koruma kapatıldı',
+          next ? `${item.title} açıldı` : `${item.title} kapatıldı`,
           next ? 'success' : 'warning'
         );
         await loadStatus();
@@ -124,7 +187,7 @@ export const SecurityPage: React.FC = () => {
         'Windows Güvenliği ayarlarını manuel olarak kontrol edin.'
       );
     } finally {
-      setTogglingRt(false);
+      setTogglingKey(null);
     }
   };
 
@@ -217,37 +280,53 @@ export const SecurityPage: React.FC = () => {
         )}
       </div>
 
-      {/* Real-Time Protection Toggle Row */}
-      <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="text-sm font-semibold flex items-center gap-2">
-            Gerçek Zamanlı Koruma
-            {togglingRt && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
-          </div>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-            Kötü amaçlı yazılımların çalışmadan önce tespit edilmesini ve engellenmesini sağlar.
-            Kurcalamaya Karşı Koruma (Tamper Protection) açıksa Windows Güvenliği üzerinden değiştirilmelidir.
-          </p>
-        </div>
+      {/* 5-Item Protection Toggle Panel */}
+      <div className="glass-card rounded-2xl divide-y divide-[var(--border-subtle)] overflow-hidden">
+        {PROTECTION_TOGGLES.map((item) => {
+          const isEnabled = item.getValue(status);
+          const isBusy = togglingKey === item.key;
+          return (
+            <div
+              key={item.key}
+              className="p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 hover:bg-white/[0.02] transition"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/5 border border-[var(--border-subtle)] flex items-center justify-center shrink-0 mt-0.5">
+                  <item.Icon className={`w-4 h-4 ${isEnabled ? item.accent : 'text-[var(--text-muted)]'}`} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold flex items-center gap-2">
+                    <span>{item.title}</span>
+                    {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
+              </div>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={Boolean(active)}
-          disabled={status === null || togglingRt}
-          onClick={handleToggleRealTime}
-          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-            active
-              ? 'bg-emerald-500 border-emerald-400'
-              : 'bg-slate-600/60 border-white/15'
-          }`}
-        >
-          <span
-            className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
-              active ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isEnabled}
+                aria-label={item.title}
+                disabled={status === null || togglingKey !== null}
+                onClick={() => handleToggleSetting(item)}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  isEnabled
+                    ? 'bg-emerald-500 border-emerald-400'
+                    : 'bg-slate-600/60 border-white/15'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                    isEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          );
+        })}
       </div>
 
       {/* Scan Buttons */}

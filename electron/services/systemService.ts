@@ -31,6 +31,11 @@ export interface HardwareSpecs {
   ramSummary: string;
   ramSticks: RamStickInfo[];
   storageModels: StorageModelInfo[];
+  biosVersion: string;
+  biosDate: string;
+  displaySummary: string;
+  networkAdapter: string;
+  coolingDevices: string[];
 }
 
 export interface SystemTelemetry {
@@ -82,14 +87,54 @@ function sampleCpuUsage(): Promise<number> {
   });
 }
 
+function normalizeMotherboardBrand(manufacturer: string, product: string): string {
+  let brand = (manufacturer || '').trim();
+  const brandRules: Array<[RegExp, string]> = [
+    [/^Micro-Star International.*$/i, 'MSI'],
+    [/^ASUSTeK.*$/i, 'ASUS'],
+    [/^Gigabyte Technology.*$/i, 'Gigabyte'],
+    [/^ASRock.*$/i, 'ASRock'],
+    [/^Hewlett-Packard$/i, 'HP'],
+    [/^Dell Inc\.?$/i, 'Dell'],
+    [/^LENOVO$/i, 'Lenovo'],
+  ];
+  for (const [pattern, normalized] of brandRules) {
+    if (pattern.test(brand)) {
+      brand = normalized;
+      break;
+    }
+  }
+  const cleanProduct = (product || '').trim().replace(/\s*\([^)]*\)\s*$/, '').trim();
+  return [brand, cleanProduct].filter(Boolean).join(' ').replace(/\s*\([^)]*\)\s*$/, '').trim();
+}
+
 async function getStaticInfo() {
   if (staticInfoCache) return staticInfoCache;
   const script = `
     $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
-    $gpu = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object -First 1).Name
+    $gpuObj = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object -First 1
+    $gpu = if ($gpuObj) { $gpuObj.Name } else { $null }
+    $displaySummary = if ($gpuObj -and $gpuObj.CurrentHorizontalResolution -and $gpuObj.CurrentVerticalResolution) {
+      if ($gpuObj.CurrentRefreshRate -and $gpuObj.CurrentRefreshRate -gt 0) {
+        "$($gpuObj.CurrentHorizontalResolution)×$($gpuObj.CurrentVerticalResolution) @ $($gpuObj.CurrentRefreshRate) Hz"
+      } else {
+        "$($gpuObj.CurrentHorizontalResolution)×$($gpuObj.CurrentVerticalResolution)"
+      }
+    } else { '' }
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $bb = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1
-    $mb = if ($bb) { ("$($bb.Manufacturer) $($bb.Product)").Trim() } else { '' }
+    $mbManufacturer = if ($bb -and $bb.Manufacturer) { $bb.Manufacturer.Trim() } else { '' }
+    $mbProduct = if ($bb -and $bb.Product) { $bb.Product.Trim() } else { '' }
+    $bios = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue | Select-Object -First 1
+    $biosVersion = if ($bios -and $bios.SMBIOSBIOSVersion) { $bios.SMBIOSBIOSVersion.Trim() } else { '' }
+    $biosDate = if ($bios -and $bios.ReleaseDate) { try { $bios.ReleaseDate.ToString('yyyy-MM-dd') } catch { '' } } else { '' }
+    $net = Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled=True" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $networkAdapter = if ($net -and $net.Description) { $net.Description.Trim() } else { '' }
+    $coolingPattern = 'NZXT|Kraken|Corsair|H100|H115|H150|Commander|CoreLiquid|Ryujin|Ryuo|Galahad|L-Connect|DeepCool|Arctic|Asetek|Cooler Master|Thermaltake|Hydro'
+    $coolingDevices = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -and $_.Name -match $coolingPattern } |
+      ForEach-Object { $_.Name.Trim() } |
+      Select-Object -Unique)
     $memItems = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
     $sticks = @($memItems | ForEach-Object {
       $ddr = switch ([int]$_.SMBIOSMemoryType) {
@@ -120,7 +165,13 @@ async function getStaticInfo() {
       osBuild = if ($os) { $os.BuildNumber } else { '' }
       gpuName = if ($gpu) { $gpu } else { 'Bilinmiyor' }
       isAdmin = [bool]$admin
-      motherboard = $mb
+      mbManufacturer = $mbManufacturer
+      mbProduct = $mbProduct
+      biosVersion = $biosVersion
+      biosDate = $biosDate
+      displaySummary = $displaySummary
+      networkAdapter = $networkAdapter
+      coolingDevices = $coolingDevices
       ramSticks = $sticks
       storageModels = $disksModels
     } | ConvertTo-Json -Depth 4 -Compress
@@ -131,7 +182,13 @@ async function getStaticInfo() {
     osBuild: string;
     gpuName: string;
     isAdmin: boolean;
-    motherboard?: string;
+    mbManufacturer?: string;
+    mbProduct?: string;
+    biosVersion?: string;
+    biosDate?: string;
+    displaySummary?: string;
+    networkAdapter?: string;
+    coolingDevices?: string[] | string | null;
     ramSticks?: RamStickInfo[] | RamStickInfo | null;
     storageModels?: StorageModelInfo[] | StorageModelInfo | null;
   }>(res.stdout, {
@@ -139,7 +196,13 @@ async function getStaticInfo() {
     osBuild: '',
     gpuName: 'Bilinmiyor',
     isAdmin: false,
-    motherboard: '',
+    mbManufacturer: '',
+    mbProduct: '',
+    biosVersion: '',
+    biosDate: '',
+    displaySummary: '',
+    networkAdapter: '',
+    coolingDevices: [],
     ramSticks: [],
     storageModels: [],
   });
@@ -153,6 +216,11 @@ async function getStaticInfo() {
     ? raw.storageModels
     : raw.storageModels
       ? [raw.storageModels]
+      : [];
+  const coolingDevices = Array.isArray(raw.coolingDevices)
+    ? raw.coolingDevices.filter(Boolean)
+    : raw.coolingDevices
+      ? [raw.coolingDevices]
       : [];
 
   let channelLabel = '';
@@ -179,10 +247,15 @@ async function getStaticInfo() {
     gpuName: raw.gpuName,
     isAdmin: raw.isAdmin,
     hardware: {
-      motherboard: raw.motherboard || '',
+      motherboard: normalizeMotherboardBrand(raw.mbManufacturer || '', raw.mbProduct || ''),
       ramSummary: summaryParts.join(' · '),
       ramSticks,
       storageModels,
+      biosVersion: raw.biosVersion || '',
+      biosDate: raw.biosDate || '',
+      displaySummary: raw.displaySummary || '',
+      networkAdapter: raw.networkAdapter || '',
+      coolingDevices,
     },
   };
   return staticInfoCache;

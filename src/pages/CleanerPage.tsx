@@ -134,22 +134,30 @@ export const CleanerPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={handleScan}
-            disabled={scanning || cleaning}
-            className="glass-card px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 hover:border-blue-500/40 disabled:opacity-50"
-          >
-            {scanning ? <Loader2 className="w-4 h-4 animate-spin text-blue-400" /> : <Search className="w-4 h-4" />}
-            Analiz Et
-          </button>
-          <button
-            onClick={handleClean}
-            disabled={cleaning || scanning || selectedIds.size === 0 || totalSelectedBytes === 0}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-semibold flex items-center gap-2 shadow-glow disabled:opacity-40 transition"
-          >
-            {cleaning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-            Temizle ({formatBytes(totalSelectedBytes)})
-          </button>
+          {(safeCategories.length > 0 || scanning) && (
+            <button
+              onClick={handleScan}
+              disabled={scanning || cleaning}
+              className="glass-card px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 hover:border-blue-500/40 disabled:opacity-50"
+            >
+              {scanning ? (
+                <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+              ) : (
+                <Search className="w-4 h-4" />
+              )}
+              {scanning ? 'Analiz Ediliyor...' : 'Yeniden Analiz Et'}
+            </button>
+          )}
+          {safeCategories.length > 0 && (
+            <button
+              onClick={handleClean}
+              disabled={cleaning || scanning || selectedIds.size === 0 || totalSelectedBytes === 0}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-semibold flex items-center gap-2 shadow-glow disabled:opacity-40 transition"
+            >
+              {cleaning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+              Temizle ({formatBytes(totalSelectedBytes)})
+            </button>
+          )}
         </div>
       </div>
 
@@ -192,13 +200,27 @@ export const CleanerPage: React.FC = () => {
       )}
 
       {safeCategories.length === 0 && !scanning ? (
-        <div className="glass-card rounded-2xl p-14 flex flex-col items-center justify-center text-center gap-3">
-          <Sparkles className="w-10 h-10 text-cyan-400 opacity-70" />
-          <h3 className="font-display font-semibold">Temizlenecek alanları keşfedin</h3>
-          <p className="text-xs text-[var(--text-muted)] max-w-md">
-            Gereksiz dosyaları ve C:\ en büyük klasörlerini güvenle ölçmek için yukarıdaki{' '}
-            <strong>Analiz Et</strong> butonuna tıklayın.
-          </p>
+        <div className="glass-card rounded-2xl p-14 flex flex-col items-center justify-center text-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shadow-[0_0_28px_-6px_rgba(6,182,212,0.55)]">
+            <Sparkles className="w-8 h-8 text-cyan-400" />
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="font-display text-lg font-semibold">Temizlenecek alanları keşfedin</h3>
+            <p className="text-xs text-[var(--text-muted)] max-w-md leading-relaxed">
+              Gereksiz dosyaları, tarayıcı önbelleklerini ve C:\ üzerindeki en büyük klasörleri
+              güvenle ölçmek için aşağıdaki <strong>Analiz Et</strong> butonuna tıklayın.
+            </p>
+          </div>
+          <motion.button
+            whileHover={{ scale: 1.03, y: -1 }}
+            whileTap={{ scale: 0.97 }}
+            onClick={handleScan}
+            disabled={scanning || cleaning}
+            className="mt-1 px-7 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-600 hover:from-cyan-400 hover:via-blue-400 hover:to-indigo-500 text-white text-sm font-semibold flex items-center gap-2.5 shadow-[0_0_32px_-6px_rgba(6,182,212,0.7)] transition cursor-pointer disabled:opacity-50"
+          >
+            <Search className="w-4 h-4" />
+            Analiz Et
+          </motion.button>
         </div>
       ) : (
         <div className="space-y-4">

@@ -13,6 +13,10 @@ jobs:
   build:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +62,7 @@ jobs:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result != 'cancelled'
 
     steps:
       - name: Download all artifacts
@@ -82,13 +86,12 @@ jobs:
 
             **Electron + React + TypeScript + Tailwind CSS + Framer Motion** ile tamamen yenilenen Fluent 2 / Glassmorphism sürümü!
 
-            ### ✨ Öne Çıkanlar
-            - **156+ Uygulamalık Katalog:** WinGet & Microsoft Store çift kaynak desteği, yerel yüksek çözünürlüklü logolar, 4 hazır paket ön ayarı (*Temel Kurulum*, *Oyuncu Paketi*, *Geliştirici & AI*, *İçerik Üreticisi*), JSON profil içe/dışa aktarma.
-            - **Toplu İşlem & Kuyruk:** Tümünü Seç / Kaldır / Güncelle, sürükle-bırak sıralama, canlı işlem günlüğü ve iptal.
-            - **Revo Tarzı 4 Adımlı Derin Kaldırıcı:** Kaldır → Dosya & Klasör Kalıntıları → Kayıt Defteri (Regedit) Kalıntıları → Özet.
-            - **win-forge Tarzı Disk Temizleyici:** 10 kategori (`Güvenli` / `Koşullu`), C:\ en büyük klasör analizi, `hiberfil.sys` / `pagefile.sys` raporu.
-            - **Sürücü Envanteri & Güncelleme:** Windows Update bekleyen sürücü tarama/kurma, BIOS & PnP hata raporu, CSV/JSON dışa aktarma.
-            - **Başlangıç Yöneticisi, Windows Defender & Canlı Sistem Özeti (Dashboard).**
+            ### ✨ Öne Çıkanlar (v2.2.0)
+            - **Genişletilmiş Windows Defender Kontrolleri:** Gerçek Zamanlı Koruma'ya ek olarak Fidye Yazılımı Koruması (Controlled Folder Access), Bulut Tabanlı Koruma, Otomatik Örnek Gönderimi ve İstenmeyen Uygulama (PUA) Koruması ayarları uygulama içinden yönetilebilir.
+            - **Zenginleştirilmiş Donanım & Sistem Özeti:** Temizlenmiş anakart marka adları (MSI, ASUS, Gigabyte, ASRock, HP, Dell, Lenovo), BIOS sürüm/tarih, ekran çözünürlük/yenileme hızı özeti, aktif ağ bağdaştırıcısı ve sıvı soğutucu / fan kontrolcü algılama.
+            - **Geliştirilmiş Yerel EXE Simge Çıkarma:** `.ico`/`.png` doğrudan yükleme, `.exe` yanındaki `icon.ico` / `<uygulama>.ico` algılama, yüksek çözünürlüklü `app.getFileIcon` ve PowerShell `[System.Drawing.Icon]::ExtractAssociatedIcon` yedek desteği.
+            - **Güvenilir Yayın Hattı:** `CSC_IDENTITY_AUTO_DISCOVERY=false`, 25 dakika zaman aşımı ve macOS runner hatalarının Windows yayınını engellememesi.
+            - **156+ Uygulamalık Katalog, Revo Tarzı 4 Adımlı Derin Kaldırıcı, win-forge Disk Temizleyici, Sürücü Envanteri & Başlangıç Yöneticisi.**
 
             ### 📦 İndirme Seçenekleri
             - **Windows 64-bit (`x64`):** `Setup.exe` (kurulumlu), `Portable.exe` (kurulumsuz), `.zip` (arşiv)

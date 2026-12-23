@@ -95,6 +95,11 @@ export interface HardwareSpecs {
   ramSummary: string;
   ramSticks: RamStickInfo[];
   storageModels: StorageModelInfo[];
+  biosVersion?: string;
+  biosDate?: string;
+  displaySummary?: string;
+  networkAdapter?: string;
+  coolingDevices?: string[];
 }
 
 export interface SystemTelemetry {
@@ -159,6 +164,10 @@ export interface DefenderStatus {
   quickScanAgeDays: number;
   fullScanAgeDays: number;
   engineVersion: string;
+  controlledFolderAccess?: boolean;
+  cloudProtection?: boolean;
+  sampleSubmission?: boolean;
+  puaProtection?: boolean;
 }
 
 export interface DriverEntry {
@@ -304,6 +313,10 @@ declare global {
         status: () => Promise<DefenderStatus>;
         updateSignatures: () => Promise<boolean>;
         setRealTime: (enabled: boolean) => Promise<{ success: boolean; error?: string }>;
+        setSetting: (
+          setting: 'realTime' | 'ransomware' | 'cloud' | 'samples' | 'pua',
+          enabled: boolean
+        ) => Promise<{ success: boolean; error?: string }>;
         openSecurity: () => Promise<boolean>;
         scan: (
           scanType: 'QuickScan' | 'FullScan' | 'CustomScan',

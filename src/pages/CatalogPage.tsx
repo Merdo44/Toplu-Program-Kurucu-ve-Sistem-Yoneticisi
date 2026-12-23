@@ -2,7 +2,7 @@ import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowUpCircle,
-  CheckSquare,
+  Check,
   Download,
   ListChecks,
   RefreshCw,
@@ -303,7 +303,9 @@ export const CatalogPage: React.FC = () => {
             disabled={filtered.length === 0}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-blue-500/15 hover:text-blue-300 border border-[var(--border-subtle)] hover:border-blue-500/30 transition disabled:opacity-40"
           >
-            <CheckSquare className="w-3.5 h-3.5 text-blue-400" />
+            <span className="w-4 h-4 rounded-md bg-blue-500/20 text-blue-400 flex items-center justify-center">
+              <Check className="w-3 h-3 stroke-[2.5]" />
+            </span>
             Tümünü Seç ({filtered.length})
           </button>
           <button
@@ -336,8 +338,9 @@ export const CatalogPage: React.FC = () => {
               Kuyruğu Göster ({queue.length})
             </button>
           )}
-          <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-            Kuyrukta: <strong className="text-[var(--text-primary)]">{queue.length}</strong>
+          <span className="px-3 py-1.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-300 font-semibold text-xs flex items-center gap-1.5 tabular-nums shadow-[0_0_16px_-6px_rgba(59,130,246,0.6)]">
+            <ListChecks className="w-3.5 h-3.5 text-blue-400" />
+            Kuyrukta: <strong className="text-white">{queue.length}</strong>
           </span>
         </div>
       </div>
@@ -348,19 +351,16 @@ export const CatalogPage: React.FC = () => {
           Filtreyle eşleşen uygulama bulunamadı.
         </div>
       ) : (
-        <motion.div
+        <div
           key={`${category}-${statusFilter}`}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
           className={`grid grid-cols-1 md:grid-cols-2 gap-3 ${
             showDockedPanel ? 'xl:grid-cols-2 2xl:grid-cols-3' : 'xl:grid-cols-3 2xl:grid-cols-4'
           }`}
         >
-          {filtered.map((app) => (
-            <AppCard key={app.id} app={app} />
+          {filtered.map((app, idx) => (
+            <AppCard key={app.id} app={app} enterIndex={Math.min(idx, 14)} />
           ))}
-        </motion.div>
+        </div>
       )}
       </div>
 

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
-import { runPowerShell, sanitizeIconFilePath } from './services/psRunner';
+import { escapePsString, runPowerShell, sanitizeIconFilePath } from './services/psRunner';
 import {
   BatchItemInput,
   cancelBatchOperation,
@@ -13,8 +13,10 @@ import { getSystemTelemetry } from './services/systemService';
 import { cleanSelectedCategories, scanCleanerCategories } from './services/cleanerService';
 import {
   cancelDefenderScan,
+  DefenderSettingKey,
   getDefenderStatus,
   openWindowsSecurity,
+  setDefenderSetting,
   setRealTimeProtection,
   startDefenderScan,
   updateDefenderSignatures,
@@ -282,9 +284,36 @@ function registerIpcHandlers(): void {
   ipcMain.handle('defender:setRealTime', (_e, enabled: boolean) =>
     setRealTimeProtection(Boolean(enabled))
   );
+  ipcMain.handle('defender:setSetting', (_e, setting: DefenderSettingKey, enabled: boolean) =>
+    setDefenderSetting(setting, Boolean(enabled))
+  );
   ipcMain.handle('defender:openSecurity', () => openWindowsSecurity());
 
   // Native icon extraction
+  const extractIconViaPowerShell = async (targetPath: string): Promise<string | null> => {
+    const escaped = escapePsString(targetPath);
+    const script = `
+      try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $icon = [System.Drawing.Icon]::ExtractAssociatedIcon('${escaped}')
+        if ($null -eq $icon) { exit 0 }
+        $bmp = $icon.ToBitmap()
+        $ms = New-Object System.IO.MemoryStream
+        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+        $b64 = [Convert]::ToBase64String($ms.ToArray())
+        $ms.Dispose()
+        $bmp.Dispose()
+        $icon.Dispose()
+        Write-Output "data:image/png;base64,$b64"
+      } catch {
+        exit 0
+      }
+    `;
+    const res = await runPowerShell(script, { timeoutMs: 4000 });
+    const out = res.stdout.trim();
+    return out.startsWith('data:image/png;base64,') ? out : null;
+  };
+
   ipcMain.handle('icon:getFileIcon', async (_e, filePath: string) => {
     try {
       const cleanPath = sanitizeIconFilePath(filePath);
@@ -303,14 +332,40 @@ function registerIpcHandlers(): void {
         return null;
       }
       const lower = cleanPath.toLowerCase();
-      let img =
-        lower.endsWith('.ico') || lower.endsWith('.png')
-          ? nativeImage.createFromPath(cleanPath)
-          : nativeImage.createEmpty();
-      if (!img || img.isEmpty()) {
-        img = await app.getFileIcon(cleanPath, { size: 'normal' });
+      let img = nativeImage.createEmpty();
+
+      if (lower.endsWith('.ico') || lower.endsWith('.png')) {
+        img = nativeImage.createFromPath(cleanPath);
+      } else if (lower.endsWith('.exe')) {
+        const dir = path.dirname(cleanPath);
+        const base = path.basename(cleanPath, path.extname(cleanPath));
+        const siblingCandidates = [
+          path.join(dir, 'icon.ico'),
+          path.join(dir, `${base}.ico`),
+        ];
+        for (const candidate of siblingCandidates) {
+          if (fs.existsSync(candidate)) {
+            const loaded = nativeImage.createFromPath(candidate);
+            if (!loaded.isEmpty()) {
+              img = loaded;
+              break;
+            }
+          }
+        }
+        if (img.isEmpty()) {
+          img = await app.getFileIcon(cleanPath, { size: 'large' });
+        }
       }
-      const dataUrl = img && !img.isEmpty() ? img.toDataURL() : null;
+
+      if (img.isEmpty() && !lower.endsWith('.ico') && !lower.endsWith('.png')) {
+        img = await app.getFileIcon(cleanPath, { size: 'large' });
+      }
+
+      let dataUrl: string | null = !img.isEmpty() ? img.toDataURL() : null;
+      if (!dataUrl && process.platform === 'win32' && lower.endsWith('.exe')) {
+        dataUrl = await extractIconViaPowerShell(cleanPath);
+      }
+
       setIconCache(cacheKey, dataUrl);
       return dataUrl;
     } catch {

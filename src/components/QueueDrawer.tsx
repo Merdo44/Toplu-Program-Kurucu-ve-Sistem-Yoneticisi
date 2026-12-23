@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, Reorder, motion } from 'framer-motion';
 import {
   ArrowUpCircle,
@@ -13,6 +13,17 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppIcon } from './AppIcon';
+import { ConfirmActionModal, ConfirmOperation } from './ConfirmActionModal';
+
+const STORE_ID_RE = /^(9[A-Z0-9]{11}|XP[A-Z0-9]{12})$/i;
+
+function getFriendlyQueueLabel(source: 'winget' | 'msstore', app: { storeOnly: boolean; wingetId: string; publisher: string }, version?: string) {
+  if (version) return `v${version}`;
+  if (source === 'msstore' || app.storeOnly || STORE_ID_RE.test(app.wingetId || '')) {
+    return 'Microsoft Store';
+  }
+  return app.publisher || 'WinGet Paketi';
+}
 
 export const QueueDrawer: React.FC = () => {
   const {
@@ -31,12 +42,27 @@ export const QueueDrawer: React.FC = () => {
   } = useApp();
 
   const logEndRef = useRef<HTMLDivElement>(null);
+  const [confirmOp, setConfirmOp] = useState<ConfirmOperation | null>(null);
 
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [batchLogs]);
 
+  useEffect(() => {
+    if (queue.length === 0 || batchRunning || !isQueueOpen) {
+      setConfirmOp(null);
+    }
+  }, [queue.length, batchRunning, isQueueOpen]);
+
+  const handleConfirmAction = () => {
+    if (!confirmOp) return;
+    const op = confirmOp;
+    setConfirmOp(null);
+    runBatch(op);
+  };
+
   return (
+    <>
     <AnimatePresence>
       {isQueueOpen && (
         <>
@@ -103,7 +129,7 @@ export const QueueDrawer: React.FC = () => {
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold truncate">{item.app.name}</div>
                         <div className="text-[10px] text-[var(--text-muted)] truncate">
-                          {item.version ? `v${item.version}` : item.app.wingetId}
+                          {getFriendlyQueueLabel(item.source, item.app, item.version)}
                         </div>
                       </div>
                       {item.app.hasDual && item.app.storeId && (
@@ -180,7 +206,7 @@ export const QueueDrawer: React.FC = () => {
               ) : (
                 <>
                   <button
-                    onClick={() => runBatch('install')}
+                    onClick={() => setConfirmOp('install')}
                     disabled={queue.length === 0}
                     className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-glow disabled:opacity-40 transition"
                   >
@@ -188,18 +214,18 @@ export const QueueDrawer: React.FC = () => {
                   </button>
                   <div className="grid grid-cols-2 gap-2">
                     <button
-                      onClick={() => runBatch('upgrade')}
+                      onClick={() => setConfirmOp('upgrade')}
                       disabled={queue.length === 0}
                       className="py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
                     >
                       <ArrowUpCircle className="w-3.5 h-3.5" /> Güncelle
                     </button>
                     <button
-                      onClick={() => runBatch('uninstall')}
+                      onClick={() => setConfirmOp('uninstall')}
                       disabled={queue.length === 0}
                       className="py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
                     >
-                      <Trash2 className="w-3.5 h-3.5" /> Kaldır
+                      <Trash2 className="w-3.5 h-3.5" /> Bilgisayardan Kaldır
                     </button>
                   </div>
                 </>
@@ -209,5 +235,13 @@ export const QueueDrawer: React.FC = () => {
         </>
       )}
     </AnimatePresence>
+
+    <ConfirmActionModal
+      operation={confirmOp}
+      apps={queue.map((q) => q.app)}
+      onConfirm={handleConfirmAction}
+      onCancel={() => setConfirmOp(null)}
+    />
+    </>
   );
 };

@@ -5,9 +5,11 @@ import {
   ArrowUpCircle,
   CircuitBoard,
   Cpu,
+  Fan,
   HardDrive,
   MemoryStick,
   Monitor,
+  Network,
   Package,
   Power,
   ShieldCheck,
@@ -271,9 +273,23 @@ export const DashboardPage: React.FC = () => {
               <CircuitBoard className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">Anakart</div>
-                <div className="text-xs font-semibold truncate" title={telemetry.hardware?.motherboard || '—'}>
-                  {telemetry.hardware?.motherboard || 'Bilinmiyor'}
+                <div
+                  className="text-xs font-semibold truncate"
+                  title={telemetry.hardware?.motherboard || '—'}
+                >
+                  {(telemetry.hardware?.motherboard || 'Bilinmiyor')
+                    .replace(/\s*\(?\s*(Default string|To be filled by O\.E\.M\.|Not Applicable|Undefined)\s*\)?\s*/gi, ' ')
+                    .replace(/\s{2,}/g, ' ')
+                    .trim() || 'Bilinmiyor'}
                 </div>
+                {(telemetry.hardware?.biosVersion || telemetry.hardware?.biosDate) && (
+                  <div className="text-[10px] text-[var(--text-muted)] mt-0.5 truncate">
+                    BIOS:{' '}
+                    {[telemetry.hardware.biosVersion, telemetry.hardware.biosDate]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -299,8 +315,55 @@ export const DashboardPage: React.FC = () => {
                 <div className="text-xs font-semibold truncate" title={telemetry.gpuName}>
                   {telemetry.gpuName}
                 </div>
+                {telemetry.hardware?.displaySummary && (
+                  <div
+                    className="text-[10px] text-[var(--text-muted)] mt-0.5 truncate"
+                    title={telemetry.hardware.displaySummary}
+                  >
+                    {telemetry.hardware.displaySummary}
+                  </div>
+                )}
               </div>
             </div>
+
+            {/* Network Adapter */}
+            {telemetry.hardware?.networkAdapter && (
+              <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
+                <Network className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-[11px] text-[var(--text-muted)]">Ağ Bağdaştırıcısı</div>
+                  <div
+                    className="text-xs font-semibold truncate"
+                    title={telemetry.hardware.networkAdapter}
+                  >
+                    {telemetry.hardware.networkAdapter}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Liquid Cooler / RGB Controller */}
+            {Array.isArray(telemetry.hardware?.coolingDevices) &&
+              telemetry.hardware.coolingDevices.length > 0 && (
+                <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5 md:col-span-2">
+                  <Fan className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Sıvı Soğutma / RGB Denetleyici
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-1">
+                      {telemetry.hardware.coolingDevices.map((dev, i) => (
+                        <span
+                          key={`${dev}-${i}`}
+                          className="px-2 py-0.5 rounded-md bg-sky-500/12 border border-sky-500/25 text-[11px] font-medium text-sky-300"
+                        >
+                          {dev}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
           </div>
 
           {/* RAM & Sticks */}

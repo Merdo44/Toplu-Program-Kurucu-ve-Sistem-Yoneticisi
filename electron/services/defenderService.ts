@@ -3,16 +3,30 @@ import { shell } from 'electron';
 import fs from 'fs';
 import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
 
+export type DefenderSettingKey = 'realTime' | 'ransomware' | 'cloud' | 'samples' | 'pua';
+
 export interface DefenderStatus {
   available: boolean;
   realTimeProtectionEnabled: boolean;
   antivirusEnabled: boolean;
+  controlledFolderAccess: boolean;
+  cloudProtection: boolean;
+  sampleSubmission: boolean;
+  puaProtection: boolean;
   signatureVersion: string;
   signatureLastUpdated: string;
   quickScanAgeDays: number;
   fullScanAgeDays: number;
   engineVersion: string;
 }
+
+const SETTING_LABELS: Record<DefenderSettingKey, string> = {
+  realTime: 'Gerçek Zamanlı Koruma',
+  ransomware: 'Fidye Yazılımı Koruması',
+  cloud: 'Bulut Tabanlı Koruma',
+  samples: 'Otomatik Örnek Gönderimi',
+  pua: 'İstenmeyen Uygulama (PUA) Koruması',
+};
 
 let activeScanProc: ChildProcess | null = null;
 let scanCancelled = false;
@@ -21,10 +35,15 @@ export async function getDefenderStatus(): Promise<DefenderStatus> {
   const script = `
     try {
       $s = Get-MpComputerStatus -ErrorAction Stop
+      $p = Get-MpPreference -ErrorAction SilentlyContinue
       [PSCustomObject]@{
         available = $true
         realTimeProtectionEnabled = [bool]$s.RealTimeProtectionEnabled
         antivirusEnabled = [bool]$s.AntivirusEnabled
+        controlledFolderAccess = if ($p) { [bool]([int]$p.EnableControlledFolderAccess -eq 1) } else { $false }
+        cloudProtection = if ($p) { [bool]([int]$p.MAPSReporting -gt 0) } else { $false }
+        sampleSubmission = if ($p) { [bool](@([int]1, [int]3) -contains [int]$p.SubmitSamplesConsent) } else { $false }
+        puaProtection = if ($p) { [bool]([int]$p.PUAProtection -eq 1) } else { $false }
         signatureVersion = [string]$s.AntivirusSignatureVersion
         signatureLastUpdated = if ($s.AntivirusSignatureLastUpdated) { $s.AntivirusSignatureLastUpdated.ToString('o') } else { '' }
         quickScanAgeDays = if ($null -ne $s.QuickScanAge -and [double]$s.QuickScanAge -lt 100000) { [int]$s.QuickScanAge } else { -1 }
@@ -34,6 +53,7 @@ export async function getDefenderStatus(): Promise<DefenderStatus> {
     } catch {
       [PSCustomObject]@{
         available = $false; realTimeProtectionEnabled = $false; antivirusEnabled = $false;
+        controlledFolderAccess = $false; cloudProtection = $false; sampleSubmission = $false; puaProtection = $false;
         signatureVersion = ''; signatureLastUpdated = ''; quickScanAgeDays = -1; fullScanAgeDays = -1; engineVersion = ''
       } | ConvertTo-Json -Compress
     }
@@ -43,6 +63,10 @@ export async function getDefenderStatus(): Promise<DefenderStatus> {
     available: false,
     realTimeProtectionEnabled: false,
     antivirusEnabled: false,
+    controlledFolderAccess: false,
+    cloudProtection: false,
+    sampleSubmission: false,
+    puaProtection: false,
     signatureVersion: '',
     signatureLastUpdated: '',
     quickScanAgeDays: -1,
@@ -120,13 +144,35 @@ export async function startDefenderScan(
   return { success: ok, cancelled: false, threatsFound };
 }
 
-export async function setRealTimeProtection(
+export async function setDefenderSetting(
+  setting: DefenderSettingKey,
   enabled: boolean
 ): Promise<{ success: boolean; error?: string }> {
-  const disableVal = enabled ? '$false' : '$true';
+  const label = SETTING_LABELS[setting] || 'Windows Defender ayarı';
+  let command: string;
+  switch (setting) {
+    case 'realTime':
+      command = `Set-MpPreference -DisableRealtimeMonitoring ${enabled ? '$false' : '$true'} -ErrorAction Stop`;
+      break;
+    case 'ransomware':
+      command = `Set-MpPreference -EnableControlledFolderAccess '${enabled ? 'Enabled' : 'Disabled'}' -ErrorAction Stop`;
+      break;
+    case 'cloud':
+      command = `Set-MpPreference -MAPSReporting '${enabled ? 'Advanced' : 'Disabled'}' -ErrorAction Stop`;
+      break;
+    case 'samples':
+      command = `Set-MpPreference -SubmitSamplesConsent '${enabled ? 'SendSafeSamples' : 'NeverSend'}' -ErrorAction Stop`;
+      break;
+    case 'pua':
+      command = `Set-MpPreference -PUAProtection '${enabled ? 'Enabled' : 'Disabled'}' -ErrorAction Stop`;
+      break;
+    default:
+      return { success: false, error: 'Geçersiz Defender ayarı belirtildi.' };
+  }
+
   const script = `
     try {
-      Set-MpPreference -DisableRealtimeMonitoring ${disableVal} -ErrorAction Stop
+      ${command}
       Write-Output 'OK'
     } catch {
       Write-Error ($_.Exception.Message)
@@ -146,8 +192,7 @@ export async function setRealTimeProtection(
   ) {
     return {
       success: false,
-      error:
-        'Kurcalamaya Karşı Koruma (Tamper Protection) etkin olduğu için Gerçek Zamanlı Koruma uygulama içinden değiştirilemez. Windows Güvenliği ayarlarından yönetin.',
+      error: `Kurcalamaya Karşı Koruma (Tamper Protection) etkin olduğu için ${label} uygulama içinden değiştirilemez. Windows Güvenliği ayarlarından yönetin.`,
     };
   }
   if (
@@ -160,17 +205,22 @@ export async function setRealTimeProtection(
   ) {
     return {
       success: false,
-      error:
-        'Erişim engellendi. Gerçek Zamanlı Korumayı değiştirmek için uygulamayı Yönetici olarak çalıştırın (Tamper Protection açıksa önce Windows Güvenliği içinden kapatın).',
+      error: `Erişim engellendi. ${label} ayarını değiştirmek için uygulamayı Yönetici olarak çalıştırın (Tamper Protection açıksa önce Windows Güvenliği içinden kapatın).`,
     };
   }
   const detail = (res.stderr || res.stdout).trim().split(/\r?\n/)[0];
   return {
     success: false,
     error: detail
-      ? `Gerçek Zamanlı Koruma güncellenemedi: ${detail}`
-      : 'Gerçek Zamanlı Koruma güncellenemedi. Yönetici yetkisi veya Tamper Protection ayarını kontrol edin.',
+      ? `${label} güncellenemedi: ${detail}`
+      : `${label} güncellenemedi. Yönetici yetkisi veya Tamper Protection ayarını kontrol edin.`,
   };
+}
+
+export async function setRealTimeProtection(
+  enabled: boolean
+): Promise<{ success: boolean; error?: string }> {
+  return setDefenderSetting('realTime', enabled);
 }
 
 export async function openWindowsSecurity(): Promise<boolean> {

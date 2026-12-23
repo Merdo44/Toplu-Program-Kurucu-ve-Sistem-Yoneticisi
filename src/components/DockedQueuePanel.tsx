@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, Reorder, motion } from 'framer-motion';
 import {
-  AlertTriangle,
   ArrowUpCircle,
   ChevronRight,
   Download,
@@ -15,6 +14,17 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppIcon } from './AppIcon';
+import { ConfirmActionModal, ConfirmOperation } from './ConfirmActionModal';
+
+const STORE_ID_RE = /^(9[A-Z0-9]{11}|XP[A-Z0-9]{12})$/i;
+
+function getFriendlyQueueLabel(source: 'winget' | 'msstore', app: { storeOnly: boolean; wingetId: string; publisher: string }, version?: string) {
+  if (version) return `v${version}`;
+  if (source === 'msstore' || app.storeOnly || STORE_ID_RE.test(app.wingetId || '')) {
+    return 'Microsoft Store';
+  }
+  return app.publisher || 'WinGet Paketi';
+}
 
 interface DockedQueuePanelProps {
   open: boolean;
@@ -36,7 +46,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
   } = useApp();
 
   const logEndRef = useRef<HTMLDivElement>(null);
-  const [confirmUninstall, setConfirmUninstall] = useState(false);
+  const [confirmOp, setConfirmOp] = useState<ConfirmOperation | null>(null);
 
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -44,32 +54,30 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
 
   useEffect(() => {
     if (queue.length === 0 || batchRunning) {
-      setConfirmUninstall(false);
+      setConfirmOp(null);
     }
   }, [queue.length, batchRunning]);
 
-  const handleUninstallClick = () => {
-    if (queue.length === 0) return;
-    if (!confirmUninstall) {
-      setConfirmUninstall(true);
-      return;
-    }
-    setConfirmUninstall(false);
-    runBatch('uninstall');
+  const handleConfirmAction = () => {
+    if (!confirmOp) return;
+    const op = confirmOp;
+    setConfirmOp(null);
+    runBatch(op);
   };
 
   return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.aside
-          key="docked-queue-panel"
-          initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 320, opacity: 1 }}
-          exit={{ width: 0, opacity: 0 }}
-          transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-          className="shrink-0 overflow-hidden"
-        >
-          <div className="w-[320px] glass-card rounded-2xl flex flex-col max-h-[calc(100vh-120px)] sticky top-4 border border-[var(--border-strong)] shadow-xl">
+    <>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.aside
+            key="docked-queue-panel"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 320, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+            className="shrink-0 overflow-hidden sticky top-4 self-start max-h-[calc(100vh-108px)]"
+          >
+            <div className="w-[320px] glass-card rounded-2xl flex flex-col max-h-[calc(100vh-108px)] border border-[var(--border-strong)] shadow-xl">
             {/* Header */}
             <div className="flex items-center justify-between gap-2 px-3.5 py-3 border-b border-[var(--border-subtle)] shrink-0">
               <div className="min-w-0">
@@ -127,7 +135,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold truncate">{item.app.name}</div>
                         <div className="text-[10px] text-[var(--text-muted)] truncate">
-                          {item.version ? `v${item.version}` : item.app.wingetId}
+                          {getFriendlyQueueLabel(item.source, item.app, item.version)}
                         </div>
                       </div>
                       {item.app.hasDual && item.app.storeId && (
@@ -206,10 +214,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
               ) : (
                 <>
                   <button
-                    onClick={() => {
-                      setConfirmUninstall(false);
-                      runBatch('install');
-                    }}
+                    onClick={() => setConfirmOp('install')}
                     disabled={queue.length === 0}
                     className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-glow disabled:opacity-40 transition"
                   >
@@ -217,54 +222,34 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                   </button>
 
                   <button
-                    onClick={() => {
-                      setConfirmUninstall(false);
-                      runBatch('upgrade');
-                    }}
+                    onClick={() => setConfirmOp('upgrade')}
                     disabled={queue.length === 0}
                     className="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
                   >
                     <ArrowUpCircle className="w-3.5 h-3.5" /> Güncelle
                   </button>
 
-                  {confirmUninstall ? (
-                    <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 p-2 space-y-1.5">
-                      <div className="flex items-start gap-1.5 text-[11px] text-rose-200 leading-snug">
-                        <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
-                        <span>
-                          Seçili <strong>{queue.length}</strong> program bilgisayardan kaldırılacak. Emin misiniz?
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          onClick={() => setConfirmUninstall(false)}
-                          className="py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-medium transition"
-                        >
-                          Vazgeç
-                        </button>
-                        <button
-                          onClick={handleUninstallClick}
-                          className="py-1.5 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-semibold transition"
-                        >
-                          Evet, Kaldır
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={handleUninstallClick}
-                      disabled={queue.length === 0}
-                      className="w-full py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Bilgisayardan Kaldır
-                    </button>
-                  )}
+                  <button
+                    onClick={() => setConfirmOp('uninstall')}
+                    disabled={queue.length === 0}
+                    className="w-full py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Bilgisayardan Kaldır
+                  </button>
                 </>
               )}
             </div>
           </div>
         </motion.aside>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+
+      <ConfirmActionModal
+        operation={confirmOp}
+        apps={queue.map((q) => q.app)}
+        onConfirm={handleConfirmAction}
+        onCancel={() => setConfirmOp(null)}
+      />
+    </>
   );
 };

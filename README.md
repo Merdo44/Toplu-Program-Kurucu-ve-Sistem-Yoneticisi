@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v2.1.0
+# 🚀 System Manager Pro v2.2.0
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v2.1.0-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v2.2.0-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -60,16 +60,24 @@ En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Topl
 
 | Platform | Mimari | Kurulumlu | Taşınabilir (Kurulumsuz) | Arşiv |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.1.0-win-x64-Setup.exe` | `SystemManagerPro-2.1.0-win-x64-Portable.exe` | `SystemManagerPro-2.1.0-win-x64.zip` |
-| **Windows** | 32-bit (`ia32`) | `SystemManagerPro-2.1.0-win-ia32-Setup.exe` | `SystemManagerPro-2.1.0-win-ia32-Portable.exe` | `SystemManagerPro-2.1.0-win-ia32.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.1.0-mac-arm64.dmg` | — | `SystemManagerPro-2.1.0-mac-arm64.zip` |
-| **macOS** | Intel (`x64`) | `SystemManagerPro-2.1.0-mac-x64.dmg` | — | `SystemManagerPro-2.1.0-mac-x64.zip` |
+| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.2.0-win-x64-Setup.exe` | `SystemManagerPro-2.2.0-win-x64-Portable.exe` | `SystemManagerPro-2.2.0-win-x64.zip` |
+| **Windows** | 32-bit (`ia32`) | `SystemManagerPro-2.2.0-win-ia32-Setup.exe` | `SystemManagerPro-2.2.0-win-ia32-Portable.exe` | `SystemManagerPro-2.2.0-win-ia32.zip` |
+| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.2.0-mac-arm64.dmg` | — | `SystemManagerPro-2.2.0-mac-arm64.zip` |
+| **macOS** | Intel (`x64`) | `SystemManagerPro-2.2.0-mac-x64.dmg` | — | `SystemManagerPro-2.2.0-mac-x64.zip` |
 
 > **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde tüm paketleri otomatik derleyip yayınlar.
 
 ---
 
-## ✨ Neler Yeni? (v2.1.0)
+## ✨ Neler Yeni? (v2.2.0)
+
+- **🚀 Güvenilir Çoklu Platform Release:** GitHub Actions macOS imzasız derleme ve `publish-release` akışı düzeltildi; Windows `x64`/`ia32` (`Setup.exe`, `Portable.exe`, `.zip`) ve macOS paketleri otomatik olarak Releases sayfasına yayınlanır.
+- **🛡️ 5'li Windows Defender Kontrolleri:** *Gerçek Zamanlı Koruma*, *Fidye Yazılımı Koruması (Denetimli Klasör Erişimi)*, *Bulut Tabanlı Koruma*, *Otomatik Örnek Gönderimi* ve *İstenmeyen Uygulama (PUA) Koruması* anahtarları.
+- **📋 Sticky İşlem Kuyruğu & Onay Modalları:** Kaydırırken ekranda sabit kalan kuyruk paneli, `9NBL...` yerine dostu `Microsoft Store` etiketleri, *Evet, Kur / Güncelle / Kaldır* onay penceresi ve akıcı tek tek gelen kart animasyonları (`smpCardIn`).
+- **💻 Temiz Donanım & Ekran/Ağ/Soğutma Paneli:** Normalize anakart markaları (`MSI`, `ASUS`, `Gigabyte`), BIOS sürüm/tarih, çözünürlük/Hz, aktif ağ bağdaştırıcısı, sıvı soğutma tespiti ve 16/16 gerçek başlangıç ikonu.
+- **🧹 Disk Temizleyici:** Ortada büyük hero **Analiz Et** butonu ve tarama sonrası üstte **Yeniden Analiz Et**.
+
+### v2.1.0 Öne Çıkanlar
 
 - **🖼️ Uygulama & Görev Çubuğu İkonu:** Uygulama logosu ile Windows görev çubuğu ikonu artık birebir aynı (`assets/icon.ico` / `assets/icon.png`).
 - **🎯 Gerçek Uygulama Logoları & Monogram Fallback:** `.ico`/`.png` doğrudan yüksek çözünürlüklü okuma, katalog/favicon eşleştirmesi ve görseli olmayan uygulamalar için renkli gradyan monogram rozet.
