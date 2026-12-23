@@ -424,6 +424,14 @@ export interface PowerCustomSettings {
   usbSelectiveSuspend: boolean;
 }
 
+export interface Nvidia3DSettings {
+  powerMode: 'normal' | 'maxPerf' | 'optimal';
+  textureQuality: 'highPerf' | 'perf' | 'quality' | 'highQuality';
+  lowLatency: 'off' | 'on' | 'ultra';
+  vsync: 'app' | 'off' | 'on' | 'fast';
+  maxFps: number;
+}
+
 export interface NvidiaGpuInfo {
   detected: boolean;
   name: string;
@@ -435,6 +443,7 @@ export interface NvidiaGpuInfo {
   powerWatts: number;
   pState: string;
   shaderCacheMb: number;
+  settings3d?: Nvidia3DSettings;
 }
 
 export interface OptimizerState {
@@ -608,6 +617,10 @@ declare global {
         removeCustomGame: (id: string) => Promise<{ success: boolean }>;
         clearNvidiaCache: () => Promise<{ success: boolean; freedMb: number }>;
         openNvidiaPanel: () => Promise<boolean>;
+        openNvidiaApp: () => Promise<boolean>;
+        setNvidia3D: (
+          patch: Partial<Nvidia3DSettings>
+        ) => Promise<{ success: boolean; settings3d?: Nvidia3DSettings; error?: string }>;
       };
       network: {
         state: () => Promise<NetworkAndRepairState>;

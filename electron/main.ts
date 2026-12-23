@@ -15,9 +15,12 @@ import {
   addCustomGame,
   clearNvidiaShaderCache,
   getOptimizerState,
+  Nvidia3DSettings,
+  openNvidiaApp,
   openNvidiaControlPanel,
   removeCustomGame,
   setGameGpuPreference,
+  setNvidia3DSettings,
   setPowerCustomSetting,
   setPowerPlan,
   setWindowsTweak,
@@ -444,6 +447,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('optimizer:removeCustomGame', (_e, id: string) => removeCustomGame(id));
   ipcMain.handle('optimizer:clearNvidiaCache', () => clearNvidiaShaderCache());
   ipcMain.handle('optimizer:openNvidiaPanel', () => openNvidiaControlPanel());
+  ipcMain.handle('optimizer:openNvidiaApp', () => openNvidiaApp());
+  ipcMain.handle('optimizer:setNvidia3D', (_e, patch: Partial<Nvidia3DSettings>) =>
+    setNvidia3DSettings(patch)
+  );
 
   // Network & Repair
   ipcMain.handle('network:state', () => getNetworkAndRepairState());

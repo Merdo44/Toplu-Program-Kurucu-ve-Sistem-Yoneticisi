@@ -64,6 +64,8 @@ const api = {
     removeCustomGame: (id: string) => ipcRenderer.invoke('optimizer:removeCustomGame', id),
     clearNvidiaCache: () => ipcRenderer.invoke('optimizer:clearNvidiaCache'),
     openNvidiaPanel: () => ipcRenderer.invoke('optimizer:openNvidiaPanel'),
+    openNvidiaApp: () => ipcRenderer.invoke('optimizer:openNvidiaApp'),
+    setNvidia3D: (patch: Record<string, unknown>) => ipcRenderer.invoke('optimizer:setNvidia3D', patch),
   },
   network: {
     state: () => ipcRenderer.invoke('network:state'),

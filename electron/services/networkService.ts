@@ -251,12 +251,14 @@ export async function runPingSuite(): Promise<PingTargetResult[]> {
       $avg = $null
       try {
         $times = @()
-        for ($k = 0; $k -lt 2; $k++) {
+        for ($k = 0; $k -lt 3; $k++) {
           $r = $ping.Send($h, 900)
-          if ($r -and $r.Status -eq 'Success') { $times += [int]$r.RoundtripTime }
+          if ($r -and $r.Status -eq 'Success' -and $r.RoundtripTime -gt 0) { $times += [int]$r.RoundtripTime }
         }
         if ($times.Count -gt 0) {
-          $avg = [int][math]::Round(($times | Measure-Object -Average).Average)
+          $sorted = @($times | Sort-Object)
+          $mid = [int][math]::Floor($sorted.Count / 2)
+          $avg = [int]$sorted[$mid]
         }
       } catch {}
       if ($null -eq $avg) {
@@ -266,7 +268,7 @@ export async function runPingSuite(): Promise<PingTargetResult[]> {
           $ar = $tcp.BeginConnect($h, 443, $null, $null)
           if ($ar.AsyncWaitHandle.WaitOne(1100, $false) -and $tcp.Connected) {
             $sw.Stop()
-            $avg = [int]$sw.ElapsedMilliseconds
+            $avg = [math]::Max(1, [int]$sw.ElapsedMilliseconds)
           }
           $tcp.Close()
         } catch {}

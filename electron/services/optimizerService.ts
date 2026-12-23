@@ -1,7 +1,8 @@
-import { app } from 'electron';
+import { app, shell } from 'electron';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
+import { escapePsString, parsePsJson, runCommand, runPowerShell } from './psRunner';
 
 export interface HardwareProfile {
   formFactor: 'desktop' | 'laptop';
@@ -112,6 +113,14 @@ export interface PowerCustomSettings {
   usbSelectiveSuspend: boolean;
 }
 
+export interface Nvidia3DSettings {
+  powerMode: 'normal' | 'maxPerf' | 'optimal';
+  textureQuality: 'highPerf' | 'perf' | 'quality' | 'highQuality';
+  lowLatency: 'off' | 'on' | 'ultra';
+  vsync: 'app' | 'off' | 'on' | 'fast';
+  maxFps: number;
+}
+
 export interface NvidiaGpuInfo {
   detected: boolean;
   name: string;
@@ -123,6 +132,206 @@ export interface NvidiaGpuInfo {
   powerWatts: number;
   pState: string;
   shaderCacheMb: number;
+  settings3d?: Nvidia3DSettings;
+}
+
+const NVDRS_CSHARP = `
+using System;
+using System.Runtime.InteropServices;
+
+public class SmpNvDrs {
+    [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)]
+    static extern IntPtr QueryInterface(uint id);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int InitDel();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int CreateSessionDel(out IntPtr hSession);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int LoadSettingsDel(IntPtr hSession);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int SaveSettingsDel(IntPtr hSession);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int GetBaseProfileDel(IntPtr hSession, out IntPtr hProfile);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int GetSettingDel(IntPtr hSession, IntPtr hProfile, uint settingId, IntPtr pSetting);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int SetSettingDel(IntPtr hSession, IntPtr hProfile, IntPtr pSetting);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int DestroySessionDel(IntPtr hSession);
+
+    const int SZ = 12320; // NVDRS_SETTING_VER1
+    const int CUR_OFFSET = 8220; // version(4) + name(4096) + id/type/loc/isPredef/isValid(20) + predef(4100)
+
+    static T GetFn<T>(uint id) where T : class {
+        IntPtr p = QueryInterface(id);
+        return p == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer(p, typeof(T)) as T;
+    }
+
+    static uint ReadOne(GetSettingDel getSet, IntPtr sess, IntPtr prof, uint id, uint fallback) {
+        IntPtr buf = Marshal.AllocHGlobal(SZ);
+        try {
+            for (int b = 0; b < SZ; b++) Marshal.WriteByte(buf, b, 0);
+            Marshal.WriteInt32(buf, 0, (1 << 16) | SZ);
+            int st = getSet(sess, prof, id, buf);
+            if (st != 0) return fallback;
+            return (uint)Marshal.ReadInt32(buf, CUR_OFFSET);
+        } finally { Marshal.FreeHGlobal(buf); }
+    }
+
+    static int WriteOne(SetSettingDel setSet, IntPtr sess, IntPtr prof, uint id, uint value) {
+        IntPtr buf = Marshal.AllocHGlobal(SZ);
+        try {
+            for (int b = 0; b < SZ; b++) Marshal.WriteByte(buf, b, 0);
+            Marshal.WriteInt32(buf, 0, (1 << 16) | SZ);
+            Marshal.WriteInt32(buf, 4 + 4096, unchecked((int)id)); // settingId
+            Marshal.WriteInt32(buf, 4 + 4096 + 4, 0); // NVDRS_DWORD_TYPE
+            Marshal.WriteInt32(buf, 4 + 4096 + 8, 0); // NVDRS_CURRENT_PROFILE_LOCATION
+            Marshal.WriteInt32(buf, CUR_OFFSET, unchecked((int)value));
+            return setSet(sess, prof, buf);
+        } finally { Marshal.FreeHGlobal(buf); }
+    }
+
+    public static string ReadJson() {
+        var init = GetFn<InitDel>(0x0150E828);
+        if (init == null || init() != 0) return "{}";
+        IntPtr sess;
+        if (GetFn<CreateSessionDel>(0x0694D52E)(out sess) != 0) return "{}";
+        try {
+            if (GetFn<LoadSettingsDel>(0x375DBD6B)(sess) != 0) return "{}";
+            IntPtr prof;
+            if (GetFn<GetBaseProfileDel>(0xDA8466A0)(sess, out prof) != 0) return "{}";
+            var getSet = GetFn<GetSettingDel>(0x73BF8338);
+            uint power = ReadOne(getSet, sess, prof, 0x1057EB71, 0);
+            uint tex = ReadOne(getSet, sess, prof, 0x00CE2691, 0);
+            uint vsync = ReadOne(getSet, sess, prof, 0x00A879CF, 0x96861077);
+            uint prer = ReadOne(getSet, sess, prof, 0x007BA09E, 0);
+            uint fps = ReadOne(getSet, sess, prof, 0x10835002, 0);
+            return String.Format("{{\\"power\\":{0},\\"tex\\":{1},\\"vsync\\":{2},\\"prer\\":{3},\\"fps\\":{4}}}", power, tex, vsync, prer, fps);
+        } finally { GetFn<DestroySessionDel>(0xDAD9CFF8)(sess); }
+    }
+
+    public static string WriteValues(int hasPower, uint power, int hasTex, uint tex, int hasVsync, uint vsync, int hasPrer, uint prer, int hasFps, uint fps) {
+        var init = GetFn<InitDel>(0x0150E828);
+        if (init == null || init() != 0) return "ERR:INIT";
+        IntPtr sess;
+        if (GetFn<CreateSessionDel>(0x0694D52E)(out sess) != 0) return "ERR:SESSION";
+        try {
+            if (GetFn<LoadSettingsDel>(0x375DBD6B)(sess) != 0) return "ERR:LOAD";
+            IntPtr prof;
+            if (GetFn<GetBaseProfileDel>(0xDA8466A0)(sess, out prof) != 0) return "ERR:PROFILE";
+            var setSet = GetFn<SetSettingDel>(0x577DD202);
+            if (hasPower != 0) WriteOne(setSet, sess, prof, 0x1057EB71, power);
+            if (hasTex != 0) WriteOne(setSet, sess, prof, 0x00CE2691, tex);
+            if (hasVsync != 0) WriteOne(setSet, sess, prof, 0x00A879CF, vsync);
+            if (hasPrer != 0) WriteOne(setSet, sess, prof, 0x007BA09E, prer);
+            if (hasFps != 0) WriteOne(setSet, sess, prof, 0x10835002, fps);
+            int sv = GetFn<SaveSettingsDel>(0xFCBC7E14)(sess);
+            return sv == 0 ? "OK" : ("ERR:SAVE:" + sv);
+        } finally { GetFn<DestroySessionDel>(0xDAD9CFF8)(sess); }
+    }
+}
+`;
+
+async function runNvDrsScript(body: string): Promise<string> {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smp-nvdrs-'));
+  const tmpFile = path.join(tmpDir, 'nvdrs.ps1');
+  const script = `\uFEFF$ErrorActionPreference = 'SilentlyContinue'\ntry {\nAdd-Type -TypeDefinition @'\n${NVDRS_CSHARP}\n'@ -ErrorAction Stop\n${body}\n} catch { Write-Output ('ERR:' + $_.Exception.Message) }\n`;
+  try {
+    fs.writeFileSync(tmpFile, script, 'utf8');
+    const res = await runCommand(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile],
+      { timeoutMs: 12000 }
+    );
+    return res.stdout.trim();
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
+function decodeNv3DSettings(raw: {
+  power?: number;
+  tex?: number;
+  vsync?: number;
+  prer?: number;
+  fps?: number;
+}): Nvidia3DSettings {
+  const powerMode: Nvidia3DSettings['powerMode'] =
+    raw.power === 1 ? 'maxPerf' : raw.power === 5 ? 'optimal' : 'normal';
+  const texVal = (raw.tex ?? 0) >>> 0;
+  const textureQuality: Nvidia3DSettings['textureQuality'] =
+    texVal === 0x0a
+      ? 'highPerf'
+      : texVal === 0x14
+      ? 'perf'
+      : texVal === 0xfffffff6
+      ? 'highQuality'
+      : 'quality';
+  const lowLatency: Nvidia3DSettings['lowLatency'] =
+    raw.prer === 1 ? 'on' : 'off';
+  const vsVal = (raw.vsync ?? 0) >>> 0;
+  const vsync: Nvidia3DSettings['vsync'] =
+    vsVal === 0x08416747
+      ? 'off'
+      : vsVal === 0x47814940
+      ? 'on'
+      : vsVal === 0x1888f560
+      ? 'fast'
+      : 'app';
+  const maxFps = typeof raw.fps === 'number' && raw.fps >= 20 && raw.fps <= 1000 ? raw.fps : 0;
+  return { powerMode, textureQuality, lowLatency, vsync, maxFps };
+}
+
+export async function readNvidia3DSettings(): Promise<Nvidia3DSettings | undefined> {
+  if (!fs.existsSync('C:\\Windows\\System32\\nvapi64.dll')) return undefined;
+  const out = await runNvDrsScript(`Write-Output ([SmpNvDrs]::ReadJson())`);
+  if (!out || out.startsWith('ERR:') || out === '{}') return undefined;
+  const parsed = parsePsJson<{
+    power?: number;
+    tex?: number;
+    vsync?: number;
+    prer?: number;
+    fps?: number;
+  } | null>(out, null);
+  return parsed ? decodeNv3DSettings(parsed) : undefined;
+}
+
+export async function setNvidia3DSettings(
+  patch: Partial<Nvidia3DSettings>
+): Promise<{ success: boolean; settings3d?: Nvidia3DSettings; error?: string }> {
+  if (!fs.existsSync('C:\\Windows\\System32\\nvapi64.dll')) {
+    return { success: false, error: 'nvapi64.dll bulunamadı.' };
+  }
+  const hasPower = patch.powerMode !== undefined ? 1 : 0;
+  const power = patch.powerMode === 'maxPerf' ? 1 : patch.powerMode === 'optimal' ? 5 : 0;
+  const hasTex = patch.textureQuality !== undefined ? 1 : 0;
+  const tex =
+    patch.textureQuality === 'highPerf'
+      ? 0x0a
+      : patch.textureQuality === 'perf'
+      ? 0x14
+      : patch.textureQuality === 'highQuality'
+      ? 0xfffffff6
+      : 0x00;
+  const hasVsync = patch.vsync !== undefined ? 1 : 0;
+  const vsync =
+    patch.vsync === 'off'
+      ? 0x08416747
+      : patch.vsync === 'on'
+      ? 0x47814940
+      : patch.vsync === 'fast'
+      ? 0x1888f560
+      : 0x96861077;
+  const hasPrer = patch.lowLatency !== undefined ? 1 : 0;
+  const prer = patch.lowLatency === 'off' ? 0 : 1;
+  const hasFps = patch.maxFps !== undefined ? 1 : 0;
+  const fps = Math.max(0, Math.min(1000, Math.round(patch.maxFps ?? 0)));
+
+  const out = await runNvDrsScript(
+    `Write-Output ([SmpNvDrs]::WriteValues(${hasPower}, ${power}u, ${hasTex}, ${tex}u, ${hasVsync}, ${vsync}u, ${hasPrer}, ${prer}u, ${hasFps}, ${fps}u))`
+  );
+  if (out.includes('OK')) {
+    const fresh = await readNvidia3DSettings();
+    return { success: true, settings3d: fresh };
+  }
+  return {
+    success: false,
+    error: out || 'NVIDIA 3D ayarı kaydedilemedi.',
+  };
 }
 
 export interface OptimizerState {
@@ -611,6 +820,7 @@ export async function getOptimizerState(): Promise<OptimizerState> {
           }
         } catch {}
       }
+      const settings3d = await readNvidia3DSettings();
       nvidia = {
         detected: true,
         name: parts[0],
@@ -622,6 +832,7 @@ export async function getOptimizerState(): Promise<OptimizerState> {
         powerWatts: Number((Number(parts[6]) || 0).toFixed(1)),
         pState: parts[7] || '—',
         shaderCacheMb: Math.round(cacheBytes / (1024 * 1024)),
+        settings3d,
       };
     }
   } catch {}
@@ -908,16 +1119,27 @@ export async function clearNvidiaShaderCache(): Promise<{ success: boolean; free
 }
 
 export async function openNvidiaControlPanel(): Promise<boolean> {
-  const script = `
-    $p = 'C:\\Program Files\\NVIDIA Corporation\\Control Panel Client\\nvcplui.exe'
-    if (Test-Path -LiteralPath $p) {
-      Start-Process -FilePath $p
-      Write-Output 'OK'
-    } else {
-      Start-Process 'explorer.exe' 'shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel'
-      Write-Output 'OK'
-    }
-  `;
-  const res = await runPowerShell(script, { timeoutMs: 8000 });
+  const appUri = 'shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel';
+  try {
+    await shell.openExternal(appUri);
+    return true;
+  } catch {}
+  const res = await runPowerShell(
+    `Start-Process 'explorer.exe' '${appUri}'; Write-Output 'OK'`,
+    { timeoutMs: 8000 }
+  );
+  return res.code === 0 && res.stdout.includes('OK');
+}
+
+export async function openNvidiaApp(): Promise<boolean> {
+  const appUri = 'shell:AppsFolder\\com.nvidia.nvapp';
+  try {
+    await shell.openExternal(appUri);
+    return true;
+  } catch {}
+  const res = await runPowerShell(
+    `Start-Process 'explorer.exe' '${appUri}'; Write-Output 'OK'`,
+    { timeoutMs: 8000 }
+  );
   return res.code === 0 && res.stdout.includes('OK');
 }

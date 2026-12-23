@@ -17,7 +17,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { DetectedGame, OptimizerState, WindowsTweakItem } from '../types/smp';
+import { DetectedGame, Nvidia3DSettings, OptimizerState, WindowsTweakItem } from '../types/smp';
 import { useApp } from '../context/AppContext';
 import { AppIcon } from '../components/AppIcon';
 
@@ -68,7 +68,43 @@ export const OptimizerPage: React.FC = () => {
   const [optimizingAll, setOptimizingAll] = useState(false);
   const [busyPowerCustom, setBusyPowerCustom] = useState<string | null>(null);
   const [clearingNvCache, setClearingNvCache] = useState(false);
+  const [busyNv3D, setBusyNv3D] = useState(false);
   const [tweakCat, setTweakCat] = useState<'all' | 'gaming' | 'privacy' | 'ui'>('all');
+
+  const handleSetNv3D = async (patch: Partial<Nvidia3DSettings>, toastLabel?: string) => {
+    if (!window.smp?.optimizer) return;
+    setBusyNv3D(true);
+    try {
+      const res = await window.smp.optimizer.setNvidia3D(patch);
+      if (res?.success) {
+        setState((prev) =>
+          prev && prev.nvidia
+            ? {
+                ...prev,
+                nvidia: {
+                  ...prev.nvidia,
+                  settings3d: res.settings3d || {
+                    ...(prev.nvidia.settings3d || {
+                      powerMode: 'normal',
+                      textureQuality: 'quality',
+                      lowLatency: 'off',
+                      vsync: 'app',
+                      maxFps: 0,
+                    }),
+                    ...patch,
+                  },
+                },
+              }
+            : prev
+        );
+        pushToast(toastLabel || 'NVIDIA 3D ayarı uygulandı', 'success');
+      } else {
+        pushToast('NVIDIA 3D ayarı uygulanamadı', 'warning', res?.error);
+      }
+    } finally {
+      setBusyNv3D(false);
+    }
+  };
 
   const handleClearNvidiaCache = async () => {
     if (!window.smp?.optimizer) return;
@@ -510,6 +546,13 @@ export const OptimizerPage: React.FC = () => {
                 Shader Cache Temizle ({state.nvidia.shaderCacheMb} MB)
               </button>
               <button
+                onClick={() => window.smp?.optimizer.openNvidiaApp()}
+                className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-emerald-500/40 transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                NVIDIA App'i Aç
+              </button>
+              <button
                 onClick={() => window.smp?.optimizer.openNvidiaPanel()}
                 className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 transition"
               >
@@ -518,6 +561,10 @@ export const OptimizerPage: React.FC = () => {
               </button>
             </div>
           </div>
+
+          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+            <strong>Shader Cache nedir?</strong> Oyunların daha hızlı açılması için ekran kartı sürücüsünün önceden derlediği gölgelendirici dosyalarıdır. Temizlemek bozuk/eski önbellek kaynaklı oyun takılmalarını azaltır ve disk alanı açar (oyunlar ilk açılışta taze önbellek oluşturur).
+          </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             {[
@@ -533,6 +580,142 @@ export const OptimizerPage: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {/* Native NVAPI DRS Global 3D Settings */}
+          {state.nvidia.settings3d && (
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold flex items-center gap-2">
+                  <span>Genel 3D Ayarları (NVIDIA Denetim Masası Entegre)</span>
+                  {busyNv3D && <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    disabled={busyNv3D}
+                    onClick={() =>
+                      handleSetNv3D(
+                        { powerMode: 'maxPerf', textureQuality: 'highPerf', lowLatency: 'on', vsync: 'off' },
+                        'NVIDIA Performans (FPS) profili uygulandı'
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11px] font-semibold disabled:opacity-50 transition"
+                  >
+                    Performans · FPS
+                  </button>
+                  <button
+                    disabled={busyNv3D}
+                    onClick={() =>
+                      handleSetNv3D(
+                        { powerMode: 'normal', textureQuality: 'quality', lowLatency: 'off', vsync: 'app' },
+                        'NVIDIA Dengeli (Uygulama Kararı) profili uygulandı'
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-700 dark:text-sky-300 text-[11px] font-semibold disabled:opacity-50 transition"
+                  >
+                    Uygulama Kararı · Dengeli
+                  </button>
+                  <button
+                    disabled={busyNv3D}
+                    onClick={() =>
+                      handleSetNv3D(
+                        { powerMode: 'optimal', textureQuality: 'highQuality', lowLatency: 'off', vsync: 'on' },
+                        'NVIDIA Yüksek Kalite profili uygulandı'
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold disabled:opacity-50 transition"
+                  >
+                    Yüksek Kalite
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
+                    Güç Yönetimi Modu
+                  </label>
+                  <select
+                    disabled={busyNv3D}
+                    value={state.nvidia.settings3d.powerMode}
+                    onChange={(e) => handleSetNv3D({ powerMode: e.target.value as Nvidia3DSettings['powerMode'] })}
+                    className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
+                  >
+                    <option value="normal" className="bg-slate-900 text-white">Normal</option>
+                    <option value="optimal" className="bg-slate-900 text-white">Optimum Güç</option>
+                    <option value="maxPerf" className="bg-slate-900 text-white">Maksimum Performans</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
+                    Doku Süzme — Kalite
+                  </label>
+                  <select
+                    disabled={busyNv3D}
+                    value={state.nvidia.settings3d.textureQuality}
+                    onChange={(e) => handleSetNv3D({ textureQuality: e.target.value as Nvidia3DSettings['textureQuality'] })}
+                    className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
+                  >
+                    <option value="highPerf" className="bg-slate-900 text-white">Yüksek Performans</option>
+                    <option value="perf" className="bg-slate-900 text-white">Performans</option>
+                    <option value="quality" className="bg-slate-900 text-white">Kalite (Varsayılan)</option>
+                    <option value="highQuality" className="bg-slate-900 text-white">Yüksek Kalite</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
+                    Düşük Gecikme Modu
+                  </label>
+                  <select
+                    disabled={busyNv3D}
+                    value={state.nvidia.settings3d.lowLatency}
+                    onChange={(e) => handleSetNv3D({ lowLatency: e.target.value as Nvidia3DSettings['lowLatency'] })}
+                    className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
+                  >
+                    <option value="off" className="bg-slate-900 text-white">Kapalı</option>
+                    <option value="on" className="bg-slate-900 text-white">Açık (1 Kare)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
+                    Düşey Senkronizasyon (V-Sync)
+                  </label>
+                  <select
+                    disabled={busyNv3D}
+                    value={state.nvidia.settings3d.vsync}
+                    onChange={(e) => handleSetNv3D({ vsync: e.target.value as Nvidia3DSettings['vsync'] })}
+                    className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
+                  >
+                    <option value="app" className="bg-slate-900 text-white">3D Uygulama Kararı</option>
+                    <option value="off" className="bg-slate-900 text-white">Kapalı</option>
+                    <option value="on" className="bg-slate-900 text-white">Açık</option>
+                    <option value="fast" className="bg-slate-900 text-white">Hızlı (Fast)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
+                    Maksimum Kare Hızı
+                  </label>
+                  <select
+                    disabled={busyNv3D}
+                    value={state.nvidia.settings3d.maxFps}
+                    onChange={(e) => handleSetNv3D({ maxFps: Number(e.target.value) })}
+                    className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
+                  >
+                    <option value={0} className="bg-slate-900 text-white">Sınırsız (Kapalı)</option>
+                    <option value={60} className="bg-slate-900 text-white">60 FPS</option>
+                    <option value={144} className="bg-slate-900 text-white">144 FPS</option>
+                    <option value={165} className="bg-slate-900 text-white">165 FPS</option>
+                    <option value={180} className="bg-slate-900 text-white">180 FPS</option>
+                    <option value={240} className="bg-slate-900 text-white">240 FPS</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
