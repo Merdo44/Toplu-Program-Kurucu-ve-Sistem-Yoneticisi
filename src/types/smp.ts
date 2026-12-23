@@ -330,11 +330,50 @@ export interface LeftoverItem {
   sizeBytes: number;
 }
 
+export interface SmartAttribute {
+  id: string;
+  name: string;
+  status: 'good' | 'caution' | 'bad' | 'unknown';
+  current?: number;
+  worst?: number;
+  threshold?: number;
+  rawHex: string;
+  rawDec: string;
+  humanValue?: string;
+}
+
+export interface DiskHealthInfo {
+  diskNumber: number;
+  model: string;
+  sizeBytes: number;
+  sizeGbFormatted: string;
+  driveLetters: string;
+  healthStatus: 'good' | 'caution' | 'bad' | 'unknown';
+  healthLabel: string;
+  healthPercent: number | null;
+  temperatureC: number | null;
+  firmware: string;
+  serialNumber: string;
+  interfaceType: string;
+  transferMode: string;
+  standard: string;
+  features: string;
+  totalHostReadsGb: number | null;
+  totalHostWritesGb: number | null;
+  rotationRate: string;
+  powerOnCount: number | null;
+  powerOnHours: number | null;
+  smartProtocol: 'nvme' | 'ata' | 'none';
+  attributes: SmartAttribute[];
+  note?: string;
+}
+
 export type PageId =
   | 'dashboard'
   | 'catalog'
   | 'uninstaller'
   | 'cleaner'
+  | 'diskHealth'
   | 'security'
   | 'drivers'
   | 'startup'
@@ -417,6 +456,10 @@ declare global {
         ) => Promise<{ success: boolean; cancelled: boolean; threatsFound: number }>;
         cancel: () => Promise<boolean>;
         onLog: (cb: (line: string) => void) => () => void;
+      };
+      diskHealth: {
+        list: () => Promise<DiskHealthInfo[]>;
+        export: (content: string, ext: 'txt' | 'json') => Promise<{ saved: boolean; path?: string }>;
       };
       drivers: {
         list: () => Promise<DriverEntry[]>;

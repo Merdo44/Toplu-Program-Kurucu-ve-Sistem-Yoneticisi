@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v2.8.0
+# 🚀 System Manager Pro v2.9.0
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v2.8.0-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v2.9.0-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  Modern <strong>Fluent 2 / Glassmorphism</strong> arayüzlü toplu yazılım kurucu (161 uygulama), <strong>Revo tarzı 4 adımlı derin kaldırıcı</strong>, <strong>win-forge tarzı disk temizleyici</strong>, sürücü güncelleyici, başlangıç yöneticisi, canlı donanım & USB izleme ve Windows Defender yönetim paneli.
+  Modern <strong>Fluent 2 / Glassmorphism</strong> arayüzlü toplu yazılım kurucu (161 uygulama), <strong>Revo tarzı 4 adımlı derin kaldırıcı</strong>, <strong>win-forge tarzı disk temizleyici</strong>, <strong>CrystalDiskInfo tarzı Disk Sağlığı &amp; S.M.A.R.T. monitörü</strong>, sürücü güncelleyici, başlangıç yöneticisi, canlı donanım &amp; USB izleme ve Windows Defender yönetim paneli.
 </p>
 
 > Eski PowerShell + WPF sürümü (`v1`) referans amaçlı `legacy/` klasöründe korunmaktadır.

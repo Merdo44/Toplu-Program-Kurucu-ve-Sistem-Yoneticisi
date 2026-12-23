@@ -61,6 +61,11 @@ const api = {
   icon: {
     getFileIcon: (filePath: string) => ipcRenderer.invoke('icon:getFileIcon', filePath),
   },
+  diskHealth: {
+    list: () => ipcRenderer.invoke('diskHealth:list'),
+    export: (content: string, ext: 'txt' | 'json') =>
+      ipcRenderer.invoke('diskHealth:export', content, ext),
+  },
   drivers: {
     list: () => ipcRenderer.invoke('drivers:list'),
     checkUpdates: () => ipcRenderer.invoke('drivers:checkUpdates'),

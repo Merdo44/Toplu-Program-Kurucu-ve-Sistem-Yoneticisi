@@ -28,6 +28,7 @@ import {
   openWindowsOptionalUpdates,
 } from './services/driverService';
 import { getStartupItems, StartupItem, toggleStartupItem } from './services/startupService';
+import { getDiskHealthList } from './services/diskHealthService';
 import {
   deleteLeftoverItems,
   getInstalledPrograms,
@@ -419,6 +420,20 @@ function registerIpcHandlers(): void {
     } catch {
       return null;
     }
+  });
+
+  // Disk Health (CrystalDiskInfo-style S.M.A.R.T.)
+  ipcMain.handle('diskHealth:list', () => getDiskHealthList());
+  ipcMain.handle('diskHealth:export', async (_e, content: string, ext: 'txt' | 'json') => {
+    if (!mainWindow) return { saved: false };
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Disk Sağlığı Raporunu Dışa Aktar',
+      defaultPath: `disk-sagligi-rapor.${ext}`,
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+    });
+    if (res.canceled || !res.filePath) return { saved: false };
+    fs.writeFileSync(res.filePath, content, 'utf8');
+    return { saved: true, path: res.filePath };
   });
 
   // Drivers
