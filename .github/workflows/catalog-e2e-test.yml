@@ -1,0 +1,140 @@
+name: Catalog E2E Lifecycle Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit_per_shard:
+        description: 'Maksimum uygulama/shard (0 = hepsi)'
+        required: false
+        default: '0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-catalog:
+    name: WinGet E2E Shard ${{ matrix.shard }}/4
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run install -> upgrade -> verify -> uninstall lifecycle
+        shell: pwsh
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: '4'
+          LIMIT_PER_SHARD: ${{ inputs.limit_per_shard }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $catalog = Get-Content 'src/data/catalog.json' -Raw | ConvertFrom-Json
+          $shardIdx = [int]$env:SHARD_INDEX
+          $shardCount = [int]$env:SHARD_COUNT
+          $limit = 0
+          [void][int]::TryParse($env:LIMIT_PER_SHARD, [ref]$limit)
+
+          $apps = @()
+          for ($i = 0; $i -lt $catalog.Count; $i++) {
+            if (($i % $shardCount) -eq $shardIdx) {
+              if ($catalog[$i].wingetId) { $apps += $catalog[$i] }
+            }
+          }
+          if ($limit -gt 0 -and $apps.Count -gt $limit) {
+            $apps = $apps | Select-Object -First $limit
+          }
+
+          Write-Host "Shard $shardIdx testing $($apps.Count) apps..."
+          $results = @()
+
+          foreach ($app in $apps) {
+            $id = [string]$app.wingetId
+            $name = [string]$app.name
+            $entry = [ordered]@{
+              id = $id
+              name = $name
+              olderVersion = $null
+              latestVersion = $null
+              installOld = 'SKIP'
+              upgrade = 'SKIP'
+              verifyInstalled = 'FAIL'
+              uninstall = 'SKIP'
+              verifyRemoved = 'SKIP'
+              status = 'FAIL'
+            }
+
+            try {
+              $verOut = winget show --id $id --exact --versions --accept-source-agreements 2>&1 | Out-String
+              $verLines = @($verOut -split "`r?`n" | Where-Object { $_ -match '^\s*\d+[\w.\-]*\s*$' } | ForEach-Object { $_.Trim() })
+              if ($verLines.Count -ge 2) {
+                $entry.latestVersion = $verLines[0]
+                $entry.olderVersion = $verLines[1]
+              } elseif ($verLines.Count -eq 1) {
+                $entry.latestVersion = $verLines[0]
+              }
+
+              if ($entry.olderVersion) {
+                winget install --id $id --exact --version $entry.olderVersion --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+                $entry.installOld = if ($LASTEXITCODE -eq 0) { 'PASS' } else { "FAIL($LASTEXITCODE)" }
+              } else {
+                winget install --id $id --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+                $entry.installOld = if ($LASTEXITCODE -eq 0) { 'LATEST_OK' } else { "FAIL($LASTEXITCODE)" }
+              }
+
+              if ($entry.olderVersion -and $entry.installOld -eq 'PASS') {
+                winget upgrade --id $id --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+                $entry.upgrade = if ($LASTEXITCODE -eq 0) { 'PASS' } else { "FAIL($LASTEXITCODE)" }
+              }
+
+              $listAfter = winget list --id $id --exact --accept-source-agreements 2>&1 | Out-String
+              $entry.verifyInstalled = if ($listAfter -match [regex]::Escape($id)) { 'PASS' } else { 'FAIL' }
+
+              if ($entry.verifyInstalled -eq 'PASS') {
+                winget uninstall --id $id --exact --silent --accept-source-agreements --disable-interactivity | Out-Null
+                $entry.uninstall = if ($LASTEXITCODE -eq 0) { 'PASS' } else { "FAIL($LASTEXITCODE)" }
+                $listRemoved = winget list --id $id --exact --accept-source-agreements 2>&1 | Out-String
+                $entry.verifyRemoved = if ($listRemoved -notmatch [regex]::Escape($id)) { 'PASS' } else { 'FAIL' }
+              }
+
+              if ($entry.verifyInstalled -eq 'PASS' -and $entry.verifyRemoved -eq 'PASS') {
+                $entry.status = 'PASS'
+              }
+            } catch {
+              $entry.status = "ERROR: $($_.Exception.Message)"
+            }
+            $results += [PSCustomObject]$entry
+          }
+
+          New-Item -ItemType Directory -Path 'reports' -Force | Out-Null
+          $jsonPath = "reports/shard-$shardIdx.json"
+          $mdPath = "reports/shard-$shardIdx.md"
+          $results | ConvertTo-Json -Depth 4 | Set-Content -Path $jsonPath -Encoding UTF8
+
+          $passCount = ($results | Where-Object { $_.status -eq 'PASS' }).Count
+          $lines = @(
+            "# Catalog E2E Shard $shardIdx Report",
+            "- Total: $($results.Count)",
+            "- PASS: $passCount",
+            "- FAIL: $($results.Count - $passCount)",
+            "",
+            "| App | WinGet ID | Old | Latest | Install | Upgrade | Uninstall | Status |",
+            "|---|---|---|---|---|---|---|---|"
+          )
+          foreach ($r in $results) {
+            $lines += "| $($r.name) | ``$($r.id)`` | $($r.olderVersion) | $($r.latestVersion) | $($r.installOld) | $($r.upgrade) | $($r.uninstall) | $($r.status) |"
+          }
+          $lines -join "`n" | Set-Content -Path $mdPath -Encoding UTF8
+          $lines -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload shard report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-e2e-shard-${{ matrix.shard }}
+          path: reports/

@@ -963,3 +963,373 @@ export async function downloadWindowsDirectIso(
     return { success: false, error: msg };
   }
 }
+
+export interface OsIsoOption {
+  id: string;
+  label: string;
+  version: string;
+  lang: string;
+  arch: string;
+  sizeText?: string;
+  downloadUrl: string;
+  source: string;
+}
+
+function formatIsoSizeMb(bytes: number): string | undefined {
+  if (!Number.isFinite(bytes) || bytes <= 0) return undefined;
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) return `${gb.toFixed(2)} GB`;
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+async function fetchTextWithTimeout(url: string, timeoutMs = 10000): Promise<string | null> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'System-Manager-Pro' },
+    });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 10000): Promise<T | null> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'System-Manager-Pro', Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+export async function listOtherOsIsos(
+  os: 'win7' | 'winxp' | 'ubuntu' | 'mint'
+): Promise<OsIsoOption[]> {
+  if (os === 'ubuntu') {
+    const results: OsIsoOption[] = [];
+    for (const branch of ['24.04', '22.04'] as const) {
+      const html = await fetchTextWithTimeout(`https://releases.ubuntu.com/${branch}/`, 9000);
+      if (!html) continue;
+      const matches = Array.from(
+        new Set(html.match(/ubuntu-\d{2}\.\d{2}(?:\.\d+)?-desktop-amd64\.iso/g) || [])
+      ).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      for (const fileName of matches.slice(0, 3)) {
+        const verMatch = fileName.match(/ubuntu-([\d.]+)-desktop/);
+        const version = verMatch ? verMatch[1] : branch;
+        results.push({
+          id: `ubuntu-${fileName}`,
+          label: `Ubuntu ${version} LTS Desktop (x64)`,
+          version,
+          lang: 'Çoklu Dil (Türkçe dahil)',
+          arch: 'x64',
+          downloadUrl: `https://releases.ubuntu.com/${branch}/${fileName}`,
+          source: 'releases.ubuntu.com',
+        });
+      }
+    }
+    if (results.length === 0) {
+      return [
+        {
+          id: 'ubuntu-24.04.4',
+          label: 'Ubuntu 24.04.4 LTS Desktop (x64)',
+          version: '24.04.4',
+          lang: 'Çoklu Dil (Türkçe dahil)',
+          arch: 'x64',
+          downloadUrl: 'https://releases.ubuntu.com/24.04/ubuntu-24.04.4-desktop-amd64.iso',
+          source: 'releases.ubuntu.com',
+        },
+        {
+          id: 'ubuntu-22.04.5',
+          label: 'Ubuntu 22.04.5 LTS Desktop (x64)',
+          version: '22.04.5',
+          lang: 'Çoklu Dil (Türkçe dahil)',
+          arch: 'x64',
+          downloadUrl: 'https://releases.ubuntu.com/22.04/ubuntu-22.04.5-desktop-amd64.iso',
+          source: 'releases.ubuntu.com',
+        },
+      ];
+    }
+    return results;
+  }
+
+  if (os === 'mint') {
+    const results: OsIsoOption[] = [];
+    const indexHtml = await fetchTextWithTimeout('https://mirrors.kernel.org/linuxmint/stable/', 9000);
+    const vers = indexHtml
+      ? Array.from(new Set(Array.from(indexHtml.matchAll(/href="(2[12](?:\.\d+)?)\/"/g)).map((m) => m[1])))
+          .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+          .slice(0, 3)
+      : [];
+    for (const ver of vers) {
+      const html = await fetchTextWithTimeout(`https://mirrors.kernel.org/linuxmint/stable/${ver}/`, 9000);
+      if (!html) continue;
+      const isos = Array.from(
+        new Set(html.match(/linuxmint-[\d.]+-(?:cinnamon|mate|xfce)-64bit\.iso/g) || [])
+      );
+      for (const fileName of isos) {
+        const edMatch = fileName.match(/-(cinnamon|mate|xfce)-/);
+        const ed = edMatch ? edMatch[1].charAt(0).toUpperCase() + edMatch[1].slice(1) : 'Cinnamon';
+        results.push({
+          id: `mint-${fileName}`,
+          label: `Linux Mint ${ver} ${ed} (x64)`,
+          version: ver,
+          lang: 'Çoklu Dil (Türkçe dahil)',
+          arch: 'x64',
+          downloadUrl: `https://mirrors.kernel.org/linuxmint/stable/${ver}/${fileName}`,
+          source: 'mirrors.kernel.org',
+        });
+      }
+    }
+    if (results.length === 0) {
+      return (['cinnamon', 'mate', 'xfce'] as const).map((ed) => {
+        const title = ed.charAt(0).toUpperCase() + ed.slice(1);
+        return {
+          id: `mint-22.3-${ed}`,
+          label: `Linux Mint 22.3 ${title} (x64)`,
+          version: '22.3',
+          lang: 'Çoklu Dil (Türkçe dahil)',
+          arch: 'x64',
+          downloadUrl: `https://mirrors.kernel.org/linuxmint/stable/22.3/linuxmint-22.3-${ed}-64bit.iso`,
+          source: 'mirrors.kernel.org',
+        };
+      });
+    }
+    return results;
+  }
+
+  if (os === 'win7') {
+    const results: OsIsoOption[] = [];
+    const seen = new Set<string>();
+    const addArchiveItem = async (identifier: string, defaultLang: string, maxFiles = 4) => {
+      const meta = await fetchJsonWithTimeout<{ result?: Array<{ name?: string; size?: string | number }> }>(
+        `https://archive.org/metadata/${encodeURIComponent(identifier)}/files`,
+        10000
+      );
+      const files = (meta?.result || []).filter((f) => f?.name && /\.iso$/i.test(f.name));
+      for (const f of files.slice(0, maxFiles)) {
+        const name = String(f.name);
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const isX64 = /x64|64bit|amd64/i.test(name);
+        const isX86 = /x86|x32|32bit/i.test(name);
+        const arch = isX64 && isX86 ? 'x86/x64' : isX64 ? 'x64' : isX86 ? 'x86' : 'x64';
+        const lang = /\btr\b|turkish|tr_/i.test(name) ? 'Türkçe' : defaultLang;
+        const sizeText = formatIsoSizeMb(Number(f.size));
+        results.push({
+          id: `win7-${identifier}-${name}`,
+          label: `${name.replace(/\.iso$/i, '')} (${arch}${sizeText ? ` · ${sizeText}` : ''})`,
+          version: /sp1/i.test(name) ? 'SP1' : 'Win 7',
+          lang,
+          arch,
+          sizeText,
+          downloadUrl: `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(name)}`,
+          source: 'archive.org',
+        });
+      }
+    };
+
+    const trSearch = await fetchJsonWithTimeout<{
+      response?: { docs?: Array<{ identifier?: string }> };
+    }>(
+      'https://archive.org/advancedsearch.php?q=title:(%22windows+7%22+AND+(turkish+OR+turkce))+AND+mediatype:software&fl[]=identifier&sort[]=downloads+desc&rows=2&output=json',
+      9000
+    );
+    const trIds = (trSearch?.response?.docs || []).map((d) => d.identifier).filter(Boolean) as string[];
+    for (const id of trIds) {
+      await addArchiveItem(id, 'Türkçe', 2);
+    }
+    await addArchiveItem('en_windows_7_ultimate_with_sp1_x64_dvd_u_677332_202006', 'English', 2);
+    await addArchiveItem('win7-ult-sp1-english', 'English', 4);
+
+    if (results.length === 0) {
+      return [
+        {
+          id: 'win7-fallback-ult-x64',
+          label: 'Windows 7 Ultimate SP1 (English · x64)',
+          version: 'SP1',
+          lang: 'English',
+          arch: 'x64',
+          downloadUrl:
+            'https://archive.org/download/en_windows_7_ultimate_with_sp1_x64_dvd_u_677332_202006/en_windows_7_ultimate_with_sp1_x64_dvd_u_677332.iso',
+          source: 'archive.org',
+        },
+      ];
+    }
+    return results.slice(0, 12);
+  }
+
+  // winxp
+  const xpId = 'windows-xp-all-sp-msdn-iso-files-en-de-ru-tr-x86-x64';
+  const meta = await fetchJsonWithTimeout<{ result?: Array<{ name?: string; size?: string | number }> }>(
+    `https://archive.org/metadata/${xpId}/files`,
+    10000
+  );
+  const allIsos = (meta?.result || []).filter((f) => f?.name && /\.iso$/i.test(f.name));
+  const trIsos = allIsos.filter((f) => /^tr_/i.test(String(f.name)));
+  const enIsos = allIsos.filter(
+    (f) => /^en_/i.test(String(f.name)) && /sp3|sp2/i.test(String(f.name))
+  );
+  const curated = [...trIsos, ...enIsos].slice(0, 12);
+
+  if (curated.length === 0) {
+    return [
+      {
+        id: 'winxp-fallback-pro-sp3',
+        label: 'Windows XP Professional SP3 VL (English · x86)',
+        version: 'SP3',
+        lang: 'English',
+        arch: 'x86',
+        downloadUrl: `https://archive.org/download/${xpId}/en_windows_xp_professional_with_service_pack_3_x86_cd_vl_x14-73974.iso`,
+        source: 'archive.org',
+      },
+      {
+        id: 'winxp-fallback-pro-x64-sp2',
+        label: 'Windows XP Professional SP2 VL (English · x64)',
+        version: 'SP2',
+        lang: 'English',
+        arch: 'x64',
+        downloadUrl: `https://archive.org/download/${xpId}/en_win_xp_pro_x64_with_sp2_vl_x13-41611.iso`,
+        source: 'archive.org',
+      },
+    ];
+  }
+
+  return curated.map((f) => {
+    const name = String(f.name);
+    const isTr = /^tr_/i.test(name);
+    const isX64 = /x64/i.test(name);
+    const verMatch = name.match(/sp(\d)|service_pack_(\d)/i);
+    const version = verMatch ? `SP${verMatch[1] || verMatch[2]}` : 'XP';
+    const sizeText = formatIsoSizeMb(Number(f.size));
+    return {
+      id: `winxp-${name}`,
+      label: `${name.replace(/\.iso$/i, '')} (${isTr ? 'TR' : 'EN'} · ${isX64 ? 'x64' : 'x86'}${sizeText ? ` · ${sizeText}` : ''})`,
+      version,
+      lang: isTr ? 'Türkçe' : 'English',
+      arch: isX64 ? 'x64' : 'x86',
+      sizeText,
+      downloadUrl: `https://archive.org/download/${xpId}/${encodeURIComponent(name)}`,
+      source: 'archive.org',
+    };
+  });
+}
+
+function isAllowedDirectIsoUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    return (
+      h === 'releases.ubuntu.com' ||
+      h === 'mirrors.kernel.org' ||
+      h === 'archive.org' ||
+      h.endsWith('.archive.org') ||
+      h.endsWith('.microsoft.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function downloadDirectIsoUrl(
+  opts: { url: string; fileName?: string; copyToUsbLetters?: string[] },
+  onProgress: (ev: IsoCopyProgress) => void
+): Promise<{ success: boolean; filePath?: string; copiedDrives?: string[]; error?: string }> {
+  try {
+    if (!opts?.url || !isAllowedDirectIsoUrl(opts.url)) {
+      return { success: false, error: 'İndirme bağlantısı güvenilir alan adı listesinde değil.' };
+    }
+    const parsedUrl = new URL(opts.url);
+    const rawName = opts.fileName || decodeURIComponent(path.basename(parsedUrl.pathname)) || 'system.iso';
+    const safeFileName = rawName.replace(/[<>:"/\\|?*]+/g, '_');
+    const downloadsDir = path.join(process.env.USERPROFILE || '', 'Downloads');
+    fs.mkdirSync(downloadsDir, { recursive: true });
+    const destPath = path.join(downloadsDir, safeFileName);
+
+    onProgress({
+      fileName: `${safeFileName} indiriliyor...`,
+      percent: 0,
+      copiedBytes: 0,
+      totalBytes: 0,
+      status: 'copying',
+    });
+
+    const res = await fetch(opts.url, {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'System-Manager-Pro' },
+    });
+    if (!res.ok || !res.body) {
+      return { success: false, error: `ISO indirilemedi (HTTP ${res.status}).` };
+    }
+
+    const totalBytes = Number(res.headers.get('content-length')) || 0;
+    const reader = res.body.getReader();
+    const out = fs.createWriteStream(destPath);
+    let copiedBytes = 0;
+    let lastEmit = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          out.write(Buffer.from(value));
+          copiedBytes += value.byteLength;
+          const now = Date.now();
+          if (now - lastEmit >= 180) {
+            lastEmit = now;
+            const percent = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
+            onProgress({
+              fileName: safeFileName,
+              percent,
+              copiedBytes,
+              totalBytes,
+              status: 'copying',
+            });
+          }
+        }
+      }
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        out.end(() => resolve());
+        out.on('error', reject);
+      });
+    }
+
+    onProgress({
+      fileName: safeFileName,
+      percent: 100,
+      copiedBytes: totalBytes || copiedBytes,
+      totalBytes: totalBytes || copiedBytes,
+      status: 'done',
+    });
+
+    let copiedDrives: string[] = [];
+    if (Array.isArray(opts.copyToUsbLetters) && opts.copyToUsbLetters.length > 0) {
+      const cp = await copyIsoToMultipleUsbs(destPath, opts.copyToUsbLetters, onProgress);
+      copiedDrives = cp.copied;
+    } else {
+      shell.showItemInFolder(destPath);
+    }
+
+    return { success: true, filePath: destPath, copiedDrives };
+  } catch (err) {
+    const msg = (err as Error).message || 'ISO indirilemedi.';
+    onProgress({ fileName: opts?.fileName || 'ISO', percent: 0, copiedBytes: 0, totalBytes: 0, status: 'error', error: msg });
+    return { success: false, error: msg };
+  }
+}

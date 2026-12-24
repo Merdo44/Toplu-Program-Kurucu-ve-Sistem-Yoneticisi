@@ -94,9 +94,11 @@ import {
   downloadAndLaunchVentoy,
   downloadMicrosoftTool,
   downloadWindowsDirectIso,
+  downloadDirectIsoUrl,
   downloadWindowsOfficialTool,
   getLatestVentoy,
   installVentoyToDrives,
+  listOtherOsIsos,
   listUsbDrives,
   listWindowsIsoReleases,
   openMicrosoftMct,
@@ -775,6 +777,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle('usb:repairDrive', (_e, diskNumber: number) => repairUsbDrive(diskNumber));
   ipcMain.handle('usb:downloadWinIso', (_e, opts: DirectWinIsoOptions) =>
     downloadWindowsDirectIso(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
+  );
+  ipcMain.handle('usb:listOtherOsIsos', (_e, os: 'win7' | 'winxp' | 'ubuntu' | 'mint') =>
+    listOtherOsIsos(os)
+  );
+  ipcMain.handle(
+    'usb:downloadDirectIsoUrl',
+    (_e, opts: { url: string; fileName?: string; copyToUsbLetters?: string[] }) =>
+      downloadDirectIsoUrl(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
   ipcMain.handle('usb:pickIso', async () => {
     if (!mainWindow) return null;

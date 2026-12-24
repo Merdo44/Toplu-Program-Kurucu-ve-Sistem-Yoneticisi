@@ -735,6 +735,17 @@ export interface DirectWinIsoOptions {
   copyToUsbLetters?: string[];
 }
 
+export interface OsIsoOption {
+  id: string;
+  label: string;
+  version: string;
+  lang: string;
+  arch: string;
+  sizeText?: string;
+  downloadUrl: string;
+  source: string;
+}
+
 export interface VentoyInstallOptions {
   diskNumbers: number[];
   mode: 'install' | 'update';
@@ -1007,12 +1018,23 @@ declare global {
           failed: Array<{ drive: string; error: string }>;
         }>;
         listWinReleases: (winVer: '11' | '10') => Promise<string[]>;
+        listOtherOsIsos: (os: 'win7' | 'winxp' | 'ubuntu' | 'mint') => Promise<OsIsoOption[]>;
         repairDrive: (diskNumber: number) => Promise<{
           success: boolean;
           driveLetter?: string;
           error?: string;
         }>;
         downloadWinIso: (opts: DirectWinIsoOptions) => Promise<{
+          success: boolean;
+          filePath?: string;
+          copiedDrives?: string[];
+          error?: string;
+        }>;
+        downloadDirectIsoUrl: (opts: {
+          url: string;
+          fileName?: string;
+          copyToUsbLetters?: string[];
+        }) => Promise<{
           success: boolean;
           filePath?: string;
           copiedDrives?: string[];
