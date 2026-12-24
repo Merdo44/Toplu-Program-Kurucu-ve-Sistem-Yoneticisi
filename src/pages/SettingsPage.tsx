@@ -141,7 +141,7 @@ export const SettingsPage: React.FC = () => {
               <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                 <span>Sürüm & Güncelleme Merkezi</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
-                  v{releasesReport?.currentVersion || '4.1.0'} · {releasesReport?.currentArch || 'x64'}
+                  v{releasesReport?.currentVersion || '5.0.0'} · {releasesReport?.currentArch || 'x64'}
                 </span>
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -484,10 +484,148 @@ export const SettingsPage: React.FC = () => {
         </button>
       </div>
 
+      {/* Language, System Tray & Auto-Maintenance */}
+      <div className="glass-card rounded-2xl p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-semibold">Uygulama Dili (TR / EN)</div>
+            <div className="text-xs text-[var(--text-muted)] mt-0.5">Menü ve hızlı komut paleti dilini seçin.</div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(['tr', 'en'] as const).map((lng) => (
+              <button
+                key={lng}
+                onClick={() => updateSettings({ language: lng })}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                  (settings.language || 'tr') === lng
+                    ? 'bg-blue-500/20 border-blue-500/50 text-blue-500 dark:text-blue-300'
+                    : 'border-[var(--border-subtle)] hover:bg-white/5'
+                }`}
+              >
+                {lng === 'tr' ? 'Türkçe' : 'English'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-semibold">Kapatırken Sistem Tepsisine Küçült</div>
+            <div className="text-xs text-[var(--text-muted)] mt-0.5">
+              Çarpıya basıldığında tepsi simgesi üzerinden arka planda çalışmaya devam eder.
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(settings.minimizeToTray)}
+            onClick={() => updateSettings({ minimizeToTray: !settings.minimizeToTray })}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+              settings.minimizeToTray
+                ? 'bg-emerald-500 border-emerald-400'
+                : 'bg-white/10 border-[var(--border-subtle)]'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                settings.minimizeToTray ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold">Zamanlanmış Otomatik Bakım</div>
+              <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                Belirlenen aralıkta güvenli Temp ve küçük resim önbelleklerini otomatik temizler.
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={settings.autoMaintenance?.intervalDays || 7}
+                onChange={(e) =>
+                  updateSettings({
+                    autoMaintenance: {
+                      enabled: settings.autoMaintenance?.enabled ?? false,
+                      intervalDays: Number(e.target.value) as 7 | 14 | 30,
+                      cleanTemp: settings.autoMaintenance?.cleanTemp ?? true,
+                      checkUpdates: settings.autoMaintenance?.checkUpdates ?? true,
+                      lastRunAt: settings.autoMaintenance?.lastRunAt,
+                    },
+                  })
+                }
+                className="glass-card px-2.5 py-1 rounded-lg text-xs outline-none bg-transparent"
+              >
+                <option value={7} className="bg-slate-900 text-white">7 günde bir</option>
+                <option value={14} className="bg-slate-900 text-white">14 günde bir</option>
+                <option value={30} className="bg-slate-900 text-white">30 günde bir</option>
+              </select>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(settings.autoMaintenance?.enabled)}
+                onClick={() =>
+                  updateSettings({
+                    autoMaintenance: {
+                      enabled: !(settings.autoMaintenance?.enabled ?? false),
+                      intervalDays: settings.autoMaintenance?.intervalDays || 7,
+                      cleanTemp: true,
+                      checkUpdates: true,
+                      lastRunAt: settings.autoMaintenance?.lastRunAt,
+                    },
+                  })
+                }
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                  settings.autoMaintenance?.enabled
+                    ? 'bg-emerald-500 border-emerald-400'
+                    : 'bg-white/10 border-[var(--border-subtle)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    settings.autoMaintenance?.enabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+            <span>
+              Son çalışma:{' '}
+              {settings.autoMaintenance?.lastRunAt
+                ? new Date(settings.autoMaintenance.lastRunAt).toLocaleString('tr-TR')
+                : 'Henüz çalışmadı'}
+            </span>
+            <button
+              onClick={async () => {
+                const res = await window.smp?.toolkit?.runMaintenance();
+                if (res?.success) {
+                  pushToast('Otomatik bakım tamamlandı', 'success', `${formatBytes(res.freedBytes)} temizlendi.`);
+                  updateSettings({
+                    autoMaintenance: {
+                      enabled: settings.autoMaintenance?.enabled ?? false,
+                      intervalDays: settings.autoMaintenance?.intervalDays || 7,
+                      cleanTemp: true,
+                      checkUpdates: true,
+                      lastRunAt: res.ranAt,
+                    },
+                  });
+                }
+              }}
+              className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:border-cyan-500/40"
+            >
+              Şimdi Çalıştır
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* About */}
       <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">System Manager Pro v4.1.0</div>
+          <div className="text-sm font-semibold">System Manager Pro v5.0.0</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
             Electron + React + TypeScript + Tailwind + Framer Motion
           </div>

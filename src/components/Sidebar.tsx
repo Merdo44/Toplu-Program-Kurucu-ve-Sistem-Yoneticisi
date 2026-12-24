@@ -13,11 +13,13 @@ import {
   SlidersHorizontal,
   Cpu,
   Power,
+  Wrench,
   Settings,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { translate } from '../i18n/translations';
 import { PageId } from '../types/smp';
 
 interface NavItem {
@@ -39,6 +41,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'privacy', label: 'Gizlilik & Servisler', icon: SlidersHorizontal },
   { id: 'drivers', label: 'Sürücüler', icon: Cpu },
   { id: 'startup', label: 'Başlangıç', icon: Power },
+  { id: 'toolkit', label: 'Araç Kutusu', icon: Wrench },
   { id: 'settings', label: 'Ayarlar', icon: Settings },
 ];
 
@@ -46,8 +49,9 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   collapsed,
   onToggle,
 }) => {
-  const { activePage, setActivePage, queue, catalogUpgradableCount } = useApp();
+  const { activePage, setActivePage, queue, catalogUpgradableCount, settings } = useApp();
   const upgradeCount = catalogUpgradableCount;
+  const lang = settings.language || 'tr';
 
   return (
     <motion.aside
@@ -63,7 +67,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
             <button
               key={item.id}
               onClick={() => setActivePage(item.id)}
-              title={collapsed ? item.label : undefined}
+              title={collapsed ? translate(lang, `nav.${item.id}`) : undefined}
               className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                 active
                   ? 'text-blue-700 dark:text-blue-400'
@@ -79,7 +83,9 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
               )}
               <Icon className="w-[18px] h-[18px] shrink-0 relative z-10" />
               {!collapsed && (
-                <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
+                <span className="relative z-10 truncate flex-1 text-left">
+                  {translate(lang, `nav.${item.id}`)}
+                </span>
               )}
               {!collapsed && item.id === 'catalog' && (queue.length > 0 || upgradeCount > 0) && (
                 <span className="relative z-10 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/25">
@@ -96,7 +102,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
         className="flex items-center justify-center gap-2 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/5 transition"
       >
         {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-        {!collapsed && <span>Menüyü Daralt</span>}
+        {!collapsed && <span>{translate(lang, 'nav.collapse')}</span>}
       </button>
     </motion.aside>
   );

@@ -8,15 +8,18 @@ import {
   ShieldCheck,
   Square,
   Copy,
+  Search,
   Sun,
   X,
   ListChecks,
 } from 'lucide-react';
 import { AppUpdateInfo } from '../types/smp';
 import { useApp } from '../context/AppContext';
+import { translate } from '../i18n/translations';
 
-export const TitleBar: React.FC = () => {
+export const TitleBar: React.FC<{ onOpenPalette?: () => void }> = ({ onOpenPalette }) => {
   const { settings, updateSettings, telemetry, queue, isQueueOpen, setQueueOpen, setActivePage, pushToast } = useApp();
+  const lang = settings.language || 'tr';
   const [isMax, setIsMax] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
 
@@ -46,7 +49,7 @@ export const TitleBar: React.FC = () => {
             System Manager Pro
           </span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20">
-            v4.1.0
+            v5.0.0
           </span>
           {updateInfo?.hasUpdate && (
             <button
@@ -61,6 +64,17 @@ export const TitleBar: React.FC = () => {
       </div>
 
       <div className="titlebar-no-drag flex items-center gap-2">
+        {onOpenPalette && (
+          <button
+            onClick={onOpenPalette}
+            title="Hızlı Arama (Ctrl+K)"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/5 hover:bg-white/10 text-[var(--text-secondary)] border border-[var(--border-subtle)] transition"
+          >
+            <Search className="w-3 h-3" />
+            <span>{translate(lang, 'topbar.search')}</span>
+            <kbd className="text-[9px] font-mono px-1 rounded bg-white/10">Ctrl+K</kbd>
+          </button>
+        )}
         <button
           onClick={handleElevate}
           title={telemetry?.isAdmin ? 'Yönetici olarak çalışıyor' : 'Yönetici olarak yeniden başlat'}

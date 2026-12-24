@@ -173,6 +173,40 @@ const api = {
     uninstall: (program: unknown) => ipcRenderer.invoke('uninstaller:uninstall', program),
     deleteLeftovers: (items: unknown[]) => ipcRenderer.invoke('uninstaller:deleteLeftovers', items),
   },
+  usb: {
+    list: () => ipcRenderer.invoke('usb:list'),
+    latestVentoy: () => ipcRenderer.invoke('usb:latestVentoy'),
+    launchVentoy: () => ipcRenderer.invoke('usb:launchVentoy'),
+    onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, ev: { percent: number; status: string }) => cb(ev);
+      ipcRenderer.on('usb:ventoyProgress', handler);
+      return () => ipcRenderer.removeListener('usb:ventoyProgress', handler);
+    },
+    pickIso: () => ipcRenderer.invoke('usb:pickIso'),
+    copyIso: (isoPath: string, targetDriveLetter: string) =>
+      ipcRenderer.invoke('usb:copyIso', isoPath, targetDriveLetter),
+    onIsoProgress: (cb: (ev: unknown) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, ev: unknown) => cb(ev);
+      ipcRenderer.on('usb:isoProgress', handler);
+      return () => ipcRenderer.removeListener('usb:isoProgress', handler);
+    },
+    openOsPage: (osVersion: 'win11' | 'win10' | 'ubuntu' | 'mint') =>
+      ipcRenderer.invoke('usb:openOsPage', osVersion),
+    openMct: (osVersion: 'win11' | 'win10') => ipcRenderer.invoke('usb:openMct', osVersion),
+  },
+  toolkit: {
+    pickLockedFile: () => ipcRenderer.invoke('toolkit:pickLockedFile'),
+    findLockers: (targetPath: string) => ipcRenderer.invoke('toolkit:findLockers', targetPath),
+    contextMenuState: () => ipcRenderer.invoke('toolkit:contextMenuState'),
+    setClassicMenu: (enabled: boolean) => ipcRenderer.invoke('toolkit:setClassicMenu', enabled),
+    toggleContextItem: (regPath: string, enabled: boolean) =>
+      ipcRenderer.invoke('toolkit:toggleContextItem', regPath, enabled),
+    exportHtmlReport: () => ipcRenderer.invoke('toolkit:exportHtmlReport'),
+    createFullBackup: (includeDrivers: boolean, installedAppIds: string[]) =>
+      ipcRenderer.invoke('toolkit:createFullBackup', includeDrivers, installedAppIds),
+    restoreFullBackup: () => ipcRenderer.invoke('toolkit:restoreFullBackup'),
+    runMaintenance: () => ipcRenderer.invoke('toolkit:runMaintenance'),
+  },
 };
 
 contextBridge.exposeInMainWorld('smp', api);

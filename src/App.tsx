@@ -10,6 +10,7 @@ import { AdminPromptModal } from './components/AdminPromptModal';
 import { BatchSummaryModal } from './components/BatchSummaryModal';
 import { DeepUninstallWizardModal } from './components/DeepUninstallWizardModal';
 import { ToastStack } from './components/ToastStack';
+import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DashboardPage } from './pages/DashboardPage';
 import { CatalogPage } from './pages/CatalogPage';
@@ -23,13 +24,26 @@ import { SecurityPage } from './pages/SecurityPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { DriversPage } from './pages/DriversPage';
 import { StartupPage } from './pages/StartupPage';
+import { ToolkitPage } from './pages/ToolkitPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const Shell: React.FC = () => {
   const { activePage, pendingDeepCleanApp, clearPendingDeepCleanApp, refreshInstalledStatus } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (mainRef.current) {
@@ -64,6 +78,8 @@ const Shell: React.FC = () => {
         return <DriversPage />;
       case 'startup':
         return <StartupPage />;
+      case 'toolkit':
+        return <ToolkitPage />;
       case 'settings':
         return <SettingsPage />;
     }
@@ -71,7 +87,7 @@ const Shell: React.FC = () => {
 
   return (
     <div className="h-screen w-screen flex flex-col app-mesh-bg overflow-hidden">
-      <TitleBar />
+      <TitleBar onOpenPalette={() => setPaletteOpen(true)} />
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
         <main
@@ -111,6 +127,7 @@ const Shell: React.FC = () => {
         onCompleted={() => refreshInstalledStatus()}
       />
       <ToastStack />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <AnimatePresence>
         {showScrollTop && (
           <motion.button

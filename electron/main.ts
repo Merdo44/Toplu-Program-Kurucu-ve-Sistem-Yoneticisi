@@ -1,4 +1,16 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, screen, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Notification,
+  protocol,
+  screen,
+  shell,
+  Tray,
+} from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { escapePsString, runPowerShell, sanitizeIconFilePath } from './services/psRunner';
@@ -76,6 +88,24 @@ import { getStartupItems, StartupItem, toggleStartupItem } from './services/star
 import { getDiskHealthList } from './services/diskHealthService';
 import { downloadAndInstallRelease, getReleasesHistory } from './services/updaterService';
 import {
+  copyIsoToUsb,
+  downloadAndLaunchVentoy,
+  downloadMicrosoftTool,
+  getLatestVentoy,
+  listUsbDrives,
+  openMicrosoftMct,
+} from './services/usbService';
+import {
+  createFullBackupBundle,
+  findFileLockers,
+  generateHtmlSystemReport,
+  getContextMenuState,
+  restoreFullBackupBundle,
+  runAutoMaintenanceNow,
+  setWin11ClassicMenu,
+  toggleContextMenuItem,
+} from './services/toolkitService';
+import {
   deleteLeftoverItems,
   getInstalledPrograms,
   InstalledProgram,
@@ -111,6 +141,15 @@ interface UserSettings {
   createDesktopShortcut: boolean;
   alwaysRunAsAdmin: boolean;
   adminPromptDismissed: boolean;
+  language: 'tr' | 'en';
+  minimizeToTray: boolean;
+  autoMaintenance: {
+    enabled: boolean;
+    intervalDays: 7 | 14 | 30;
+    cleanTemp: boolean;
+    checkUpdates: boolean;
+    lastRunAt?: string;
+  };
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -120,9 +159,19 @@ const DEFAULT_SETTINGS: UserSettings = {
   createDesktopShortcut: true,
   alwaysRunAsAdmin: false,
   adminPromptDismissed: false,
+  language: 'tr',
+  minimizeToTray: false,
+  autoMaintenance: {
+    enabled: false,
+    intervalDays: 7,
+    cleanTemp: true,
+    checkUpdates: true,
+  },
 };
 
 let mainWindow: BrowserWindow | null = null;
+let appTray: Tray | null = null;
+let isQuitting = false;
 const ICON_CACHE_LIMIT = 400;
 const iconCache = new Map<string, string | null>();
 
@@ -206,6 +255,12 @@ function createWindow(): void {
   });
   mainWindow.on('unmaximize', () => {
     mainWindow?.webContents.send('window:maximizeChanged', false);
+  });
+  mainWindow.on('close', (e) => {
+    if (!isQuitting && loadSettings().minimizeToTray) {
+      e.preventDefault();
+      mainWindow?.hide();
+    }
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -688,6 +743,147 @@ function registerIpcHandlers(): void {
   ipcMain.handle('uninstaller:deleteLeftovers', (_e, items: LeftoverItem[]) =>
     deleteLeftoverItems(items)
   );
+
+  // USB & Ventoy / Windows ISO Center
+  ipcMain.handle('usb:list', () => listUsbDrives());
+  ipcMain.handle('usb:latestVentoy', () => getLatestVentoy());
+  ipcMain.handle('usb:launchVentoy', () =>
+    downloadAndLaunchVentoy((ev) => mainWindow?.webContents.send('usb:ventoyProgress', ev))
+  );
+  ipcMain.handle('usb:pickIso', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'ISO Dosyası Seç',
+      filters: [{ name: 'Disk İmajı (*.iso)', extensions: ['iso'] }],
+      properties: ['openFile'],
+    });
+    return res.canceled || !res.filePaths[0] ? null : res.filePaths[0];
+  });
+  ipcMain.handle('usb:copyIso', (_e, isoPath: string, targetDriveLetter: string) =>
+    copyIsoToUsb(isoPath, targetDriveLetter, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
+  );
+  ipcMain.handle('usb:openOsPage', (_e, osVersion: 'win11' | 'win10' | 'ubuntu' | 'mint') =>
+    downloadMicrosoftTool(osVersion)
+  );
+  ipcMain.handle('usb:openMct', (_e, osVersion: 'win11' | 'win10') => openMicrosoftMct(osVersion));
+
+  // Toolkit (LockHunter, Context Menu, HTML Report, Full Backup, Auto-Maintenance)
+  ipcMain.handle('toolkit:pickLockedFile', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Kilitli Dosya Seç',
+      properties: ['openFile'],
+    });
+    return res.canceled || !res.filePaths[0] ? null : res.filePaths[0];
+  });
+  ipcMain.handle('toolkit:findLockers', (_e, targetPath: string) => findFileLockers(targetPath));
+  ipcMain.handle('toolkit:contextMenuState', () => getContextMenuState());
+  ipcMain.handle('toolkit:setClassicMenu', (_e, enabled: boolean) => setWin11ClassicMenu(Boolean(enabled)));
+  ipcMain.handle('toolkit:toggleContextItem', (_e, regPath: string, enabled: boolean) =>
+    toggleContextMenuItem(regPath, Boolean(enabled))
+  );
+  ipcMain.handle('toolkit:exportHtmlReport', async () => {
+    if (!mainWindow) return { success: false, cancelled: true };
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Detaylı Sistem Raporu Kaydet',
+      defaultPath: `SystemManagerPro-Rapor-${dateStamp}.html`,
+      filters: [{ name: 'HTML Rapor', extensions: ['html'] }],
+    });
+    if (res.canceled || !res.filePath) return { success: false, cancelled: true };
+    return generateHtmlSystemReport(res.filePath);
+  });
+  ipcMain.handle(
+    'toolkit:createFullBackup',
+    async (_e, includeDrivers: boolean, installedAppIds: string[]) => {
+      if (!mainWindow) return { success: false, bundleDir: '', appCount: 0, hasDriverBackup: false, cancelled: true };
+      const res = await dialog.showOpenDialog(mainWindow, {
+        title: 'Tam Yedekleme Klasörü Seç',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (res.canceled || !res.filePaths[0]) {
+        return { success: false, bundleDir: '', appCount: 0, hasDriverBackup: false, cancelled: true };
+      }
+      return createFullBackupBundle(
+        res.filePaths[0],
+        loadSettings() as unknown as Record<string, unknown>,
+        Array.isArray(installedAppIds) ? installedAppIds : [],
+        Boolean(includeDrivers)
+      );
+    }
+  );
+  ipcMain.handle('toolkit:restoreFullBackup', async () => {
+    if (!mainWindow) return { success: false, cancelled: true };
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'SMP Tam Yedek Klasörünü Seç (manifest.json içeren)',
+      properties: ['openDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return { success: false, cancelled: true };
+    return restoreFullBackupBundle(res.filePaths[0]);
+  });
+  ipcMain.handle('toolkit:runMaintenance', async () => {
+    const s = loadSettings();
+    const result = await runAutoMaintenanceNow({ cleanTemp: s.autoMaintenance?.cleanTemp ?? true });
+    saveSettings({
+      autoMaintenance: {
+        ...(s.autoMaintenance || DEFAULT_SETTINGS.autoMaintenance),
+        lastRunAt: result.ranAt,
+      },
+    });
+    return result;
+  });
+}
+
+function setupSystemTray(): void {
+  try {
+    const iconPath = getAppIconPath();
+    if (!iconPath) return;
+    appTray = new Tray(iconPath);
+    appTray.setToolTip('System Manager Pro');
+    const menu = Menu.buildFromTemplate([
+      {
+        label: "System Manager Pro'yu Aç",
+        click: () => {
+          if (mainWindow) {
+            mainWindow.show();
+            mainWindow.focus();
+          } else {
+            createWindow();
+          }
+        },
+      },
+      {
+        label: 'Standart RAM Temizleyici',
+        click: async () => {
+          try {
+            const res = await cleanStandbyMemory();
+            const mb = Math.round((res.freedBytes || 0) / 1048576);
+            if (Notification.isSupported()) {
+              new Notification({
+                title: 'Standart RAM Temizleyici',
+                body: `${mb} MB bellek boşaltıldı.`,
+              }).show();
+            }
+          } catch {}
+        },
+      },
+      { type: 'separator' },
+      {
+        label: 'Çıkış',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]);
+    appTray.setContextMenu(menu);
+    appTray.on('click', () => {
+      if (mainWindow) {
+        if (mainWindow.isVisible()) mainWindow.focus();
+        else mainWindow.show();
+      }
+    });
+  } catch {}
 }
 
 async function relaunchAsAdmin(): Promise<boolean> {
@@ -746,6 +942,33 @@ app.whenReady().then(async () => {
 
   registerIpcHandlers();
   createWindow();
+  setupSystemTray();
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+  });
+
+  // Auto-maintenance background check (runs 15s after launch if interval elapsed)
+  setTimeout(async () => {
+    const s = loadSettings();
+    if (!s.autoMaintenance?.enabled) return;
+    const last = s.autoMaintenance.lastRunAt ? Date.parse(s.autoMaintenance.lastRunAt) : 0;
+    const dueMs = (s.autoMaintenance.intervalDays || 7) * 86400 * 1000;
+    if (Date.now() - last >= dueMs) {
+      try {
+        const res = await runAutoMaintenanceNow({ cleanTemp: s.autoMaintenance.cleanTemp });
+        saveSettings({
+          autoMaintenance: { ...s.autoMaintenance, lastRunAt: res.ranAt },
+        });
+        if (Notification.isSupported() && res.freedBytes > 0) {
+          new Notification({
+            title: 'Otomatik Bakım Tamamlandı',
+            body: `${Math.round(res.freedBytes / 1048576)} MB geçici dosya temizlendi.`,
+          }).show();
+        }
+      } catch {}
+    }
+  }, 15000);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

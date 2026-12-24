@@ -37,6 +37,14 @@ export interface QueueItem {
   version?: string;
 }
 
+export interface AutoMaintenanceSettings {
+  enabled: boolean;
+  intervalDays: 7 | 14 | 30;
+  cleanTemp: boolean;
+  checkUpdates: boolean;
+  lastRunAt?: string;
+}
+
 export interface UserSettings {
   theme: 'dark' | 'light';
   defaultSource: 'winget' | 'msstore';
@@ -44,6 +52,9 @@ export interface UserSettings {
   createDesktopShortcut: boolean;
   alwaysRunAsAdmin?: boolean;
   adminPromptDismissed?: boolean;
+  language?: 'tr' | 'en';
+  minimizeToTray?: boolean;
+  autoMaintenance?: AutoMaintenanceSettings;
 }
 
 export interface InstalledStatusResult {
@@ -696,6 +707,74 @@ export interface DriverRestoreResult {
   error?: string;
 }
 
+export interface UsbDriveInfo {
+  diskNumber: number;
+  model: string;
+  sizeBytes: number;
+  partitionStyle: string;
+  driveLetters: string[];
+  hasVentoy: boolean;
+  freeBytes: number;
+}
+
+export interface VentoyReleaseInfo {
+  tagName: string;
+  version: string;
+  assetName: string;
+  downloadUrl: string;
+  size: number;
+  htmlUrl: string;
+  localExtractedDir: string | null;
+}
+
+export interface IsoCopyProgress {
+  fileName: string;
+  percent: number;
+  copiedBytes: number;
+  totalBytes: number;
+  status: 'copying' | 'done' | 'error';
+  error?: string;
+}
+
+export interface FileLockerEntry {
+  pid: number;
+  processName: string;
+  appName: string;
+  exePath: string;
+}
+
+export interface ContextMenuItem {
+  id: string;
+  name: string;
+  scope: string;
+  regPath: string;
+  command: string;
+  enabled: boolean;
+}
+
+export interface ContextMenuState {
+  win11ClassicEnabled: boolean;
+  items: ContextMenuItem[];
+}
+
+export interface FullBackupResult {
+  success: boolean;
+  bundleDir: string;
+  appCount: number;
+  hasDriverBackup: boolean;
+  error?: string;
+}
+
+export interface FullRestoreResult {
+  success: boolean;
+  settings?: Record<string, unknown>;
+  installedAppIds?: string[];
+  privacyToggles?: Array<{ id: string; enabled: boolean }>;
+  hasDriverBackup?: boolean;
+  bundleDir?: string;
+  error?: string;
+}
+
 export type PageId =
   | 'dashboard'
   | 'catalog'
@@ -709,6 +788,7 @@ export type PageId =
   | 'privacy'
   | 'drivers'
   | 'startup'
+  | 'toolkit'
   | 'settings';
 
 export interface ToastMessage {
@@ -883,6 +963,28 @@ declare global {
         scanLeftovers: (name: string, publisher: string, installLocation: string) => Promise<LeftoverItem[]>;
         uninstall: (program: InstalledProgram) => Promise<{ success: boolean; message: string }>;
         deleteLeftovers: (items: LeftoverItem[]) => Promise<{ deletedCount: number; freedBytes: number }>;
+      };
+      usb: {
+        list: () => Promise<UsbDriveInfo[]>;
+        latestVentoy: () => Promise<VentoyReleaseInfo>;
+        launchVentoy: () => Promise<{ success: boolean; version?: string; exePath?: string; error?: string }>;
+        onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => () => void;
+        pickIso: () => Promise<string | null>;
+        copyIso: (isoPath: string, targetDriveLetter: string) => Promise<{ success: boolean; destPath?: string; error?: string }>;
+        onIsoProgress: (cb: (ev: IsoCopyProgress) => void) => () => void;
+        openOsPage: (osVersion: 'win11' | 'win10' | 'ubuntu' | 'mint') => Promise<{ success: boolean; openedUrl: string }>;
+        openMct: (osVersion: 'win11' | 'win10') => Promise<{ success: boolean; openedUrl: string }>;
+      };
+      toolkit: {
+        pickLockedFile: () => Promise<string | null>;
+        findLockers: (targetPath: string) => Promise<FileLockerEntry[]>;
+        contextMenuState: () => Promise<ContextMenuState>;
+        setClassicMenu: (enabled: boolean) => Promise<{ success: boolean; error?: string }>;
+        toggleContextItem: (regPath: string, enabled: boolean) => Promise<{ success: boolean; error?: string }>;
+        exportHtmlReport: () => Promise<{ success: boolean; cancelled?: boolean; filePath?: string; error?: string }>;
+        createFullBackup: (includeDrivers: boolean, installedAppIds: string[]) => Promise<FullBackupResult & { cancelled?: boolean }>;
+        restoreFullBackup: () => Promise<FullRestoreResult & { cancelled?: boolean }>;
+        runMaintenance: () => Promise<{ success: boolean; freedBytes: number; ranAt: string }>;
       };
     };
   }
