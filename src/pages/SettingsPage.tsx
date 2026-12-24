@@ -141,7 +141,7 @@ export const SettingsPage: React.FC = () => {
               <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                 <span>Sürüm & Güncelleme Merkezi</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
-                  v{releasesReport?.currentVersion || '5.5.0'} · {releasesReport?.currentArch || 'x64'}
+                  v{releasesReport?.currentVersion || '5.6.0'} · {releasesReport?.currentArch || 'x64'}
                 </span>
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -515,6 +515,27 @@ export const SettingsPage: React.FC = () => {
 
         <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">
           <div>
+            <div className="text-sm font-semibold">ISO İndirme Hızı Limiti</div>
+            <div className="text-xs text-[var(--text-muted)] mt-0.5">
+              Araç Kutusu doğrudan ISO indirmeleri için maksimum hız sınırı (0 = sınırsız).
+            </div>
+          </div>
+          <select
+            value={settings.isoSpeedLimitMBps || 0}
+            onChange={(e) => updateSettings({ isoSpeedLimitMBps: Number(e.target.value) || 0 })}
+            className="glass-card px-3 py-1.5 rounded-lg text-xs font-semibold outline-none bg-transparent"
+          >
+            <option value={0} className="bg-slate-900 text-white">Sınırsız</option>
+            <option value={2} className="bg-slate-900 text-white">2 MB/sn</option>
+            <option value={5} className="bg-slate-900 text-white">5 MB/sn</option>
+            <option value={10} className="bg-slate-900 text-white">10 MB/sn</option>
+            <option value={25} className="bg-slate-900 text-white">25 MB/sn</option>
+            <option value={50} className="bg-slate-900 text-white">50 MB/sn</option>
+          </select>
+        </div>
+
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">
+          <div>
             <div className="text-sm font-semibold">Kapatırken Sistem Tepsisine Küçült</div>
             <div className="text-xs text-[var(--text-muted)] mt-0.5">
               Çarpıya basıldığında tepsi simgesi üzerinden arka planda çalışmaya devam eder.
@@ -630,7 +651,7 @@ export const SettingsPage: React.FC = () => {
       {/* About */}
       <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">System Manager Pro v5.5.0</div>
+          <div className="text-sm font-semibold">System Manager Pro v5.6.0</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
             Electron + React + TypeScript + Tailwind + Framer Motion
           </div>

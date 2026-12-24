@@ -54,6 +54,7 @@ export interface UserSettings {
   adminPromptDismissed?: boolean;
   language?: 'tr' | 'en';
   minimizeToTray?: boolean;
+  isoSpeedLimitMBps?: number;
   autoMaintenance?: AutoMaintenanceSettings;
 }
 
@@ -763,7 +764,7 @@ export interface IsoCopyProgress {
   percent: number;
   copiedBytes: number;
   totalBytes: number;
-  status: 'copying' | 'done' | 'error' | 'cancelled';
+  status: 'copying' | 'paused' | 'done' | 'error' | 'cancelled';
   speedBytesPerSec?: number;
   elapsedSeconds?: number;
   etaSeconds?: number;
@@ -1012,6 +1013,7 @@ declare global {
           filePath?: string;
           error?: string;
         }>;
+        pauseIsoDownload: () => Promise<boolean>;
         cancelIsoDownload: () => Promise<boolean>;
         onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => () => void;
         pickIso: () => Promise<string | null>;
@@ -1038,8 +1040,10 @@ declare global {
           url: string;
           fileName?: string;
           copyToUsbLetters?: string[];
+          maxSpeedMBps?: number;
         }) => Promise<{
           success: boolean;
+          paused?: boolean;
           filePath?: string;
           copiedDrives?: string[];
           error?: string;

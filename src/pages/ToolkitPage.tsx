@@ -9,6 +9,8 @@ import {
   Loader2,
   Lock,
   Menu as MenuIcon,
+  Pause,
+  Play,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -44,7 +46,7 @@ export const ToolkitPage: React.FC = () => {
     if (m > 0) return `${m} dk ${String(r).padStart(2, '0')} sn`;
     return `${r} sn`;
   };
-  const { pushToast, catalog, isAppInstalled, addManyToQueue, updateSettings, setActivePage } = useApp();
+  const { pushToast, catalog, isAppInstalled, addManyToQueue, settings, updateSettings, setActivePage } = useApp();
   const [tab, setTab] = useState<'usb' | 'lock' | 'context' | 'backup'>('usb');
 
   // USB & Ventoy state
@@ -347,6 +349,7 @@ export const ToolkitPage: React.FC = () => {
       const res = await window.smp.usb.downloadDirectIsoUrl({
         url: picked.downloadUrl,
         copyToUsbLetters: copyLetters,
+        maxSpeedMBps: settings.isoSpeedLimitMBps || 0,
       });
       if (res.success) {
         pushToast(
@@ -356,6 +359,8 @@ export const ToolkitPage: React.FC = () => {
             ? `USB'lere kopyalandı: ${res.copiedDrives.join(', ')}`
             : res.filePath || 'İndirilenler klasörüne kaydedildi.'
         );
+      } else if (res.paused) {
+        pushToast('İndirme duraklatıldı', 'info', 'İstediğiniz zaman "Devam Et" ile kaldığınız yerden sürdürebilirsiniz.');
       } else {
         pushToast('ISO indirilemedi', 'error', res.error);
       }
@@ -745,6 +750,34 @@ export const ToolkitPage: React.FC = () => {
     if (!q) return list;
     return list.filter((it) => `${it.name} ${it.scope} ${it.command}`.toLowerCase().includes(q));
   }, [ctxState, ctxQuery]);
+
+  const archCounts = useMemo(() => {
+    let x64 = 0;
+    let x86 = 0;
+    let arm64 = 0;
+    for (const o of otherIsoOptions) {
+      if (o.arch === 'x64' || o.arch === 'x86/x64') x64++;
+      if (o.arch === 'x86' || o.arch === 'x86/x64') x86++;
+      if (o.arch === 'ARM64') arm64++;
+    }
+    return { x64, x86, arm64 };
+  }, [otherIsoOptions]);
+
+  useEffect(() => {
+    if (loadingOtherIsos || otherIsoOptions.length === 0 || isoArchFilter === 'all') return;
+    const countForFilter =
+      isoArchFilter === 'x64'
+        ? archCounts.x64
+        : isoArchFilter === 'x86'
+          ? archCounts.x86
+          : archCounts.arm64;
+    if (countForFilter === 0) {
+      if (archCounts.x64 > 0) setIsoArchFilter('x64');
+      else if (archCounts.x86 > 0) setIsoArchFilter('x86');
+      else if (archCounts.arm64 > 0) setIsoArchFilter('ARM64');
+      else setIsoArchFilter('all');
+    }
+  }, [loadingOtherIsos, otherIsoOptions.length, isoArchFilter, archCounts]);
 
   const filteredOtherIsos = useMemo(() => {
     if (isoArchFilter === 'all') return otherIsoOptions;
@@ -1291,30 +1324,64 @@ export const ToolkitPage: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Mimari</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ['x64', 'x64 (64-bit) ★'],
-                        ['x86', 'x86 (32-bit)'],
-                        ['ARM64', 'ARM64'],
-                        ['all', 'Tümü'],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setIsoArchFilter(id)}
-                        className={`px-3 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                          isoArchFilter === id
-                            ? 'bg-indigo-500/20 border-indigo-500/45 text-indigo-700 dark:text-indigo-300'
-                            : 'glass-card text-[var(--text-secondary)] hover:border-indigo-500/30'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Mimari</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'x64', label: 'x64 (64-bit) ★', count: archCounts.x64 },
+                          { id: 'x86', label: 'x86 (32-bit)', count: archCounts.x86 },
+                          { id: 'ARM64', label: 'ARM64', count: archCounts.arm64 },
+                          { id: 'all', label: 'Tümü', count: otherIsoOptions.length },
+                        ] as const
+                      ).map(({ id, label, count }) => {
+                        const unavailable = !loadingOtherIsos && otherIsoOptions.length > 0 && id !== 'all' && count === 0;
+                        const osTitle =
+                          osChoice === 'win11'
+                            ? 'Windows 11'
+                            : osChoice === 'win10'
+                              ? 'Windows 10'
+                              : OS_DOWNLOAD_META[osChoice].label;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            disabled={unavailable}
+                            title={unavailable ? `${osTitle} için ${label.replace(' ★', '')} sürümü yok` : undefined}
+                            onClick={() => setIsoArchFilter(id)}
+                            className={`px-3 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                              unavailable
+                                ? 'glass-card opacity-35 cursor-not-allowed text-[var(--text-muted)]'
+                                : isoArchFilter === id
+                                  ? 'bg-indigo-500/20 border-indigo-500/45 text-indigo-700 dark:text-indigo-300'
+                                  : 'glass-card text-[var(--text-secondary)] hover:border-indigo-500/30'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="iso-speed-limit" className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                      Hız Limiti
+                    </label>
+                    <select
+                      id="iso-speed-limit"
+                      value={settings.isoSpeedLimitMBps || 0}
+                      onChange={(e) => updateSettings({ isoSpeedLimitMBps: Number(e.target.value) || 0 })}
+                      className="glass-card px-2.5 py-1 rounded-lg text-[11px] outline-none bg-transparent"
+                    >
+                      <option value={0} className="bg-slate-900 text-white">Sınırsız</option>
+                      <option value={2} className="bg-slate-900 text-white">2 MB/sn</option>
+                      <option value={5} className="bg-slate-900 text-white">5 MB/sn</option>
+                      <option value={10} className="bg-slate-900 text-white">10 MB/sn</option>
+                      <option value={25} className="bg-slate-900 text-white">25 MB/sn</option>
+                      <option value={50} className="bg-slate-900 text-white">50 MB/sn</option>
+                    </select>
                   </div>
                 </div>
 
@@ -1345,7 +1412,7 @@ export const ToolkitPage: React.FC = () => {
                     {archFallbackActive
                       ? `Seçili (${isoArchFilter}) mimaride kayıt bulunamadı; tüm mevcut sürümler gösteriliyor. `
                       : ''}
-                    Türkçe sürümler öncelikli sıralanır · 8 paralel bağlantı ile hızlandırılmış indirme.
+                    En güncel sürüm öncelikli (aynı sürümde Türkçe üstte) · 16 paralel bağlantı + Duraklat/Devam Et.
                   </p>
                 </div>
 
@@ -1429,25 +1496,30 @@ export const ToolkitPage: React.FC = () => {
                 className={`rounded-xl border p-3 space-y-2 ${
                   isoProgress.status === 'cancelled'
                     ? 'border-amber-500/40 bg-amber-500/[0.06]'
-                    : isoProgress.status === 'error'
-                      ? 'border-rose-500/40 bg-rose-500/[0.06]'
-                      : isoProgress.status === 'done'
-                        ? 'border-emerald-500/40 bg-emerald-500/[0.06]'
-                        : 'border-white/10 bg-white/[0.03]'
+                    : isoProgress.status === 'paused'
+                      ? 'border-blue-500/40 bg-blue-500/[0.06]'
+                      : isoProgress.status === 'error'
+                        ? 'border-rose-500/40 bg-rose-500/[0.06]'
+                        : isoProgress.status === 'done'
+                          ? 'border-emerald-500/40 bg-emerald-500/[0.06]'
+                          : 'border-white/10 bg-white/[0.03]'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                  <span className="truncate font-semibold max-w-[55%]">
+                  <span className="truncate font-semibold max-w-[50%]">
                     {isoProgress.fileName}
+                    {isoProgress.status === 'paused' && (
+                      <span className="ml-2 text-blue-400 font-sans font-semibold">· Duraklatıldı</span>
+                    )}
                     {isoProgress.status === 'cancelled' && (
-                      <span className="ml-2 text-amber-400 font-sans font-semibold">· İndirme durduruldu</span>
+                      <span className="ml-2 text-amber-400 font-sans font-semibold">· İptal edildi</span>
                     )}
                     {isoProgress.status === 'done' && (
                       <span className="ml-2 text-emerald-400 font-sans font-semibold">· Tamamlandı</span>
                     )}
                   </span>
 
-                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <span className="text-[var(--text-secondary)]">
                       %{isoProgress.percent} ({formatBytes(isoProgress.copiedBytes)}
                       {isoProgress.totalBytes > 0 ? ` / ${formatBytes(isoProgress.totalBytes)}` : ''})
@@ -1474,17 +1546,51 @@ export const ToolkitPage: React.FC = () => {
                       )}
 
                     {isoProgress.status === 'copying' ? (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await window.smp?.usb?.cancelIsoDownload();
-                          pushToast('İndirme durduruluyor...', 'info');
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-sans font-semibold flex items-center gap-1 transition"
-                      >
-                        <Square className="w-2.5 h-2.5 fill-current" />
-                        Durdur
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await window.smp?.usb?.pauseIsoDownload();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-sans font-semibold flex items-center gap-1 transition"
+                        >
+                          <Pause className="w-2.5 h-2.5 fill-current" />
+                          Duraklat
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await window.smp?.usb?.cancelIsoDownload();
+                            pushToast('İndirme iptal ediliyor...', 'info');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-sans font-semibold flex items-center gap-1 transition"
+                        >
+                          <Square className="w-2.5 h-2.5 fill-current" />
+                          İptal
+                        </button>
+                      </>
+                    ) : isoProgress.status === 'paused' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadOtherIso()}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-sans font-semibold flex items-center gap-1 transition"
+                        >
+                          <Play className="w-2.5 h-2.5 fill-current" />
+                          Devam Et
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await window.smp?.usb?.cancelIsoDownload();
+                            setIsoProgress(null);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-sans font-semibold flex items-center gap-1 transition"
+                        >
+                          <X className="w-3 h-3" />
+                          İptal
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -1503,9 +1609,11 @@ export const ToolkitPage: React.FC = () => {
                     className={`h-full transition-all ${
                       isoProgress.status === 'cancelled'
                         ? 'bg-amber-500'
-                        : isoProgress.status === 'error'
-                          ? 'bg-rose-500'
-                          : 'bg-gradient-to-r from-emerald-400 to-cyan-500'
+                        : isoProgress.status === 'paused'
+                          ? 'bg-blue-500'
+                          : isoProgress.status === 'error'
+                            ? 'bg-rose-500'
+                            : 'bg-gradient-to-r from-emerald-400 to-cyan-500'
                     }`}
                     style={{
                       width: `${isoProgress.status === 'error' || isoProgress.status === 'cancelled' ? 100 : isoProgress.percent}%`,

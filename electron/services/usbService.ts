@@ -28,7 +28,7 @@ export interface IsoCopyProgress {
   percent: number;
   copiedBytes: number;
   totalBytes: number;
-  status: 'copying' | 'done' | 'error' | 'cancelled';
+  status: 'copying' | 'paused' | 'done' | 'error' | 'cancelled';
   speedBytesPerSec?: number;
   elapsedSeconds?: number;
   etaSeconds?: number;
@@ -36,9 +36,26 @@ export interface IsoCopyProgress {
 }
 
 let activeIsoAbort: AbortController | null = null;
+let activeIsoAbortMode: 'none' | 'pause' | 'cancel' = 'none';
+
+function getActiveAbortMode(): 'none' | 'pause' | 'cancel' {
+  return activeIsoAbortMode;
+}
+
+export function pauseIsoDownload(): boolean {
+  if (activeIsoAbort) {
+    activeIsoAbortMode = 'pause';
+    try {
+      activeIsoAbort.abort();
+    } catch {}
+    return true;
+  }
+  return false;
+}
 
 export function cancelIsoDownload(): boolean {
   if (activeIsoAbort) {
+    activeIsoAbortMode = 'cancel';
     try {
       activeIsoAbort.abort();
     } catch {}
@@ -1125,6 +1142,7 @@ function sortIsoOptions(list: OsIsoOption[]): OsIsoOption[] {
   const verRank = (v: string): number => {
     const u = v.toUpperCase();
     if (u.includes('26H2')) return 100;
+    if (u.includes('26H1')) return 98;
     if (u.includes('25H2')) return 95;
     if (u.includes('24H2')) return 90;
     if (u.includes('23H2')) return 85;
@@ -1146,10 +1164,10 @@ function sortIsoOptions(list: OsIsoOption[]): OsIsoOption[] {
     return 4;
   };
   return [...list].sort((a, b) => {
-    const lr = langRank(a.lang) - langRank(b.lang);
-    if (lr !== 0) return lr;
     const vr = verRank(b.version) - verRank(a.version);
     if (vr !== 0) return vr;
+    const lr = langRank(a.lang) - langRank(b.lang);
+    if (lr !== 0) return lr;
     return archRank(a.arch) - archRank(b.arch);
   });
 }
@@ -1168,6 +1186,7 @@ async function listOtherOsIsosRaw(
     const items =
       os === 'win11'
         ? [
+            { id: 'windows-11-26h2-turkish-iso', defaultLang: 'Türkçe', labelHint: 'Windows 11 26H2' },
             { id: 'windows-11-26h2-from-microsoft', defaultLang: 'English', labelHint: 'Windows 11 26H2' },
             { id: 'win1126h2_10.0.26300.9457', defaultLang: 'English', labelHint: 'Windows 11 26H2 (Build 26300)' },
             { id: 'windows-11-25h2-turkish-iso', defaultLang: 'Türkçe', labelHint: 'Windows 11 25H2' },
@@ -1469,13 +1488,16 @@ function isAllowedDirectIsoUrl(rawUrl: string): boolean {
 }
 
 export async function downloadDirectIsoUrl(
-  opts: { url: string; fileName?: string; copyToUsbLetters?: string[] },
+  opts: { url: string; fileName?: string; copyToUsbLetters?: string[]; maxSpeedMBps?: number },
   onProgress: (ev: IsoCopyProgress) => void
-): Promise<{ success: boolean; filePath?: string; copiedDrives?: string[]; error?: string }> {
+): Promise<{ success: boolean; paused?: boolean; filePath?: string; copiedDrives?: string[]; error?: string }> {
   const ctrl = new AbortController();
   activeIsoAbort = ctrl;
+  activeIsoAbortMode = 'none';
   let safeFileName = opts?.fileName || 'ISO';
   let destPath = '';
+  let partPath = '';
+  let statePath = '';
   let copiedBytes = 0;
   let totalBytes = 0;
 
@@ -1489,6 +1511,8 @@ export async function downloadDirectIsoUrl(
     const downloadsDir = path.join(process.env.USERPROFILE || '', 'Downloads');
     fs.mkdirSync(downloadsDir, { recursive: true });
     destPath = path.join(downloadsDir, safeFileName);
+    partPath = `${destPath}.part`;
+    statePath = `${destPath}.smpstate.json`;
 
     onProgress({
       fileName: safeFileName,
@@ -1499,7 +1523,7 @@ export async function downloadDirectIsoUrl(
       elapsedSeconds: 0,
     });
 
-    // Try 8-stream parallel HTTP Range download when supported (dramatically faster on Archive.org/mirrors)
+    // Probe HEAD for total size & HTTP Range support
     let headTotal = 0;
     let supportsRanges = false;
     let finalUrl = opts.url;
@@ -1520,13 +1544,62 @@ export async function downloadDirectIsoUrl(
     const MIN_PARALLEL_BYTES = 10 * 1024 * 1024;
     if (supportsRanges && headTotal >= MIN_PARALLEL_BYTES && !ctrl.signal.aborted) {
       totalBytes = headTotal;
-      const track = createSpeedTracker(totalBytes);
-      const CONCURRENCY = 8;
-      const chunkSize = Math.ceil(totalBytes / CONCURRENCY);
-      const fd = fs.openSync(destPath, 'w');
-      let lastEmit = 0;
+      const CONCURRENCY = 16;
+      const maxSpeedBytesPerSec =
+        opts.maxSpeedMBps && opts.maxSpeedMBps > 0 ? opts.maxSpeedMBps * 1024 * 1024 : 0;
 
-      const downloadRange = async (start: number, end: number) => {
+      interface ChunkState {
+        start: number;
+        end: number;
+        current: number;
+      }
+
+      let chunks: ChunkState[] = [];
+      let resumed = false;
+      try {
+        if (fs.existsSync(statePath) && fs.existsSync(partPath)) {
+          const saved = JSON.parse(fs.readFileSync(statePath, 'utf8')) as {
+            url?: string;
+            totalBytes?: number;
+            chunks?: ChunkState[];
+          };
+          if (saved.url === opts.url && saved.totalBytes === totalBytes && Array.isArray(saved.chunks) && saved.chunks.length > 0) {
+            chunks = saved.chunks;
+            copiedBytes = chunks.reduce((acc, c) => acc + Math.max(0, c.current - c.start), 0);
+            resumed = true;
+          }
+        }
+      } catch {}
+
+      if (!resumed) {
+        const chunkSize = Math.ceil(totalBytes / CONCURRENCY);
+        chunks = [];
+        for (let i = 0; i < CONCURRENCY; i++) {
+          const start = i * chunkSize;
+          if (start >= totalBytes) break;
+          const end = Math.min(totalBytes - 1, start + chunkSize - 1);
+          chunks.push({ start, end, current: start });
+        }
+      }
+
+      const activeWorkersCount = Math.max(1, chunks.filter((c) => c.current <= c.end).length);
+      const perWorkerMaxBps = maxSpeedBytesPerSec > 0 ? maxSpeedBytesPerSec / activeWorkersCount : 0;
+
+      const persistState = () => {
+        try {
+          fs.writeFileSync(statePath, JSON.stringify({ url: opts.url, totalBytes, chunks }), 'utf8');
+        } catch {}
+      };
+
+      const track = createSpeedTracker(totalBytes);
+      const fd = fs.openSync(partPath, resumed ? 'r+' : 'w');
+      let lastEmit = 0;
+      let lastSave = Date.now();
+
+      const downloadRange = async (chunk: ChunkState) => {
+        if (chunk.current > chunk.end) return;
+        const start = chunk.current;
+        const end = chunk.end;
         const res = await fetch(finalUrl, {
           redirect: 'follow',
           signal: ctrl.signal,
@@ -1538,20 +1611,34 @@ export async function downloadDirectIsoUrl(
         if (res.status !== 206 && res.status !== 200) {
           throw new Error(`HTTP ${res.status}`);
         }
-        if (!res.body) {
-          throw new Error('Boş yanıt akışı');
-        }
+        if (!res.body) throw new Error('Boş yanıt akışı');
         const reader = res.body.getReader();
-        let offset = start;
+        let workerStart = Date.now();
+        let workerBytes = 0;
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
           if (value && value.byteLength > 0) {
             const buf = Buffer.from(value);
-            fs.writeSync(fd, buf, 0, buf.length, offset);
-            offset += buf.length;
+            fs.writeSync(fd, buf, 0, buf.length, chunk.current);
+            chunk.current += buf.length;
             copiedBytes += buf.length;
+            workerBytes += buf.length;
+
+            if (perWorkerMaxBps > 0) {
+              const elapsedSec = (Date.now() - workerStart) / 1000;
+              const expectedSec = workerBytes / perWorkerMaxBps;
+              if (expectedSec > elapsedSec) {
+                const waitMs = Math.min(2000, Math.round((expectedSec - elapsedSec) * 1000));
+                if (waitMs > 5) await new Promise((r) => setTimeout(r, waitMs));
+              }
+            }
+
             const now = Date.now();
+            if (now - lastSave >= 1000) {
+              lastSave = now;
+              persistState();
+            }
             if (now - lastEmit >= 200) {
               lastEmit = now;
               const percent = Math.min(99, Math.round((copiedBytes / totalBytes) * 100));
@@ -1571,16 +1658,10 @@ export async function downloadDirectIsoUrl(
 
       let parallelFailed = false;
       try {
-        const workers: Promise<void>[] = [];
-        for (let i = 0; i < CONCURRENCY; i++) {
-          const start = i * chunkSize;
-          if (start >= totalBytes) break;
-          const end = Math.min(totalBytes - 1, start + chunkSize - 1);
-          workers.push(downloadRange(start, end));
-        }
-        await Promise.all(workers);
+        await Promise.all(chunks.map((c) => downloadRange(c)));
       } catch (err) {
         if (ctrl.signal.aborted || (err as Error).name === 'AbortError') {
+          persistState();
           throw err;
         }
         parallelFailed = true;
@@ -1589,6 +1670,14 @@ export async function downloadDirectIsoUrl(
       }
 
       if (!parallelFailed) {
+        try {
+          if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+        } catch {}
+        fs.renameSync(partPath, destPath);
+        try {
+          if (fs.existsSync(statePath)) fs.unlinkSync(statePath);
+        } catch {}
+
         const finalStats = track(totalBytes);
         onProgress({
           fileName: safeFileName,
@@ -1608,9 +1697,9 @@ export async function downloadDirectIsoUrl(
         return { success: true, filePath: destPath, copiedDrives };
       }
 
-      // Reset for clean single-stream fallback
       copiedBytes = 0;
-      try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+      try { if (fs.existsSync(partPath)) fs.unlinkSync(partPath); } catch {}
+      try { if (fs.existsSync(statePath)) fs.unlinkSync(statePath); } catch {}
     }
 
     const res = await fetch(opts.url, {
@@ -1627,6 +1716,8 @@ export async function downloadDirectIsoUrl(
     const reader = res.body.getReader();
     const out = fs.createWriteStream(destPath);
     let lastEmit = 0;
+    const maxBps = opts.maxSpeedMBps && opts.maxSpeedMBps > 0 ? opts.maxSpeedMBps * 1024 * 1024 : 0;
+    const sStart = Date.now();
 
     try {
       while (true) {
@@ -1635,6 +1726,14 @@ export async function downloadDirectIsoUrl(
         if (value && value.byteLength > 0) {
           out.write(Buffer.from(value));
           copiedBytes += value.byteLength;
+          if (maxBps > 0) {
+            const elapsedSec = (Date.now() - sStart) / 1000;
+            const expectedSec = copiedBytes / maxBps;
+            if (expectedSec > elapsedSec) {
+              const waitMs = Math.min(2000, Math.round((expectedSec - elapsedSec) * 1000));
+              if (waitMs > 5) await new Promise((r) => setTimeout(r, waitMs));
+            }
+          }
           const now = Date.now();
           if (now - lastEmit >= 200) {
             lastEmit = now;
@@ -1679,7 +1778,20 @@ export async function downloadDirectIsoUrl(
     return { success: true, filePath: destPath, copiedDrives };
   } catch (err) {
     if (ctrl.signal.aborted || (err as Error).name === 'AbortError') {
+      if (getActiveAbortMode() === 'pause') {
+        const pct = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
+        onProgress({
+          fileName: safeFileName,
+          percent: pct,
+          copiedBytes,
+          totalBytes,
+          status: 'paused',
+        });
+        return { success: false, paused: true, error: 'İndirme duraklatıldı.' };
+      }
       try { if (destPath && fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+      try { if (partPath && fs.existsSync(partPath)) fs.unlinkSync(partPath); } catch {}
+      try { if (statePath && fs.existsSync(statePath)) fs.unlinkSync(statePath); } catch {}
       onProgress({
         fileName: safeFileName,
         percent: 0,
@@ -1687,12 +1799,15 @@ export async function downloadDirectIsoUrl(
         totalBytes,
         status: 'cancelled',
       });
-      return { success: false, error: 'İndirme kullanıcı tarafından durduruldu.' };
+      return { success: false, error: 'İndirme kullanıcı tarafından iptal edildi.' };
     }
     const msg = (err as Error).message || 'ISO indirilemedi.';
     onProgress({ fileName: safeFileName, percent: 0, copiedBytes: 0, totalBytes: 0, status: 'error', error: msg });
     return { success: false, error: msg };
   } finally {
-    if (activeIsoAbort === ctrl) activeIsoAbort = null;
+    if (activeIsoAbort === ctrl) {
+      activeIsoAbort = null;
+      activeIsoAbortMode = 'none';
+    }
   }
 }

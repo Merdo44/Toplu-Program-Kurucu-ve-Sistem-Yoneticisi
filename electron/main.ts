@@ -103,6 +103,7 @@ import {
   listUsbDrives,
   listWindowsIsoReleases,
   openMicrosoftMct,
+  pauseIsoDownload,
   repairUsbDrive,
   VentoyInstallOptions,
 } from './services/usbService';
@@ -154,6 +155,7 @@ interface UserSettings {
   adminPromptDismissed: boolean;
   language: 'tr' | 'en';
   minimizeToTray: boolean;
+  isoSpeedLimitMBps?: number;
   autoMaintenance: {
     enabled: boolean;
     intervalDays: 7 | 14 | 30;
@@ -172,6 +174,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   adminPromptDismissed: false,
   language: 'tr',
   minimizeToTray: false,
+  isoSpeedLimitMBps: 0,
   autoMaintenance: {
     enabled: false,
     intervalDays: 7,
@@ -767,6 +770,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('usb:downloadWindowsTool', (_e, osVersion: 'win11' | 'win10') =>
     downloadWindowsOfficialTool(osVersion, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
+  ipcMain.handle('usb:pauseIsoDownload', () => pauseIsoDownload());
   ipcMain.handle('usb:cancelIsoDownload', () => cancelIsoDownload());
   ipcMain.handle('usb:copyIsoMulti', (_e, isoPath: string, targetDriveLetters: string[]) =>
     copyIsoToMultipleUsbs(isoPath, targetDriveLetters, (ev) =>
@@ -785,7 +789,7 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle(
     'usb:downloadDirectIsoUrl',
-    (_e, opts: { url: string; fileName?: string; copyToUsbLetters?: string[] }) =>
+    (_e, opts: { url: string; fileName?: string; copyToUsbLetters?: string[]; maxSpeedMBps?: number }) =>
       downloadDirectIsoUrl(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
   ipcMain.handle('usb:pickIso', async () => {

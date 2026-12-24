@@ -60,7 +60,7 @@ export const PrivacyPage: React.FC = () => {
       const res = await window.smp.privacy.applyProfile(profile);
       setState(res.state);
       pushToast(
-        profile === 'recommended' ? 'Önerilen gizlilik profili uygulandı' : 'Varsayılan ayarlar geri yüklendi',
+        profile === 'recommended' ? 'Önerilen tüm gizlilik ayarları uygulandı' : 'Varsayılan ayarlar geri yüklendi',
         res.failed > 0 ? 'warning' : 'success',
         `${res.applied} ayar güncellendi${res.failed > 0 ? `, ${res.failed} ayar için Yönetici izni gerekli` : ''}.`
       );
@@ -128,7 +128,7 @@ export const PrivacyPage: React.FC = () => {
             ) : (
               <ShieldCheck className="w-4 h-4" />
             )}
-            Önerilen Profili Uygula
+            Önerilen Hepsini Uygula
           </button>
         </div>
       </div>

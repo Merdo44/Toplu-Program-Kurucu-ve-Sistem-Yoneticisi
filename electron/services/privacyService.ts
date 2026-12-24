@@ -63,7 +63,7 @@ const TOGGLE_DEFS: ToggleDef[] = [
     valueName: 'TurnOffWindowsCopilot',
     protectedVal: 1,
     defaultVal: 0,
-    requiresAdmin: false,
+    requiresAdmin: true,
   },
   {
     id: 'recall',
@@ -73,7 +73,7 @@ const TOGGLE_DEFS: ToggleDef[] = [
     valueName: 'DisableAIDataAnalysis',
     protectedVal: 1,
     defaultVal: 0,
-    requiresAdmin: false,
+    requiresAdmin: true,
   },
   {
     id: 'bingSearch',
@@ -83,7 +83,7 @@ const TOGGLE_DEFS: ToggleDef[] = [
     valueName: 'DisableSearchBoxSuggestions',
     protectedVal: 1,
     defaultVal: 0,
-    requiresAdmin: false,
+    requiresAdmin: true,
   },
   {
     id: 'suggestions',
