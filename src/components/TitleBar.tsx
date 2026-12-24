@@ -16,7 +16,7 @@ import { AppUpdateInfo } from '../types/smp';
 import { useApp } from '../context/AppContext';
 
 export const TitleBar: React.FC = () => {
-  const { settings, updateSettings, telemetry, queue, isQueueOpen, setQueueOpen, pushToast } = useApp();
+  const { settings, updateSettings, telemetry, queue, isQueueOpen, setQueueOpen, setActivePage, pushToast } = useApp();
   const [isMax, setIsMax] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
 
@@ -46,11 +46,12 @@ export const TitleBar: React.FC = () => {
             System Manager Pro
           </span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20">
-            v4.0.2
+            v4.1.0
           </span>
           {updateInfo?.hasUpdate && (
             <button
-              onClick={() => window.smp?.system.openExternal(updateInfo.releaseUrl)}
+              onClick={() => setActivePage('settings')}
+              title="Ayarlar > Sürüm & Güncelleme Merkezi'ni aç"
               className="titlebar-no-drag text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition"
             >
               v{updateInfo.latestVersion} Mevcut ↗

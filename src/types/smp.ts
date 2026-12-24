@@ -537,6 +537,44 @@ export interface AppUpdateInfo {
   releaseUrl: string;
 }
 
+export interface ReleaseAssetInfo {
+  name: string;
+  size: number;
+  downloadUrl: string;
+  arch: 'x64' | 'x86' | 'arm64' | 'other';
+  kind: 'setup' | 'portable' | 'zip' | 'dmg' | 'other';
+}
+
+export interface ReleaseEntry {
+  tagName: string;
+  version: string;
+  name: string;
+  body: string;
+  publishedAt: string;
+  htmlUrl: string;
+  isCurrent: boolean;
+  isLatest: boolean;
+  assets: ReleaseAssetInfo[];
+}
+
+export interface ReleasesReport {
+  currentVersion: string;
+  currentArch: 'x64' | 'x86';
+  latestVersion: string;
+  hasUpdate: boolean;
+  releases: ReleaseEntry[];
+  error?: string;
+}
+
+export interface UpdateDownloadProgress {
+  fileName: string;
+  percent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  status: 'downloading' | 'launching' | 'done' | 'error';
+  error?: string;
+}
+
 export interface GpuSensorInfo {
   name: string;
   tempC: number;
@@ -751,6 +789,19 @@ declare global {
       };
       app: {
         checkUpdate: () => Promise<AppUpdateInfo>;
+        releases: () => Promise<ReleasesReport>;
+        downloadRelease: (
+          downloadUrl: string,
+          fileName: string
+        ) => Promise<{
+          success: boolean;
+          filePath?: string;
+          launched?: boolean;
+          isInstaller?: boolean;
+          error?: string;
+        }>;
+        onDownloadProgress: (cb: (ev: UpdateDownloadProgress) => void) => () => void;
+        quitForUpdate: () => Promise<void>;
       };
       optimizer: {
         state: () => Promise<OptimizerState>;

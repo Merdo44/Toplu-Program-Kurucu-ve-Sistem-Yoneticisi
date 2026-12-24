@@ -74,6 +74,7 @@ import {
 } from './services/driverService';
 import { getStartupItems, StartupItem, toggleStartupItem } from './services/startupService';
 import { getDiskHealthList } from './services/diskHealthService';
+import { downloadAndInstallRelease, getReleasesHistory } from './services/updaterService';
 import {
   deleteLeftoverItems,
   getInstalledPrograms,
@@ -452,6 +453,15 @@ function registerIpcHandlers(): void {
     } catch {
       return { hasUpdate: false, currentVersion, latestVersion: currentVersion, releaseUrl: '' };
     }
+  });
+  ipcMain.handle('app:releases', () => getReleasesHistory(app.getVersion()));
+  ipcMain.handle('app:downloadRelease', (_e, downloadUrl: string, fileName: string) =>
+    downloadAndInstallRelease(downloadUrl, fileName, (ev) => {
+      mainWindow?.webContents.send('app:downloadProgress', ev);
+    })
+  );
+  ipcMain.handle('app:quitForUpdate', () => {
+    setTimeout(() => app.quit(), 300);
   });
 
   // Optimizer

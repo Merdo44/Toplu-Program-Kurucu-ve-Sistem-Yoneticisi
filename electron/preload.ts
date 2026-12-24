@@ -62,6 +62,15 @@ const api = {
   },
   app: {
     checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
+    releases: () => ipcRenderer.invoke('app:releases'),
+    downloadRelease: (downloadUrl: string, fileName: string) =>
+      ipcRenderer.invoke('app:downloadRelease', downloadUrl, fileName),
+    onDownloadProgress: (cb: (ev: unknown) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, ev: unknown) => cb(ev);
+      ipcRenderer.on('app:downloadProgress', handler);
+      return () => ipcRenderer.removeListener('app:downloadProgress', handler);
+    },
+    quitForUpdate: () => ipcRenderer.invoke('app:quitForUpdate'),
   },
   optimizer: {
     state: () => ipcRenderer.invoke('optimizer:state'),
