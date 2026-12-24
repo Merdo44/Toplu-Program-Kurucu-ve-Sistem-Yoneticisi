@@ -379,8 +379,16 @@ export const ToolkitPage: React.FC = () => {
     if (tab === 'context') loadContextMenu();
   }, [tab, loadUsb, loadDefenderStatus, loadContextMenu, loadOtherOsIsos, osChoice]);
 
+  const isDefenderLockError = Boolean(
+    ventoyErrorDetail && /ErrCode:5|Defender|kilit|engelledi/i.test(ventoyErrorDetail)
+  );
+  const showDefenderRecoveryCard =
+    isDefenderLockError ||
+    Boolean(lastInstallSuccess && defenderStatus && !defenderStatus.realTimeProtectionEnabled);
+
   useEffect(() => {
-    if (tab !== 'usb') return;
+    if (tab !== 'usb' || !showDefenderRecoveryCard) return;
+    loadDefenderStatus();
     const onFocus = () => loadDefenderStatus();
     window.addEventListener('focus', onFocus);
     const id = window.setInterval(loadDefenderStatus, 4000);
@@ -388,7 +396,7 @@ export const ToolkitPage: React.FC = () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(id);
     };
-  }, [tab, loadDefenderStatus]);
+  }, [tab, showDefenderRecoveryCard, loadDefenderStatus]);
 
   useEffect(() => {
     const u1 = window.smp?.usb?.onVentoyProgress((ev) => setVentoyProgress(ev));
@@ -864,109 +872,13 @@ export const ToolkitPage: React.FC = () => {
             )}
           </div>
 
-          {/* Step 2: Live Windows Defender Control */}
-          <div
-            className={`glass-card rounded-2xl p-4 border space-y-3 transition-colors ${
-              defenderStatus?.realTimeProtectionEnabled
-                ? 'border-amber-500/45 bg-amber-500/[0.06]'
-                : 'border-emerald-500/40 bg-emerald-500/[0.06]'
-            }`}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0">
-                {defenderStatus?.realTimeProtectionEnabled ? (
-                  <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                ) : (
-                  <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                )}
-                <div className="space-y-0.5">
-                  <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
-                    <span>2. Windows Defender Kontrolü (Canlı Durum)</span>
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-700 dark:text-cyan-300">
-                      Sadece 3. Adım (Ventoy Kurulumu) içindir · 4. Adımı etkilemez
-                    </span>
-                    <span
-                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                        defenderStatus === null
-                          ? 'bg-slate-500/15 border-slate-500/30 text-[var(--text-muted)]'
-                          : defenderStatus.realTimeProtectionEnabled
-                            ? 'bg-amber-500/20 border-amber-500/40 text-amber-700 dark:text-amber-300'
-                            : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                      }`}
-                    >
-                      {defenderStatus === null
-                        ? 'Kontrol ediliyor...'
-                        : defenderStatus.realTimeProtectionEnabled
-                          ? 'Açık (Kapatılması önerilir)'
-                          : 'Kapalı · Kuruluma hazır'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--text-muted)] leading-snug">
-                    {defenderStatus?.realTimeProtectionEnabled ? (
-                      <>
-                        Ventoy USB bölümü oluştururken Defender taramaya girip <strong>ErrCode:5</strong> kilidi atabilir. Windows&apos;ta kapatılacak ayar:{' '}
-                        <strong className="text-[var(--text-primary)]">
-                          Windows Güvenliği → Virüs ve tehdit koruması → Ayarları yönet → Gerçek zamanlı koruma
-                        </strong>
-                        . Kapattığınızda bu kart ~4 saniye içinde otomatik olarak <strong>Kapalı · Kuruluma hazır</strong> olur.
-                      </>
-                    ) : (
-                      'Gerçek zamanlı koruma kapalı · 3. Adım (Ventoy kurulumu) için hazır. Kurulum bitince aynı ayarı tekrar açmayı unutmayın.'
-                    )}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {defenderStatus?.realTimeProtectionEnabled ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busyDefender}
-                      onClick={() => handleToggleDefender(false)}
-                      className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {busyDefender ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <ShieldOff className="w-3.5 h-3.5" />
-                      )}
-                      Geçici Kapat
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => window.smp?.defender.openSecurity('virus')}
-                      className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold hover:border-amber-500/40 flex items-center gap-1"
-                    >
-                      Windows Güvenliği&apos;ni Aç <ExternalLink className="w-3 h-3" />
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyDefender}
-                    onClick={() => handleToggleDefender(true)}
-                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    {busyDefender ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                    )}
-                    Tekrar Aç
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Step 3: Native Ventoy Installer + Rufus Options */}
+          {/* Step 2: Native Ventoy Installer + Rufus Options */}
           <div className="glass-card rounded-2xl p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-semibold flex items-center gap-2">
                   <Usb className="w-4 h-4 text-cyan-400" />
-                  <span>3. Ventoy Kurulumu &amp; Rufus Seçenekleri</span>
+                  <span>2. Ventoy Kurulumu &amp; Rufus Seçenekleri</span>
                   {ventoyInfo && (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300">
                       {ventoyInfo.tagName}
@@ -1198,6 +1110,77 @@ export const ToolkitPage: React.FC = () => {
               </div>
             )}
 
+            {isDefenderLockError && (
+              <div
+                className={`rounded-xl border p-3.5 flex flex-wrap items-start justify-between gap-3 text-xs transition-colors ${
+                  defenderStatus?.realTimeProtectionEnabled
+                    ? 'border-amber-500/45 bg-amber-500/10'
+                    : 'border-emerald-500/40 bg-emerald-500/10'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  {defenderStatus?.realTimeProtectionEnabled ? (
+                    <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-1">
+                    <div className="font-semibold flex flex-wrap items-center gap-2">
+                      <span>Windows Defender Kilit Uyarısı (Canlı Durum)</span>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                          defenderStatus === null
+                            ? 'bg-slate-500/15 border-slate-500/30 text-[var(--text-muted)]'
+                            : defenderStatus.realTimeProtectionEnabled
+                              ? 'bg-amber-500/20 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                              : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {defenderStatus === null
+                          ? 'Kontrol ediliyor...'
+                          : defenderStatus.realTimeProtectionEnabled
+                            ? 'Açık (Kilit atabilir)'
+                            : 'Kapalı · Tekrar deneyebilirsiniz'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                      {defenderStatus?.realTimeProtectionEnabled ? (
+                        <>
+                          Kapatılacak ayar:{' '}
+                          <strong className="text-[var(--text-primary)]">
+                            Windows Güvenliği → Virüs ve tehdit koruması → Ayarları yönet → Gerçek zamanlı koruma
+                          </strong>
+                          . Kapattığınızda bu kart ~4 saniye içinde otomatik güncellenir; sonra tekrar Ventoy Kur&apos;a basın.
+                        </>
+                      ) : (
+                        'Gerçek zamanlı koruma kapalı. Şimdi tekrar "Seçili USB\'lere Ventoy Kur" butonuna basabilirsiniz.'
+                      )}
+                    </p>
+                  </div>
+                </div>
+                {defenderStatus?.realTimeProtectionEnabled && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busyDefender}
+                      onClick={() => handleToggleDefender(false)}
+                      className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {busyDefender ? <Loader2 className="w-3 h-3 animate-spin" /> : <ShieldOff className="w-3 h-3" />}
+                      Geçici Kapat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.smp?.defender.openSecurity('virus')}
+                      className="glass-card px-3 py-1.5 rounded-lg text-[11px] font-semibold hover:border-amber-500/40 flex items-center gap-1"
+                    >
+                      Windows Güvenliği&apos;ni Aç <ExternalLink className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {lastInstallSuccess && defenderStatus && !defenderStatus.realTimeProtectionEnabled && (
               <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-medium">
@@ -1216,10 +1199,10 @@ export const ToolkitPage: React.FC = () => {
             )}
           </div>
 
-          {/* Step 4: Unified OS Selector & Direct ISO Download / Multi-USB Copy */}
+          {/* Step 3: Unified OS Selector & Direct ISO Download / Multi-USB Copy */}
           <div className="glass-card rounded-2xl p-4 space-y-4">
             <div>
-              <div className="text-sm font-semibold">4. İşletim Sistemi Seç &amp; .ISO İndir / USB&apos;ye Kopyala</div>
+              <div className="text-sm font-semibold">3. İşletim Sistemi Seç &amp; .ISO İndir / USB&apos;ye Kopyala</div>
               <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
                 Kurmak istediğiniz işletim sistemini seçin. İndirdiğiniz .ISO dosyasını doğrudan seçili Ventoy USB belleklerine kopyalayabilirsiniz.
               </p>

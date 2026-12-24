@@ -523,38 +523,61 @@ export async function installVentoyToDrives(
       status: `USB #${diskNum} (${i + 1}/${totalDrives}) ${options.mode === 'update' ? 'güncelleniyor' : 'hazırlanıyor'}...`,
     });
 
-    // Release stale MBR/volume handles cleanly before a destructive fresh install
-    if (options.mode === 'install' && !options.nonDestructive) {
+    const runVentoyOnce = async (attempt: number): Promise<{ code: string | null; rawLog: string }> => {
+      for (const f of [doneFile, pctFile, logFile]) {
+        try {
+          if (fs.existsSync(f)) fs.unlinkSync(f);
+        } catch {}
+      }
+
       await runPowerShell(
-        `Clear-Disk -Number ${diskNum} -RemoveData -RemoveOEM -Confirm:$false -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 1200`,
+        `Start-Process -FilePath '${escapePsString(exePath)}' -ArgumentList @(${argListPs}) -WorkingDirectory '${escapePsString(workDir)}' -Verb RunAs`,
         { timeoutMs: 20000 }
       );
-    }
 
-    await runPowerShell(
-      `Start-Process -FilePath '${escapePsString(exePath)}' -ArgumentList @(${argListPs}) -WorkingDirectory '${escapePsString(workDir)}' -Verb RunAs`,
-      { timeoutMs: 20000 }
-    );
-
-    const startMs = Date.now();
-    let resultCode: string | null = null;
-    while (Date.now() - startMs < 180000) {
-      await new Promise((r) => setTimeout(r, 350));
-      try {
-        if (fs.existsSync(pctFile)) {
-          const pRaw = parseInt(fs.readFileSync(pctFile, 'utf8').trim(), 10);
-          if (Number.isFinite(pRaw)) {
-            onProgress({
-              percent: Math.min(99, basePct + Math.round((Math.min(100, Math.max(0, pRaw)) / 100) * slicePct)),
-              status: `USB #${diskNum} (${i + 1}/${totalDrives}) hazırlanıyor · %${pRaw}`,
-            });
+      const startMs = Date.now();
+      let code: string | null = null;
+      while (Date.now() - startMs < 180000) {
+        await new Promise((r) => setTimeout(r, 350));
+        try {
+          if (fs.existsSync(pctFile)) {
+            const pRaw = parseInt(fs.readFileSync(pctFile, 'utf8').trim(), 10);
+            if (Number.isFinite(pRaw)) {
+              onProgress({
+                percent: Math.min(99, basePct + Math.round((Math.min(100, Math.max(0, pRaw)) / 100) * slicePct)),
+                status: `USB #${diskNum} (${i + 1}/${totalDrives})${attempt > 1 ? ' · Tekrar deneniyor' : ''} hazırlanıyor · %${pRaw}`,
+              });
+            }
           }
-        }
-        if (fs.existsSync(doneFile)) {
-          resultCode = fs.readFileSync(doneFile, 'utf8').trim();
-          break;
-        }
+          if (fs.existsSync(doneFile)) {
+            code = fs.readFileSync(doneFile, 'utf8').trim();
+            break;
+          }
+        } catch {}
+      }
+
+      let rawLog = '';
+      try {
+        if (fs.existsSync(logFile)) rawLog = fs.readFileSync(logFile, 'utf8').trim();
       } catch {}
+      return { code, rawLog };
+    };
+
+    let attemptRes = await runVentoyOnce(1);
+    let resultCode = attemptRes.code;
+
+    // Auto-retry once if a transient Windows PnP / Defender lock (ErrCode:5) occurred
+    if (
+      resultCode !== '0' &&
+      /ErrCode:5|write error|accessing \\Device\\Harddisk/i.test(attemptRes.rawLog)
+    ) {
+      onProgress({
+        percent: basePct,
+        status: `USB #${diskNum}: Disk kilidi algılandı, otomatik tekrar deneniyor...`,
+      });
+      await new Promise((r) => setTimeout(r, 1500));
+      attemptRes = await runVentoyOnce(2);
+      resultCode = attemptRes.code;
     }
 
     if (resultCode === '0') {
