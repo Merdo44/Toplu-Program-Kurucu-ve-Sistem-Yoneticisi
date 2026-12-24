@@ -14,10 +14,12 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Square,
   Trash2,
   Unlock,
   Usb,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   ContextMenuState,
@@ -32,6 +34,16 @@ import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 
 export const ToolkitPage: React.FC = () => {
+  const formatDuration = (sec?: number) => {
+    if (sec === undefined || !Number.isFinite(sec) || sec < 0) return '';
+    const s = Math.floor(sec);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h} sa ${String(m).padStart(2, '0')} dk ${String(r).padStart(2, '0')} sn`;
+    if (m > 0) return `${m} dk ${String(r).padStart(2, '0')} sn`;
+    return `${r} sn`;
+  };
   const { pushToast, catalog, isAppInstalled, addManyToQueue, updateSettings, setActivePage } = useApp();
   const [tab, setTab] = useState<'usb' | 'lock' | 'context' | 'backup'>('usb');
 
@@ -1359,17 +1371,91 @@ export const ToolkitPage: React.FC = () => {
             </div>
 
             {isoProgress && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px] font-mono">
-                  <span className="truncate">{isoProgress.fileName}</span>
-                  <span>
-                    %{isoProgress.percent} ({formatBytes(isoProgress.copiedBytes)} / {formatBytes(isoProgress.totalBytes)})
+              <div
+                className={`rounded-xl border p-3 space-y-2 ${
+                  isoProgress.status === 'cancelled'
+                    ? 'border-amber-500/40 bg-amber-500/[0.06]'
+                    : isoProgress.status === 'error'
+                      ? 'border-rose-500/40 bg-rose-500/[0.06]'
+                      : isoProgress.status === 'done'
+                        ? 'border-emerald-500/40 bg-emerald-500/[0.06]'
+                        : 'border-white/10 bg-white/[0.03]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="truncate font-semibold max-w-[55%]">
+                    {isoProgress.fileName}
+                    {isoProgress.status === 'cancelled' && (
+                      <span className="ml-2 text-amber-400 font-sans font-semibold">· İndirme durduruldu</span>
+                    )}
+                    {isoProgress.status === 'done' && (
+                      <span className="ml-2 text-emerald-400 font-sans font-semibold">· Tamamlandı</span>
+                    )}
                   </span>
+
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <span className="text-[var(--text-secondary)]">
+                      %{isoProgress.percent} ({formatBytes(isoProgress.copiedBytes)}
+                      {isoProgress.totalBytes > 0 ? ` / ${formatBytes(isoProgress.totalBytes)}` : ''})
+                    </span>
+
+                    {isoProgress.status === 'copying' && (isoProgress.speedBytesPerSec ?? 0) > 0 && (
+                      <span className="text-cyan-400 font-semibold">
+                        {formatBytes(isoProgress.speedBytesPerSec || 0)}/sn
+                      </span>
+                    )}
+
+                    {(isoProgress.elapsedSeconds ?? 0) >= 0 && isoProgress.elapsedSeconds !== undefined && (
+                      <span className="text-[var(--text-muted)]">
+                        Geçen: {formatDuration(isoProgress.elapsedSeconds)}
+                      </span>
+                    )}
+
+                    {isoProgress.status === 'copying' &&
+                      isoProgress.etaSeconds !== undefined &&
+                      isoProgress.etaSeconds > 0 && (
+                        <span className="text-emerald-400">
+                          Kalan: ~{formatDuration(isoProgress.etaSeconds)}
+                        </span>
+                      )}
+
+                    {isoProgress.status === 'copying' ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await window.smp?.usb?.cancelIsoDownload();
+                          pushToast('İndirme durduruluyor...', 'info');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-sans font-semibold flex items-center gap-1 transition"
+                      >
+                        <Square className="w-2.5 h-2.5 fill-current" />
+                        Durdur
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setIsoProgress(null)}
+                        title="Kapat"
+                        className="p-1 rounded-lg hover:bg-white/10 text-[var(--text-muted)] hover:text-white transition"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
+
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-emerald-400 to-cyan-500 transition-all"
-                    style={{ width: `${isoProgress.percent}%` }}
+                    className={`h-full transition-all ${
+                      isoProgress.status === 'cancelled'
+                        ? 'bg-amber-500'
+                        : isoProgress.status === 'error'
+                          ? 'bg-rose-500'
+                          : 'bg-gradient-to-r from-emerald-400 to-cyan-500'
+                    }`}
+                    style={{
+                      width: `${isoProgress.status === 'error' || isoProgress.status === 'cancelled' ? 100 : isoProgress.percent}%`,
+                    }}
                   />
                 </div>
               </div>

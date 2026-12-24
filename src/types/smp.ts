@@ -763,7 +763,10 @@ export interface IsoCopyProgress {
   percent: number;
   copiedBytes: number;
   totalBytes: number;
-  status: 'copying' | 'done' | 'error';
+  status: 'copying' | 'done' | 'error' | 'cancelled';
+  speedBytesPerSec?: number;
+  elapsedSeconds?: number;
+  etaSeconds?: number;
   error?: string;
 }
 
@@ -1009,6 +1012,7 @@ declare global {
           filePath?: string;
           error?: string;
         }>;
+        cancelIsoDownload: () => Promise<boolean>;
         onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => () => void;
         pickIso: () => Promise<string | null>;
         copyIso: (isoPath: string, targetDriveLetter: string) => Promise<{ success: boolean; destPath?: string; error?: string }>;

@@ -180,6 +180,7 @@ const api = {
     installVentoy: (options: unknown) => ipcRenderer.invoke('usb:installVentoy', options),
     downloadWindowsTool: (osVersion: 'win11' | 'win10') =>
       ipcRenderer.invoke('usb:downloadWindowsTool', osVersion),
+    cancelIsoDownload: () => ipcRenderer.invoke('usb:cancelIsoDownload'),
     onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, ev: { percent: number; status: string }) => cb(ev);
       ipcRenderer.on('usb:ventoyProgress', handler);

@@ -28,8 +28,50 @@ export interface IsoCopyProgress {
   percent: number;
   copiedBytes: number;
   totalBytes: number;
-  status: 'copying' | 'done' | 'error';
+  status: 'copying' | 'done' | 'error' | 'cancelled';
+  speedBytesPerSec?: number;
+  elapsedSeconds?: number;
+  etaSeconds?: number;
   error?: string;
+}
+
+let activeIsoAbort: AbortController | null = null;
+
+export function cancelIsoDownload(): boolean {
+  if (activeIsoAbort) {
+    try {
+      activeIsoAbort.abort();
+    } catch {}
+    return true;
+  }
+  return false;
+}
+
+function createSpeedTracker(totalBytes: number) {
+  const startedAt = Date.now();
+  let lastBytes = 0;
+  let lastTime = startedAt;
+  let smoothedSpeed = 0;
+
+  return (copiedBytes: number) => {
+    const now = Date.now();
+    const dt = Math.max(0.05, (now - lastTime) / 1000);
+    const db = Math.max(0, copiedBytes - lastBytes);
+    const instant = db / dt;
+    smoothedSpeed = smoothedSpeed === 0 ? instant : smoothedSpeed * 0.65 + instant * 0.35;
+    lastBytes = copiedBytes;
+    lastTime = now;
+    const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+    const etaSeconds =
+      totalBytes > 0 && smoothedSpeed > 1024
+        ? Math.max(0, Math.round((totalBytes - copiedBytes) / smoothedSpeed))
+        : undefined;
+    return {
+      speedBytesPerSec: Math.max(0, Math.round(smoothedSpeed)),
+      elapsedSeconds,
+      etaSeconds,
+    };
+  };
 }
 
 function getVentoyBaseDir(): string {
@@ -272,32 +314,52 @@ export async function copyIsoToUsb(
   const CHUNK_SIZE = 2 * 1024 * 1024;
   let copiedBytes = 0;
   let lastEmit = 0;
+  const ctrl = new AbortController();
+  activeIsoAbort = ctrl;
+  const track = createSpeedTracker(totalBytes);
 
   try {
-    onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes, status: 'copying' });
+    onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes, status: 'copying', elapsedSeconds: 0 });
     await new Promise<void>((resolve, reject) => {
       const read = fs.createReadStream(isoPath, { highWaterMark: CHUNK_SIZE });
       const write = fs.createWriteStream(destPath);
+      const onAbort = () => {
+        read.destroy(new Error('ABORTED_BY_USER'));
+        write.destroy();
+      };
+      ctrl.signal.addEventListener('abort', onAbort, { once: true });
       read.on('data', (chunk) => {
         copiedBytes += chunk.length;
         const now = Date.now();
-        if (now - lastEmit >= 150) {
+        if (now - lastEmit >= 180) {
           lastEmit = now;
           const pct = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
-          onProgress({ fileName, percent: pct, copiedBytes, totalBytes, status: 'copying' });
+          const stats = track(copiedBytes);
+          onProgress({ fileName, percent: pct, copiedBytes, totalBytes, status: 'copying', ...stats });
         }
       });
       read.on('error', reject);
       write.on('error', reject);
-      write.on('finish', () => resolve());
+      write.on('finish', () => {
+        ctrl.signal.removeEventListener('abort', onAbort);
+        resolve();
+      });
       read.pipe(write);
     });
-    onProgress({ fileName, percent: 100, copiedBytes: totalBytes, totalBytes, status: 'done' });
+    const stats = track(totalBytes);
+    onProgress({ fileName, percent: 100, copiedBytes: totalBytes, totalBytes, status: 'done', ...stats });
     return { success: true, destPath };
   } catch (err) {
+    if (ctrl.signal.aborted || (err as Error).message === 'ABORTED_BY_USER') {
+      try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+      onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'cancelled' });
+      return { success: false, error: 'Kopyalama kullanıcı tarafından durduruldu.' };
+    }
     const msg = (err as Error).message || 'ISO kopyalama başarısız.';
     onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'error', error: msg });
     return { success: false, error: msg };
+  } finally {
+    if (activeIsoAbort === ctrl) activeIsoAbort = null;
   }
 }
 
@@ -699,7 +761,7 @@ export async function repairUsbDrive(
 
 export async function downloadWindowsOfficialTool(
   osVersion: 'win11' | 'win10',
-  onProgress: (ev: { percent: number; status: string }) => void
+  onProgress: (ev: IsoCopyProgress) => void
 ): Promise<{ success: boolean; filePath?: string; error?: string }> {
   const url =
     osVersion === 'win11'
@@ -709,13 +771,16 @@ export async function downloadWindowsOfficialTool(
     osVersion === 'win11' ? 'Windows11-Resmi-ISO-Araci.exe' : 'Windows10-Resmi-ISO-Araci.exe';
   const downloadsDir = path.join(process.env.USERPROFILE || '', 'Downloads');
   const destPath = path.join(downloadsDir, fileName);
+  const ctrl = new AbortController();
+  activeIsoAbort = ctrl;
 
   try {
     fs.mkdirSync(downloadsDir, { recursive: true });
-    onProgress({ percent: 0, status: `${fileName} indiriliyor...` });
+    onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes: 0, status: 'copying', elapsedSeconds: 0 });
 
     const res = await fetch(url, {
       redirect: 'follow',
+      signal: ctrl.signal,
       headers: { 'User-Agent': 'System-Manager-Pro' },
     });
     if (!res.ok || !res.body) {
@@ -723,6 +788,7 @@ export async function downloadWindowsOfficialTool(
     }
 
     const total = Number(res.headers.get('content-length')) || 0;
+    const track = createSpeedTracker(total);
     const reader = res.body.getReader();
     const out = fs.createWriteStream(destPath);
     let received = 0;
@@ -736,10 +802,11 @@ export async function downloadWindowsOfficialTool(
           out.write(Buffer.from(value));
           received += value.byteLength;
           const now = Date.now();
-          if (now - lastEmit >= 120) {
+          if (now - lastEmit >= 160) {
             lastEmit = now;
             const pct = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 50;
-            onProgress({ percent: pct, status: `${fileName} indiriliyor...` });
+            const stats = track(received);
+            onProgress({ fileName, percent: pct, copiedBytes: received, totalBytes: total, status: 'copying', ...stats });
           }
         }
       }
@@ -750,14 +817,24 @@ export async function downloadWindowsOfficialTool(
       });
     }
 
-    onProgress({ percent: 100, status: `${fileName} başlatılıyor...` });
+    const finalStats = track(total || received);
+    onProgress({ fileName, percent: 100, copiedBytes: total || received, totalBytes: total || received, status: 'done', ...finalStats });
     const openErr = await shell.openPath(destPath);
     if (openErr) {
       shell.showItemInFolder(destPath);
     }
     return { success: true, filePath: destPath };
   } catch (err) {
-    return { success: false, error: (err as Error).message || 'İndirme başarısız.' };
+    if (ctrl.signal.aborted || (err as Error).name === 'AbortError') {
+      try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+      onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes: 0, status: 'cancelled' });
+      return { success: false, error: 'İndirme kullanıcı tarafından durduruldu.' };
+    }
+    const msg = (err as Error).message || 'İndirme başarısız.';
+    onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes: 0, status: 'error', error: msg });
+    return { success: false, error: msg };
+  } finally {
+    if (activeIsoAbort === ctrl) activeIsoAbort = null;
   }
 }
 
@@ -1046,6 +1123,8 @@ export async function listOtherOsIsos(
     const items =
       os === 'win11'
         ? [
+            { id: 'windows-11-26h2-from-microsoft', defaultLang: 'English', labelHint: 'Windows 11 26H2' },
+            { id: 'win1126h2_10.0.26300.9457', defaultLang: 'English', labelHint: 'Windows 11 26H2 (Build 26300)' },
             { id: 'windows-11-25h2-turkish-iso', defaultLang: 'Türkçe', labelHint: 'Windows 11 25H2' },
             { id: 'windows11pro-24h2-x64-turkish', defaultLang: 'Türkçe', labelHint: 'Windows 11 Pro 24H2' },
             { id: 'windows-11-23h2-turkish-iso', defaultLang: 'Türkçe', labelHint: 'Windows 11 23H2' },
@@ -1069,7 +1148,7 @@ export async function listOtherOsIsos(
         const files = (meta?.result || []).filter((f) => f?.name && /\.iso$/i.test(f.name));
         return files.slice(0, 2).map((f): OsIsoOption => {
           const name = String(f.name);
-          const verMatch = `${it.id} ${name}`.match(/(25h2|24h2|23h2|22h2|21h2|21h1|ltsc\s*2021)/i);
+          const verMatch = `${it.id} ${name}`.match(/(26h2|25h2|24h2|23h2|22h2|21h2|21h1|ltsc\s*2021)/i);
           const version = verMatch ? verMatch[1].toUpperCase().replace(/\s+/g, ' ') : os === 'win11' ? 'Win 11' : 'Win 10';
           const isArm = /arm64|aarch64/i.test(name);
           const isX86 = !isArm && /x86|x32|32bit/i.test(name) && !/x64|64bit|amd64/i.test(name);
@@ -1348,37 +1427,46 @@ export async function downloadDirectIsoUrl(
   opts: { url: string; fileName?: string; copyToUsbLetters?: string[] },
   onProgress: (ev: IsoCopyProgress) => void
 ): Promise<{ success: boolean; filePath?: string; copiedDrives?: string[]; error?: string }> {
+  const ctrl = new AbortController();
+  activeIsoAbort = ctrl;
+  let safeFileName = opts?.fileName || 'ISO';
+  let destPath = '';
+  let copiedBytes = 0;
+  let totalBytes = 0;
+
   try {
     if (!opts?.url || !isAllowedDirectIsoUrl(opts.url)) {
       return { success: false, error: 'İndirme bağlantısı güvenilir alan adı listesinde değil.' };
     }
     const parsedUrl = new URL(opts.url);
     const rawName = opts.fileName || decodeURIComponent(path.basename(parsedUrl.pathname)) || 'system.iso';
-    const safeFileName = rawName.replace(/[<>:"/\\|?*]+/g, '_');
+    safeFileName = rawName.replace(/[<>:"/\\|?*]+/g, '_');
     const downloadsDir = path.join(process.env.USERPROFILE || '', 'Downloads');
     fs.mkdirSync(downloadsDir, { recursive: true });
-    const destPath = path.join(downloadsDir, safeFileName);
+    destPath = path.join(downloadsDir, safeFileName);
 
     onProgress({
-      fileName: `${safeFileName} indiriliyor...`,
+      fileName: safeFileName,
       percent: 0,
       copiedBytes: 0,
       totalBytes: 0,
       status: 'copying',
+      elapsedSeconds: 0,
     });
 
     const res = await fetch(opts.url, {
       redirect: 'follow',
+      signal: ctrl.signal,
       headers: { 'User-Agent': 'System-Manager-Pro' },
     });
     if (!res.ok || !res.body) {
       return { success: false, error: `ISO indirilemedi (HTTP ${res.status}).` };
     }
 
-    const totalBytes = Number(res.headers.get('content-length')) || 0;
+    totalBytes = Number(res.headers.get('content-length')) || 0;
+    const track = createSpeedTracker(totalBytes);
     const reader = res.body.getReader();
     const out = fs.createWriteStream(destPath);
-    let copiedBytes = 0;
     let lastEmit = 0;
 
     try {
@@ -1389,15 +1477,17 @@ export async function downloadDirectIsoUrl(
           out.write(Buffer.from(value));
           copiedBytes += value.byteLength;
           const now = Date.now();
-          if (now - lastEmit >= 180) {
+          if (now - lastEmit >= 200) {
             lastEmit = now;
             const percent = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
+            const stats = track(copiedBytes);
             onProgress({
               fileName: safeFileName,
               percent,
               copiedBytes,
               totalBytes,
               status: 'copying',
+              ...stats,
             });
           }
         }
@@ -1409,12 +1499,14 @@ export async function downloadDirectIsoUrl(
       });
     }
 
+    const finalStats = track(totalBytes || copiedBytes);
     onProgress({
       fileName: safeFileName,
       percent: 100,
       copiedBytes: totalBytes || copiedBytes,
       totalBytes: totalBytes || copiedBytes,
       status: 'done',
+      ...finalStats,
     });
 
     let copiedDrives: string[] = [];
@@ -1427,8 +1519,21 @@ export async function downloadDirectIsoUrl(
 
     return { success: true, filePath: destPath, copiedDrives };
   } catch (err) {
+    if (ctrl.signal.aborted || (err as Error).name === 'AbortError') {
+      try { if (destPath && fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+      onProgress({
+        fileName: safeFileName,
+        percent: 0,
+        copiedBytes,
+        totalBytes,
+        status: 'cancelled',
+      });
+      return { success: false, error: 'İndirme kullanıcı tarafından durduruldu.' };
+    }
     const msg = (err as Error).message || 'ISO indirilemedi.';
-    onProgress({ fileName: opts?.fileName || 'ISO', percent: 0, copiedBytes: 0, totalBytes: 0, status: 'error', error: msg });
+    onProgress({ fileName: safeFileName, percent: 0, copiedBytes: 0, totalBytes: 0, status: 'error', error: msg });
     return { success: false, error: msg };
+  } finally {
+    if (activeIsoAbort === ctrl) activeIsoAbort = null;
   }
 }

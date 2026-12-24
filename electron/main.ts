@@ -94,6 +94,7 @@ import {
   downloadAndLaunchVentoy,
   downloadMicrosoftTool,
   downloadWindowsDirectIso,
+  cancelIsoDownload,
   downloadDirectIsoUrl,
   downloadWindowsOfficialTool,
   getLatestVentoy,
@@ -764,8 +765,9 @@ function registerIpcHandlers(): void {
     installVentoyToDrives(options, (ev) => mainWindow?.webContents.send('usb:ventoyProgress', ev))
   );
   ipcMain.handle('usb:downloadWindowsTool', (_e, osVersion: 'win11' | 'win10') =>
-    downloadWindowsOfficialTool(osVersion, (ev) => mainWindow?.webContents.send('usb:ventoyProgress', ev))
+    downloadWindowsOfficialTool(osVersion, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
+  ipcMain.handle('usb:cancelIsoDownload', () => cancelIsoDownload());
   ipcMain.handle('usb:copyIsoMulti', (_e, isoPath: string, targetDriveLetters: string[]) =>
     copyIsoToMultipleUsbs(isoPath, targetDriveLetters, (ev) =>
       mainWindow?.webContents.send('usb:isoProgress', ev)
