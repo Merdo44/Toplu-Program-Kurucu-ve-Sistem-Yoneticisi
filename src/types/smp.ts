@@ -727,6 +727,17 @@ export interface VentoyReleaseInfo {
   localExtractedDir: string | null;
 }
 
+export interface VentoyInstallOptions {
+  diskNumbers: number[];
+  mode: 'install' | 'update';
+  partitionStyle: 'GPT' | 'MBR';
+  fileSystem: 'EXFAT' | 'NTFS' | 'FAT32';
+  secureBoot: boolean;
+  nonDestructive: boolean;
+  bypassWin11Check: boolean;
+  bypassWin11Nro: boolean;
+}
+
 export interface IsoCopyProgress {
   fileName: string;
   percent: number;
@@ -968,9 +979,24 @@ declare global {
         list: () => Promise<UsbDriveInfo[]>;
         latestVentoy: () => Promise<VentoyReleaseInfo>;
         launchVentoy: () => Promise<{ success: boolean; version?: string; exePath?: string; error?: string }>;
+        installVentoy: (options: VentoyInstallOptions) => Promise<{
+          success: boolean;
+          succeeded: number[];
+          failed: Array<{ diskNumber: number; error: string }>;
+        }>;
+        downloadWindowsTool: (osVersion: 'win11' | 'win10') => Promise<{
+          success: boolean;
+          filePath?: string;
+          error?: string;
+        }>;
         onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => () => void;
         pickIso: () => Promise<string | null>;
         copyIso: (isoPath: string, targetDriveLetter: string) => Promise<{ success: boolean; destPath?: string; error?: string }>;
+        copyIsoMulti: (isoPath: string, targetDriveLetters: string[]) => Promise<{
+          success: boolean;
+          copied: string[];
+          failed: Array<{ drive: string; error: string }>;
+        }>;
         onIsoProgress: (cb: (ev: IsoCopyProgress) => void) => () => void;
         openOsPage: (osVersion: 'win11' | 'win10' | 'ubuntu' | 'mint') => Promise<{ success: boolean; openedUrl: string }>;
         openMct: (osVersion: 'win11' | 'win10') => Promise<{ success: boolean; openedUrl: string }>;

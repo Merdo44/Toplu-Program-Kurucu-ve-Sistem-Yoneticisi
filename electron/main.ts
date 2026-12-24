@@ -88,12 +88,16 @@ import { getStartupItems, StartupItem, toggleStartupItem } from './services/star
 import { getDiskHealthList } from './services/diskHealthService';
 import { downloadAndInstallRelease, getReleasesHistory } from './services/updaterService';
 import {
+  copyIsoToMultipleUsbs,
   copyIsoToUsb,
   downloadAndLaunchVentoy,
   downloadMicrosoftTool,
+  downloadWindowsOfficialTool,
   getLatestVentoy,
+  installVentoyToDrives,
   listUsbDrives,
   openMicrosoftMct,
+  VentoyInstallOptions,
 } from './services/usbService';
 import {
   createFullBackupBundle,
@@ -749,6 +753,17 @@ function registerIpcHandlers(): void {
   ipcMain.handle('usb:latestVentoy', () => getLatestVentoy());
   ipcMain.handle('usb:launchVentoy', () =>
     downloadAndLaunchVentoy((ev) => mainWindow?.webContents.send('usb:ventoyProgress', ev))
+  );
+  ipcMain.handle('usb:installVentoy', (_e, options: VentoyInstallOptions) =>
+    installVentoyToDrives(options, (ev) => mainWindow?.webContents.send('usb:ventoyProgress', ev))
+  );
+  ipcMain.handle('usb:downloadWindowsTool', (_e, osVersion: 'win11' | 'win10') =>
+    downloadWindowsOfficialTool(osVersion, (ev) => mainWindow?.webContents.send('usb:ventoyProgress', ev))
+  );
+  ipcMain.handle('usb:copyIsoMulti', (_e, isoPath: string, targetDriveLetters: string[]) =>
+    copyIsoToMultipleUsbs(isoPath, targetDriveLetters, (ev) =>
+      mainWindow?.webContents.send('usb:isoProgress', ev)
+    )
   );
   ipcMain.handle('usb:pickIso', async () => {
     if (!mainWindow) return null;

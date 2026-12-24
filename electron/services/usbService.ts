@@ -333,3 +333,319 @@ export async function openMicrosoftMct(
     return { success: false, openedUrl: url };
   }
 }
+
+export interface VentoyInstallOptions {
+  diskNumbers: number[];
+  mode: 'install' | 'update';
+  partitionStyle: 'GPT' | 'MBR';
+  fileSystem: 'EXFAT' | 'NTFS' | 'FAT32';
+  secureBoot: boolean;
+  nonDestructive: boolean;
+  bypassWin11Check: boolean;
+  bypassWin11Nro: boolean;
+}
+
+export async function ensureVentoyDownloaded(
+  onProgress: (ev: { percent: number; status: string }) => void
+): Promise<{ success: boolean; version?: string; exePath?: string; error?: string }> {
+  const info = await getLatestVentoy();
+  const verDir = path.join(getVentoyBaseDir(), info.version);
+  let exePath = findVentoyExe(verDir);
+
+  if (exePath) {
+    return { success: true, version: info.version, exePath };
+  }
+
+  if (!info.downloadUrl || !isAllowedVentoyUrl(info.downloadUrl)) {
+    return { success: false, error: 'Resmi Ventoy indirme bağlantısı doğrulanamadı.' };
+  }
+
+  fs.mkdirSync(verDir, { recursive: true });
+  const zipPath = path.join(
+    getVentoyBaseDir(),
+    path.basename(info.assetName || `ventoy-${info.version}-windows.zip`)
+  );
+
+  onProgress({ percent: 0, status: `Ventoy ${info.tagName} indiriliyor...` });
+  const res = await fetch(info.downloadUrl, {
+    redirect: 'follow',
+    headers: { 'User-Agent': 'System-Manager-Pro' },
+  });
+  if (!res.ok || !res.body) {
+    return { success: false, error: `Ventoy indirilemedi (HTTP ${res.status}).` };
+  }
+
+  const total = Number(res.headers.get('content-length')) || info.size || 0;
+  const reader = res.body.getReader();
+  const out = fs.createWriteStream(zipPath);
+  let received = 0;
+  let lastEmit = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        out.write(Buffer.from(value));
+        received += value.byteLength;
+        const now = Date.now();
+        if (now - lastEmit >= 120) {
+          lastEmit = now;
+          const pct = total > 0 ? Math.min(88, Math.round((received / total) * 88)) : 45;
+          onProgress({ percent: pct, status: `Ventoy ${info.tagName} indiriliyor...` });
+        }
+      }
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      out.end(() => resolve());
+      out.on('error', reject);
+    });
+  }
+
+  onProgress({ percent: 92, status: 'Ventoy arşivi çıkartılıyor...' });
+  const extractRes = await runPowerShell(
+    `Expand-Archive -LiteralPath '${escapePsString(zipPath)}' -DestinationPath '${escapePsString(verDir)}' -Force -ErrorAction Stop; Write-Output 'OK'`,
+    { timeoutMs: 60000 }
+  );
+  if (!extractRes.stdout.includes('OK')) {
+    return { success: false, error: 'Ventoy arşivi çıkartılamadı.' };
+  }
+
+  exePath = findVentoyExe(verDir);
+  if (!exePath) {
+    return { success: false, error: 'Ventoy2Disk.exe bulunamadı.' };
+  }
+  return { success: true, version: info.version, exePath };
+}
+
+export async function installVentoyToDrives(
+  options: VentoyInstallOptions,
+  onProgress: (ev: { percent: number; status: string }) => void
+): Promise<{
+  success: boolean;
+  succeeded: number[];
+  failed: Array<{ diskNumber: number; error: string }>;
+}> {
+  const succeeded: number[] = [];
+  const failed: Array<{ diskNumber: number; error: string }> = [];
+
+  if (!Array.isArray(options.diskNumbers) || options.diskNumbers.length === 0) {
+    return { success: false, succeeded, failed: [{ diskNumber: -1, error: 'En az bir USB bellek seçin.' }] };
+  }
+
+  // Safety check: ONLY allow live USB bus drives!
+  const usbDrives = await listUsbDrives();
+  const validUsbSet = new Set(usbDrives.map((d) => d.diskNumber));
+
+  const dl = await ensureVentoyDownloaded((ev) =>
+    onProgress({ percent: Math.round(ev.percent * 0.25), status: ev.status })
+  );
+  if (!dl.success || !dl.exePath) {
+    return {
+      success: false,
+      succeeded,
+      failed: [{ diskNumber: -1, error: dl.error || 'Ventoy hazırlanamadı.' }],
+    };
+  }
+
+  const exePath = dl.exePath;
+  const workDir = path.dirname(exePath);
+  const doneFile = path.join(workDir, 'cli_done.txt');
+  const pctFile = path.join(workDir, 'cli_percent.txt');
+  const logFile = path.join(workDir, 'cli_log.txt');
+
+  const totalDrives = options.diskNumbers.length;
+
+  for (let i = 0; i < totalDrives; i++) {
+    const diskNum = Math.floor(Number(options.diskNumbers[i]));
+    if (!validUsbSet.has(diskNum)) {
+      failed.push({ diskNumber: diskNum, error: `Disk #${diskNum} bir USB bellek değil (güvenlik engeli).` });
+      continue;
+    }
+
+    // Clean stale CLI tracking files
+    for (const f of [doneFile, pctFile, logFile]) {
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch {}
+    }
+
+    const args: string[] = [
+      'VTOYCLI',
+      options.mode === 'update' ? '/U' : '/I',
+      `/PhyDrive:${diskNum}`,
+    ];
+    if (options.mode === 'install') {
+      if (options.partitionStyle === 'GPT') args.push('/GPT');
+      if (!options.secureBoot) args.push('/NOSB');
+      if (options.fileSystem && ['EXFAT', 'NTFS', 'FAT32'].includes(options.fileSystem)) {
+        args.push(`/FS:${options.fileSystem}`);
+      }
+      if (options.nonDestructive) args.push('/NonDest');
+    }
+
+    const argListPs = args.map((a) => `'${a}'`).join(',');
+    const basePct = 25 + Math.round((i / totalDrives) * 75);
+    const slicePct = Math.round(75 / totalDrives);
+
+    onProgress({
+      percent: basePct,
+      status: `USB #${diskNum} (${i + 1}/${totalDrives}) ${options.mode === 'update' ? 'güncelleniyor' : 'kuruluyor'}...`,
+    });
+
+    await runPowerShell(
+      `Start-Process -FilePath '${escapePsString(exePath)}' -ArgumentList @(${argListPs}) -WorkingDirectory '${escapePsString(workDir)}' -Verb RunAs`,
+      { timeoutMs: 20000 }
+    );
+
+    const startMs = Date.now();
+    let resultCode: string | null = null;
+    while (Date.now() - startMs < 180000) {
+      await new Promise((r) => setTimeout(r, 350));
+      try {
+        if (fs.existsSync(pctFile)) {
+          const pRaw = parseInt(fs.readFileSync(pctFile, 'utf8').trim(), 10);
+          if (Number.isFinite(pRaw)) {
+            onProgress({
+              percent: Math.min(99, basePct + Math.round((Math.min(100, Math.max(0, pRaw)) / 100) * slicePct)),
+              status: `USB #${diskNum} (${i + 1}/${totalDrives}) hazırlanıyor · %${pRaw}`,
+            });
+          }
+        }
+        if (fs.existsSync(doneFile)) {
+          resultCode = fs.readFileSync(doneFile, 'utf8').trim();
+          break;
+        }
+      } catch {}
+    }
+
+    if (resultCode === '0') {
+      succeeded.push(diskNum);
+      // Wait briefly for Windows to mount the formatted Ventoy partition and write Rufus-style bypass config
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const refreshed = await listUsbDrives();
+        const target = refreshed.find((d) => d.diskNumber === diskNum);
+        const letter = target?.driveLetters?.[0];
+        if (letter) {
+          const ventoyJsonDir = path.join(`${letter}\\`, 'ventoy');
+          fs.mkdirSync(ventoyJsonDir, { recursive: true });
+          const cfg = {
+            control: [
+              { VTOY_WIN11_BYPASS_CHECK: options.bypassWin11Check ? '1' : '0' },
+              { VTOY_WIN11_BYPASS_NRO: options.bypassWin11Nro ? '1' : '0' },
+            ],
+          };
+          fs.writeFileSync(path.join(ventoyJsonDir, 'ventoy.json'), JSON.stringify(cfg, null, 2), 'utf8');
+        }
+      } catch {}
+    } else {
+      let detail = 'Zaman aşımı veya yönetici izni (UAC) iptal edildi.';
+      try {
+        if (fs.existsSync(logFile)) {
+          const logLines = fs.readFileSync(logFile, 'utf8').trim().split(/\r?\n/);
+          detail = logLines.slice(-3).join(' · ') || detail;
+        }
+      } catch {}
+      failed.push({ diskNumber: diskNum, error: detail });
+    }
+  }
+
+  onProgress({ percent: 100, status: 'Tamamlandı' });
+  return { success: succeeded.length > 0 && failed.length === 0, succeeded, failed };
+}
+
+export async function downloadWindowsOfficialTool(
+  osVersion: 'win11' | 'win10',
+  onProgress: (ev: { percent: number; status: string }) => void
+): Promise<{ success: boolean; filePath?: string; error?: string }> {
+  const url =
+    osVersion === 'win11'
+      ? 'https://go.microsoft.com/fwlink/?linkid=2156295'
+      : 'https://go.microsoft.com/fwlink/?LinkId=2265055';
+  const fileName =
+    osVersion === 'win11' ? 'Windows11-Resmi-ISO-Araci.exe' : 'Windows10-Resmi-ISO-Araci.exe';
+  const downloadsDir = path.join(process.env.USERPROFILE || '', 'Downloads');
+  const destPath = path.join(downloadsDir, fileName);
+
+  try {
+    fs.mkdirSync(downloadsDir, { recursive: true });
+    onProgress({ percent: 0, status: `${fileName} indiriliyor...` });
+
+    const res = await fetch(url, {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'System-Manager-Pro' },
+    });
+    if (!res.ok || !res.body) {
+      return { success: false, error: `Microsoft indirme hatası: HTTP ${res.status}` };
+    }
+
+    const total = Number(res.headers.get('content-length')) || 0;
+    const reader = res.body.getReader();
+    const out = fs.createWriteStream(destPath);
+    let received = 0;
+    let lastEmit = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          out.write(Buffer.from(value));
+          received += value.byteLength;
+          const now = Date.now();
+          if (now - lastEmit >= 120) {
+            lastEmit = now;
+            const pct = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 50;
+            onProgress({ percent: pct, status: `${fileName} indiriliyor...` });
+          }
+        }
+      }
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        out.end(() => resolve());
+        out.on('error', reject);
+      });
+    }
+
+    onProgress({ percent: 100, status: `${fileName} başlatılıyor...` });
+    const openErr = await shell.openPath(destPath);
+    if (openErr) {
+      shell.showItemInFolder(destPath);
+    }
+    return { success: true, filePath: destPath };
+  } catch (err) {
+    return { success: false, error: (err as Error).message || 'İndirme başarısız.' };
+  }
+}
+
+export async function copyIsoToMultipleUsbs(
+  isoPath: string,
+  targetDriveLetters: string[],
+  onProgress: (ev: IsoCopyProgress) => void
+): Promise<{
+  success: boolean;
+  copied: string[];
+  failed: Array<{ drive: string; error: string }>;
+}> {
+  const copied: string[] = [];
+  const failed: Array<{ drive: string; error: string }> = [];
+  const letters = Array.from(new Set(targetDriveLetters.filter(Boolean)));
+  const fileName = path.basename(isoPath || 'image.iso');
+
+  for (let i = 0; i < letters.length; i++) {
+    const drive = letters[i];
+    const r = await copyIsoToUsb(isoPath, drive, (ev) => {
+      const overallPct = Math.round(((i + ev.percent / 100) / Math.max(1, letters.length)) * 100);
+      onProgress({
+        ...ev,
+        fileName: `[${i + 1}/${letters.length} · ${drive}] ${fileName}`,
+        percent: overallPct,
+      });
+    });
+    if (r.success) copied.push(drive);
+    else failed.push({ drive, error: r.error || 'Kopyalanamadı' });
+  }
+  return { success: copied.length > 0 && failed.length === 0, copied, failed };
+}

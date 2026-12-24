@@ -177,6 +177,9 @@ const api = {
     list: () => ipcRenderer.invoke('usb:list'),
     latestVentoy: () => ipcRenderer.invoke('usb:latestVentoy'),
     launchVentoy: () => ipcRenderer.invoke('usb:launchVentoy'),
+    installVentoy: (options: unknown) => ipcRenderer.invoke('usb:installVentoy', options),
+    downloadWindowsTool: (osVersion: 'win11' | 'win10') =>
+      ipcRenderer.invoke('usb:downloadWindowsTool', osVersion),
     onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, ev: { percent: number; status: string }) => cb(ev);
       ipcRenderer.on('usb:ventoyProgress', handler);
@@ -185,6 +188,8 @@ const api = {
     pickIso: () => ipcRenderer.invoke('usb:pickIso'),
     copyIso: (isoPath: string, targetDriveLetter: string) =>
       ipcRenderer.invoke('usb:copyIso', isoPath, targetDriveLetter),
+    copyIsoMulti: (isoPath: string, targetDriveLetters: string[]) =>
+      ipcRenderer.invoke('usb:copyIsoMulti', isoPath, targetDriveLetters),
     onIsoProgress: (cb: (ev: unknown) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, ev: unknown) => cb(ev);
       ipcRenderer.on('usb:isoProgress', handler);
