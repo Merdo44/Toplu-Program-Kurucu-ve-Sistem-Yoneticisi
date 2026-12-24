@@ -54,16 +54,16 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
-  const curVer = releasesReport?.currentVersion || '5.1.0';
+  const curVer = releasesReport?.currentVersion || '5.1.1';
   const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
 
   return (
     <motion.aside
       animate={{ width: collapsed ? 72 : 228 }}
       transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-      className="shrink-0 flex flex-col justify-between p-2.5 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] backdrop-blur-xl select-none z-20"
+      className="shrink-0 min-h-0 overflow-hidden flex flex-col gap-2 p-2.5 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] backdrop-blur-xl select-none z-20"
     >
-      <nav className="flex flex-col gap-1">
+      <nav className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5 pr-0.5">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;
@@ -72,7 +72,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
               key={item.id}
               onClick={() => setActivePage(item.id)}
               title={collapsed ? translate(lang, `nav.${item.id}`) : undefined}
-              className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+              className={`relative shrink-0 flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors ${
                 active
                   ? 'text-blue-700 dark:text-blue-400'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5'
@@ -101,7 +101,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
         })}
       </nav>
 
-      <div className="space-y-1.5">
+      <div className="shrink-0 pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
         <button
           onClick={() => setActivePage('settings')}
           title={
