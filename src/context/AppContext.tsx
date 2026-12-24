@@ -11,8 +11,11 @@ import {
   InstalledStatusResult,
   PageId,
   QueueItem,
+  ReleaseAssetInfo,
+  ReleasesReport,
   SystemTelemetry,
   ToastMessage,
+  UpdateDownloadProgress,
   UserSettings,
 } from '../types/smp';
 
@@ -78,6 +81,14 @@ interface AppContextValue {
   toasts: ToastMessage[];
   pushToast: (title: string, kind?: ToastMessage['kind'], description?: string) => void;
   dismissToast: (id: string) => void;
+  releasesReport: ReleasesReport | null;
+  loadingReleases: boolean;
+  refreshReleases: (notify?: boolean) => Promise<void>;
+  updateDownloadProgress: UpdateDownloadProgress | null;
+  downloadingUpdate: boolean;
+  startInAppUpdate: (asset?: ReleaseAssetInfo) => Promise<void>;
+  showUpdateBanner: boolean;
+  dismissUpdateBanner: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -101,6 +112,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [pendingDeepCleanApp, setPendingDeepCleanApp] = useState<InstalledProgram | null>(null);
   const clearPendingDeepCleanApp = useCallback(() => setPendingDeepCleanApp(null), []);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [releasesReport, setReleasesReport] = useState<ReleasesReport | null>(null);
+  const [loadingReleases, setLoadingReleases] = useState(false);
+  const [updateDownloadProgress, setUpdateDownloadProgress] = useState<UpdateDownloadProgress | null>(null);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [showUpdateBanner, setShowUpdateBanner] = useState(false);
   const toastCounter = useRef(0);
   const queueRef = useRef<QueueItem[]>([]);
   const activeBatchItemsRef = useRef<QueueItem[]>([]);
@@ -129,6 +145,104 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const dismissUpdateBanner = useCallback(() => setShowUpdateBanner(false), []);
+
+  const refreshReleases = useCallback(
+    async (notify = false) => {
+      if (!window.smp?.app?.releases) return;
+      setLoadingReleases(true);
+      try {
+        const rep = await window.smp.app.releases();
+        setReleasesReport(rep);
+        if (rep.hasUpdate) {
+          setShowUpdateBanner(true);
+        }
+        if (rep.error && notify) {
+          pushToast('Sürüm kontrolü uyarısı', 'warning', rep.error);
+        } else if (notify) {
+          if (rep.hasUpdate) {
+            pushToast(
+              'Yeni sürüm mevcut!',
+              'success',
+              `v${rep.latestVersion} indirilebilir (mevcut: v${rep.currentVersion}).`
+            );
+          } else {
+            pushToast('En güncel sürümü kullanıyorsunuz', 'success', `v${rep.currentVersion}`);
+          }
+        }
+      } catch {
+        if (notify) pushToast('Güncelleme kontrolü başarısız', 'error');
+      } finally {
+        setLoadingReleases(false);
+      }
+    },
+    [pushToast]
+  );
+
+  const startInAppUpdate = useCallback(
+    async (explicitAsset?: ReleaseAssetInfo) => {
+      if (!window.smp?.app?.downloadRelease) return;
+      const rep = releasesReport;
+      const latestRel = rep?.releases.find((r) => r.isLatest);
+      const arch = rep?.currentArch || 'x64';
+      const targetAsset =
+        explicitAsset ||
+        latestRel?.assets.find((a) => a.kind === 'setup' && a.arch === arch) ||
+        latestRel?.assets.find((a) => a.kind === 'portable' && a.arch === arch) ||
+        latestRel?.assets.find((a) => a.kind === 'setup') ||
+        latestRel?.assets.find((a) => a.kind === 'portable');
+      if (!targetAsset) {
+        setActivePage('settings');
+        pushToast('Uygun kurulum dosyası bulunamadı', 'warning', 'Lütfen sürüm merkezinden manuel seçin.');
+        return;
+      }
+      setDownloadingUpdate(true);
+      setShowUpdateBanner(true);
+      setUpdateDownloadProgress({
+        fileName: targetAsset.name,
+        percent: 0,
+        downloadedBytes: 0,
+        totalBytes: targetAsset.size,
+        status: 'downloading',
+      });
+      try {
+        const res = await window.smp.app.downloadRelease(targetAsset.downloadUrl, targetAsset.name);
+        if (res.success) {
+          if (res.launched) {
+            pushToast('Otomatik güncelleme başlatıldı', 'success', `${targetAsset.name} üzerine kuruluyor...`);
+            if (res.isInstaller) {
+              setTimeout(() => {
+                window.smp?.app?.quitForUpdate?.();
+              }, 1200);
+            }
+          } else {
+            pushToast('İndirme tamamlandı', 'success', `${targetAsset.name} klasörde gösterildi.`);
+          }
+        } else {
+          pushToast('Güncelleme başarısız', 'error', res.error);
+        }
+      } finally {
+        setDownloadingUpdate(false);
+      }
+    },
+    [releasesReport, pushToast]
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => refreshReleases(false), 2000);
+    return () => clearTimeout(timer);
+  }, [refreshReleases]);
+
+  useEffect(() => {
+    if (!window.smp?.app?.onDownloadProgress) return;
+    return window.smp.app.onDownloadProgress((ev) => {
+      setUpdateDownloadProgress(ev);
+      if (ev.status === 'done' || ev.status === 'error') {
+        setDownloadingUpdate(false);
+      }
+    });
   }, []);
 
   // Load settings
@@ -656,6 +770,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toasts,
         pushToast,
         dismissToast,
+        releasesReport,
+        loadingReleases,
+        refreshReleases,
+        updateDownloadProgress,
+        downloadingUpdate,
+        startInAppUpdate,
+        showUpdateBanner,
+        dismissUpdateBanner,
       }}
     >
       {children}

@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
+  CheckCircle2,
   LayoutDashboard,
   Package,
   Trash2,
@@ -17,6 +18,7 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { translate } from '../i18n/translations';
@@ -49,9 +51,11 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   collapsed,
   onToggle,
 }) => {
-  const { activePage, setActivePage, queue, catalogUpgradableCount, settings } = useApp();
+  const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
+  const curVer = releasesReport?.currentVersion || '5.0.1';
+  const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
 
   return (
     <motion.aside
@@ -97,13 +101,44 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
         })}
       </nav>
 
-      <button
-        onClick={onToggle}
-        className="flex items-center justify-center gap-2 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/5 transition"
-      >
-        {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-        {!collapsed && <span>{translate(lang, 'nav.collapse')}</span>}
-      </button>
+      <div className="space-y-1.5">
+        <button
+          onClick={() => setActivePage('settings')}
+          title={
+            hasAppUpdate
+              ? `Yeni sürüm mevcut: v${releasesReport?.latestVersion}`
+              : `v${curVer} · Güncel`
+          }
+          className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[11px] font-semibold border transition ${
+            collapsed ? 'justify-center' : ''
+          } ${
+            hasAppUpdate
+              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
+              : 'bg-white/[0.03] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-blue-500/35'
+          }`}
+        >
+          {hasAppUpdate ? (
+            <Download className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+          ) : (
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-400" />
+          )}
+          {!collapsed && (
+            <span className="truncate">
+              {hasAppUpdate
+                ? `v${releasesReport?.latestVersion} Mevcut`
+                : `v${curVer} · Güncel`}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={onToggle}
+          className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/5 transition"
+        >
+          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          {!collapsed && <span>{translate(lang, 'nav.collapse')}</span>}
+        </button>
+      </div>
     </motion.aside>
   );
 };

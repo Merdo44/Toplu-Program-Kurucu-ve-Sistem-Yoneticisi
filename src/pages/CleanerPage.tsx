@@ -56,7 +56,14 @@ const CATEGORY_BADGE_MAP: Record<LargeFileCategory, { label: string; cls: string
 };
 
 export const CleanerPage: React.FC = () => {
-  const { pushToast } = useApp();
+  const { pushToast, telemetry } = useApp();
+  const availableDrives = useMemo(() => {
+    const list = (telemetry?.disks || [])
+      .map((d) => (d.drive || '').trim().toUpperCase().replace(/[\\/]+$/, ''))
+      .filter((d) => /^[A-Z]:$/.test(d))
+      .map((d) => `${d}\\`);
+    return list.length > 0 ? Array.from(new Set(list)) : ['C:\\'];
+  }, [telemetry?.disks]);
   const [report, setReport] = useState<CleanerScanReport | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [scanning, setScanning] = useState(false);
@@ -817,19 +824,22 @@ export const CleanerPage: React.FC = () => {
 
       {/* Visual Disk Map (WizTree Treemap) */}
       <div className="glass-card rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1 max-w-2xl">
             <h2 className="text-sm font-display font-bold flex items-center gap-2">
               <HardDrive className="w-4 h-4 text-cyan-400" />
               <span>Görsel Disk Haritası (WizTree Treemap)</span>
             </h2>
-            <p className="text-[11px] text-[var(--text-muted)] mt-0.5 font-mono truncate max-w-xl">
-              {treemapPath}
-              {totalTreemapBytes > 0 ? ` · ${formatBytes(totalTreemapBytes)}` : ''}
+            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+              Diskinizde en çok yer kaplayan klasörleri orantılı renkli bloklar halinde gösterir. Alt klasörlere inmek için herhangi bir kutuya tıklayın, sağdaki klasör simgesiyle Gezgin&apos;de açın.
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)] font-mono truncate">
+              Konum: {treemapPath}
+              {totalTreemapBytes > 0 ? ` · Toplam taranan: ${formatBytes(totalTreemapBytes)}` : ''}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {['C:\\', 'D:\\', 'E:\\'].map((drv) => (
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {availableDrives.map((drv) => (
               <button
                 key={drv}
                 onClick={() => handleScanTreemap(drv)}
@@ -837,7 +847,7 @@ export const CleanerPage: React.FC = () => {
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border transition ${
                   treemapPath.toUpperCase().startsWith(drv.slice(0, 2))
                     ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
-                    : 'glass-card text-[var(--text-secondary)]'
+                    : 'glass-card text-[var(--text-secondary)] hover:border-cyan-500/30'
                 }`}
               >
                 {drv.slice(0, 2)}
@@ -863,46 +873,58 @@ export const CleanerPage: React.FC = () => {
           </div>
         </div>
 
-        {treemapNodes.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {treemapNodes.slice(0, 14).map((node, i) => {
-              const pct = totalTreemapBytes > 0 ? Math.max(2, (node.bytes / totalTreemapBytes) * 100) : 10;
-              const basisPct = Math.min(100, Math.max(14, Math.round(pct * 1.6)));
-              const colorCls = TREEMAP_COLORS[i % TREEMAP_COLORS.length];
-              return (
-                <div
-                  key={`${node.path}-${i}`}
-                  onClick={() => {
-                    if (!node.isFileGroup) handleScanTreemap(node.path);
-                  }}
-                  title={`${node.path} — ${formatBytes(node.bytes)} (%${pct.toFixed(1)})`}
-                  style={{ flexBasis: `${basisPct}%`, flexGrow: Math.max(1, Math.round(pct)) }}
-                  className={`rounded-xl border bg-gradient-to-br ${colorCls} text-white p-3 min-w-[130px] flex flex-col justify-between gap-2 transition hover:brightness-110 ${
-                    node.isFileGroup ? 'cursor-default opacity-90' : 'cursor-pointer'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-bold truncate">{node.name}</span>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        window.smp?.cleaner.revealFile(node.path);
-                      }}
-                      title="Klasörde Aç"
-                      className="p-1 rounded-md bg-black/25 hover:bg-black/40 shrink-0"
-                    >
-                      <FolderOpen className="w-3 h-3" />
-                    </button>
+        {treemapNodes.length > 0 && (() => {
+          const hasLarge = treemapNodes.some((n) => n.bytes >= 1024 * 1024);
+          const visibleNodes = (hasLarge
+            ? treemapNodes.filter((n) => n.bytes >= 1024 * 1024)
+            : treemapNodes
+          ).slice(0, 14);
+          return (
+            <div className="flex flex-wrap gap-2">
+              {visibleNodes.map((node, i) => {
+                const rawPct = totalTreemapBytes > 0 ? (node.bytes / totalTreemapBytes) * 100 : 0;
+                const pctLabel = rawPct > 0 && rawPct < 0.1 ? '<%0.1' : `%${rawPct.toFixed(1)}`;
+                const basisPct = Math.min(100, Math.max(15, Math.round(rawPct * 1.45)));
+                const colorCls = TREEMAP_COLORS[i % TREEMAP_COLORS.length];
+                return (
+                  <div
+                    key={`${node.path}-${i}`}
+                    onClick={() => {
+                      if (!node.isFileGroup) handleScanTreemap(node.path);
+                    }}
+                    title={`${node.path} — ${formatBytes(node.bytes)} (${pctLabel})`}
+                    style={{
+                      flexBasis: `${basisPct}%`,
+                      flexGrow: rawPct >= 5 ? Math.max(1, Math.round(rawPct)) : 0,
+                      maxWidth: rawPct < 5 ? '260px' : '100%',
+                    }}
+                    className={`rounded-xl border bg-gradient-to-br ${colorCls} text-white p-3 min-w-[140px] flex flex-col justify-between gap-2 transition hover:brightness-110 ${
+                      node.isFileGroup ? 'cursor-default opacity-90' : 'cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-bold truncate">{node.name}</span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          window.smp?.cleaner.revealFile(node.path);
+                        }}
+                        title="Klasörde Aç"
+                        className="p-1 rounded-md bg-black/25 hover:bg-black/40 shrink-0"
+                      >
+                        <FolderOpen className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 text-[11px] font-mono">
+                      <span className="font-bold">{formatBytes(node.bytes)}</span>
+                      <span className="opacity-85">{pctLabel}</span>
+                    </div>
                   </div>
-                  <div className="flex items-baseline justify-between gap-2 text-[11px] font-mono">
-                    <span className="font-bold">{formatBytes(node.bytes)}</span>
-                    <span className="opacity-85">%{pct.toFixed(1)}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

@@ -49,7 +49,7 @@ export const TitleBar: React.FC<{ onOpenPalette?: () => void }> = ({ onOpenPalet
             System Manager Pro
           </span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20">
-            v5.0.0
+            v5.0.1
           </span>
           {updateInfo?.hasUpdate && (
             <button

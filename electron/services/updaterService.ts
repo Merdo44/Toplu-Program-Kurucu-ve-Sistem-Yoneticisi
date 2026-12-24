@@ -1,4 +1,5 @@
-import { shell } from 'electron';
+import { spawn } from 'child_process';
+import { app, shell } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -266,6 +267,7 @@ export async function downloadAndInstallRelease(
     }
 
     const isExe = safeName.toLowerCase().endsWith('.exe');
+    const isInstaller = /setup/i.test(safeName);
     if (isExe) {
       onProgress({
         fileName: safeName,
@@ -274,6 +276,37 @@ export async function downloadAndInstallRelease(
         totalBytes: totalBytes || downloadedBytes,
         status: 'launching',
       });
+
+      // Silent in-place NSIS overwrite + auto-relaunch when packaged on Windows
+      if (isInstaller && process.platform === 'win32' && app.isPackaged) {
+        try {
+          const escPath = (p: string) => p.replace(/'/g, "''");
+          const currentExe = process.execPath;
+          const psScript = `Start-Sleep -Milliseconds 700; $p = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S' -Wait -PassThru; if (Test-Path -LiteralPath '${escPath(currentExe)}') { Start-Process -FilePath '${escPath(currentExe)}' }`;
+          const child = spawn(
+            'powershell.exe',
+            ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psScript],
+            { detached: true, stdio: 'ignore' }
+          );
+          child.unref();
+          onProgress({
+            fileName: safeName,
+            percent: 100,
+            downloadedBytes,
+            totalBytes: totalBytes || downloadedBytes,
+            status: 'done',
+          });
+          return {
+            success: true,
+            filePath: destPath,
+            launched: true,
+            isInstaller: true,
+          };
+        } catch {
+          // Fallback to normal openPath below
+        }
+      }
+
       const openErr = await shell.openPath(destPath);
       if (openErr) {
         shell.showItemInFolder(destPath);
@@ -288,7 +321,7 @@ export async function downloadAndInstallRelease(
           success: true,
           filePath: destPath,
           launched: false,
-          isInstaller: /setup/i.test(safeName),
+          isInstaller,
         };
       }
       onProgress({
@@ -302,7 +335,7 @@ export async function downloadAndInstallRelease(
         success: true,
         filePath: destPath,
         launched: true,
-        isInstaller: /setup/i.test(safeName),
+        isInstaller,
       };
     }
 

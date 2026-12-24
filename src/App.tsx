@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, Download, Loader2, X } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
@@ -28,7 +28,18 @@ import { ToolkitPage } from './pages/ToolkitPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const Shell: React.FC = () => {
-  const { activePage, pendingDeepCleanApp, clearPendingDeepCleanApp, refreshInstalledStatus } = useApp();
+  const {
+    activePage,
+    pendingDeepCleanApp,
+    clearPendingDeepCleanApp,
+    refreshInstalledStatus,
+    releasesReport,
+    showUpdateBanner,
+    dismissUpdateBanner,
+    startInAppUpdate,
+    downloadingUpdate,
+    updateDownloadProgress,
+  } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -93,7 +104,7 @@ const Shell: React.FC = () => {
         <main
           ref={mainRef}
           onScroll={(e) => setShowScrollTop(e.currentTarget.scrollTop > 260)}
-          className="flex-1 overflow-y-auto px-6 py-5"
+          className="flex-1 overflow-y-auto px-6 pt-5 pb-20"
         >
           {/* Keep CatalogPage permanently mounted for 0ms instant switching */}
           <div className={activePage === 'catalog' ? 'block' : 'hidden'}>
@@ -127,6 +138,73 @@ const Shell: React.FC = () => {
         onCompleted={() => refreshInstalledStatus()}
       />
       <ToastStack />
+      <AnimatePresence>
+        {showUpdateBanner && releasesReport?.hasUpdate && (
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.96 }}
+            className="fixed bottom-6 left-[244px] z-50 w-[340px] glass-card rounded-2xl border border-emerald-500/40 bg-[var(--bg-panel)] p-3.5 shadow-2xl space-y-2.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-emerald-600 dark:text-emerald-300 flex items-center gap-1.5">
+                  <Download className="w-3.5 h-3.5" />
+                  Yeni Sürüm Mevcut: v{releasesReport.latestVersion}
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Uygulama içinden doğrudan üzerine güncellenir.
+                </div>
+              </div>
+              <button
+                onClick={dismissUpdateBanner}
+                className="p-1 rounded-lg hover:bg-white/10 text-[var(--text-muted)]"
+                aria-label="Kapat"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {updateDownloadProgress && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-[10px] font-mono">
+                  <span className="truncate">{updateDownloadProgress.fileName}</span>
+                  <span>
+                    {updateDownloadProgress.status === 'launching'
+                      ? 'Başlatılıyor...'
+                      : `%${updateDownloadProgress.percent}`}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all"
+                    style={{ width: `${updateDownloadProgress.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => startInAppUpdate()}
+                disabled={downloadingUpdate}
+                className="flex-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {downloadingUpdate ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                Şimdi Güncelle
+              </button>
+              <button
+                onClick={dismissUpdateBanner}
+                className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium"
+              >
+                Sonra
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <AnimatePresence>
         {showScrollTop && (
