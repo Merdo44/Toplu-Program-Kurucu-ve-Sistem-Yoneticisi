@@ -491,8 +491,16 @@ export async function installVentoyToDrives(
 
     onProgress({
       percent: basePct,
-      status: `USB #${diskNum} (${i + 1}/${totalDrives}) ${options.mode === 'update' ? 'güncelleniyor' : 'kuruluyor'}...`,
+      status: `USB #${diskNum} (${i + 1}/${totalDrives}) ${options.mode === 'update' ? 'güncelleniyor' : 'hazırlanıyor'}...`,
     });
+
+    // Release stale MBR/volume handles cleanly before a destructive fresh install
+    if (options.mode === 'install' && !options.nonDestructive) {
+      await runPowerShell(
+        `Clear-Disk -Number ${diskNum} -RemoveData -RemoveOEM -Confirm:$false -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 1200`,
+        { timeoutMs: 20000 }
+      );
+    }
 
     await runPowerShell(
       `Start-Process -FilePath '${escapePsString(exePath)}' -ArgumentList @(${argListPs}) -WorkingDirectory '${escapePsString(workDir)}' -Verb RunAs`,
@@ -522,9 +530,13 @@ export async function installVentoyToDrives(
 
     if (resultCode === '0') {
       succeeded.push(diskNum);
-      // Wait briefly for Windows to mount the formatted Ventoy partition and write Rufus-style bypass config
-      await new Promise((r) => setTimeout(r, 1500));
+      // Wait for Windows to mount the formatted Ventoy partition, assign a drive letter if missing, and write Rufus-style bypass config
+      await new Promise((r) => setTimeout(r, 2500));
       try {
+        await runPowerShell(
+          `Get-Partition -DiskNumber ${diskNum} -ErrorAction SilentlyContinue | Where-Object { $_.PartitionNumber -eq 1 -and -not $_.DriveLetter } | Add-PartitionAccessPath -AssignDriveLetter -ErrorAction SilentlyContinue`,
+          { timeoutMs: 10000 }
+        );
         const refreshed = await listUsbDrives();
         const target = refreshed.find((d) => d.diskNumber === diskNum);
         const letter = target?.driveLetters?.[0];
@@ -544,8 +556,13 @@ export async function installVentoyToDrives(
       let detail = 'Zaman aşımı veya yönetici izni (UAC) iptal edildi.';
       try {
         if (fs.existsSync(logFile)) {
-          const logLines = fs.readFileSync(logFile, 'utf8').trim().split(/\r?\n/);
+          const rawLog = fs.readFileSync(logFile, 'utf8').trim();
+          const logLines = rawLog.split(/\r?\n/);
           detail = logLines.slice(-3).join(' · ') || detail;
+          if (/ErrCode:5|write error/i.test(rawLog)) {
+            detail =
+              "Windows Defender veya başka bir program USB diske yazmayı engelledi (ErrCode:5). USB'yi çıkarıp tekrar takın veya sağ üstteki 'Gelişmiş Ventoy penceresini aç' ile deneyin.";
+          }
         }
       } catch {}
       failed.push({ diskNumber: diskNum, error: detail });

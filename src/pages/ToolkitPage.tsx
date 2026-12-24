@@ -80,6 +80,7 @@ export const ToolkitPage: React.FC = () => {
   const [ctxState, setCtxState] = useState<ContextMenuState | null>(null);
   const [ctxQuery, setCtxQuery] = useState('');
   const [loadingCtx, setLoadingCtx] = useState(false);
+  const [busyClassicMenu, setBusyClassicMenu] = useState(false);
 
   // Report & Backup state
   const [includeDrivers, setIncludeDrivers] = useState(true);
@@ -297,18 +298,23 @@ export const ToolkitPage: React.FC = () => {
   };
 
   const handleToggleClassicMenu = async () => {
-    if (!window.smp?.toolkit || !ctxState) return;
-    const next = !ctxState.win11ClassicEnabled;
-    const res = await window.smp.toolkit.setClassicMenu(next);
-    if (res.success) {
-      setCtxState({ ...ctxState, win11ClassicEnabled: next });
-      pushToast(
-        'Sağ tık menüsü güncellendi',
-        'success',
-        next ? 'Klasik Windows 10 tarzı aktif (Explorer yeniden başlatınca görünür).' : 'Modern Windows 11 menüsü aktif.'
-      );
-    } else {
-      pushToast('Değiştirilemedi', 'warning', res.error);
+    if (!window.smp?.toolkit || !ctxState || busyClassicMenu) return;
+    setBusyClassicMenu(true);
+    try {
+      const next = !ctxState.win11ClassicEnabled;
+      const res = await window.smp.toolkit.setClassicMenu(next);
+      if (res.success) {
+        setCtxState({ ...ctxState, win11ClassicEnabled: next });
+        pushToast(
+          'Sağ tık menüsü uygulandı',
+          'success',
+          next ? 'Klasik Windows 10 tarzı anında aktif edildi.' : 'Modern Windows 11 menüsü anında aktif edildi.'
+        );
+      } else {
+        pushToast('Değiştirilemedi', 'warning', res.error);
+      }
+    } finally {
+      setBusyClassicMenu(false);
     }
   };
 
@@ -528,7 +534,7 @@ export const ToolkitPage: React.FC = () => {
                   )}
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Ayrı program açmadan doğrudan uygulama içinden tek veya çoklu USB&apos;ye Ventoy kurun ve Windows 11 bypass ayarlarını otomatik yazın.
+                  Bu adım seçili USB belleğe çoklu önyükleme (Ventoy) sistemini kurar. Bir kez kurduktan sonra içine istediğiniz kadar Windows 11, 10, 7, XP veya Linux .ISO dosyası kopyalayıp bilgisayarı USB&apos;den başlatabilirsiniz.
                 </p>
               </div>
               <button
@@ -697,6 +703,20 @@ export const ToolkitPage: React.FC = () => {
                   className="glass-card px-2.5 py-1 rounded-lg hover:border-blue-500/40 flex items-center gap-1 text-blue-500 dark:text-blue-300"
                 >
                   Eski Sürümler (UUP dump) <ExternalLink className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => window.smp?.system.openExternal('https://archive.org/search?query=windows+7+iso+turkish')}
+                  title="Eski Windows 7 ISO arşivi (Archive.org)"
+                  className="glass-card px-2.5 py-1 rounded-lg hover:border-amber-500/40 flex items-center gap-1"
+                >
+                  Win 7 Arşiv <ExternalLink className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => window.smp?.system.openExternal('https://archive.org/search?query=windows+xp+iso+turkish')}
+                  title="Eski Windows XP ISO arşivi (Archive.org)"
+                  className="glass-card px-2.5 py-1 rounded-lg hover:border-amber-500/40 flex items-center gap-1"
+                >
+                  Win XP Arşiv <ExternalLink className="w-3 h-3" />
                 </button>
                 <button
                   onClick={() => window.smp?.usb.openOsPage('ubuntu')}
@@ -916,9 +936,10 @@ export const ToolkitPage: React.FC = () => {
             <button
               type="button"
               role="switch"
+              disabled={busyClassicMenu}
               aria-checked={Boolean(ctxState?.win11ClassicEnabled)}
               onClick={handleToggleClassicMenu}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:opacity-50 ${
                 ctxState?.win11ClassicEnabled
                   ? 'bg-emerald-500 border-emerald-400'
                   : 'bg-white/10 border-[var(--border-strong)]'

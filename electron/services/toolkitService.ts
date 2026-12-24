@@ -235,26 +235,28 @@ export async function getContextMenuState(): Promise<ContextMenuState> {
 export async function setWin11ClassicMenu(
   enabled: boolean
 ): Promise<{ success: boolean; error?: string }> {
+  const regKey = 'HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}';
   const script = enabled
     ? `
       try {
-        if (-not (Test-Path -LiteralPath '${CLASSIC_MENU_KEY}')) {
-          New-Item -Path '${CLASSIC_MENU_KEY}' -Force -ErrorAction Stop | Out-Null
-        }
-        New-ItemProperty -Path '${CLASSIC_MENU_KEY}' -Name '(default)' -Value '' -PropertyType String -Force -ErrorAction Stop | Out-Null
+        reg.exe add "${regKey}\\InprocServer32" /f /ve | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "reg add failed" }
+        Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 450
+        Start-Process explorer.exe
         Write-Output 'OK'
       } catch { Write-Output "ERR:$($_.Exception.Message)" }
     `
     : `
       try {
-        $parent = 'HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
-        if (Test-Path -LiteralPath $parent) {
-          Remove-Item -LiteralPath $parent -Recurse -Force -ErrorAction Stop
-        }
+        reg.exe delete "${regKey}" /f 2>$null | Out-Null
+        Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 450
+        Start-Process explorer.exe
         Write-Output 'OK'
       } catch { Write-Output "ERR:$($_.Exception.Message)" }
     `;
-  const res = await runPowerShell(script, { timeoutMs: 8000 });
+  const res = await runPowerShell(script, { timeoutMs: 12000 });
   if (res.stdout.includes('OK')) return { success: true };
   return { success: false, error: res.stdout.replace(/^ERR:/, '').trim() || 'Değiştirilemedi.' };
 }

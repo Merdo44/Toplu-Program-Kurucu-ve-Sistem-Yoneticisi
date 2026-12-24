@@ -350,7 +350,7 @@ public static class SmpMemCleaner {
 '@
 $skip = @('System','Idle','Registry','smss','csrss','wininit','services','lsass','winlogon','dwm','fontdrvhost','Memory Compression')
 $trimmed = 0
-Get-Process | ForEach-Object {
+Get-Process | Where-Object { $_.WorkingSet64 -gt 5MB } | ForEach-Object {
   if ($skip -contains $_.ProcessName -or $_.Id -le 4) { return }
   try {
     if ($_.Handle -ne [IntPtr]::Zero) {

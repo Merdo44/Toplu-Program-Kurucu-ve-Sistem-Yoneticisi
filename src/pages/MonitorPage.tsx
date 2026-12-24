@@ -285,11 +285,16 @@ export const MonitorPage: React.FC = () => {
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-semibold flex items-center gap-2 shadow-glow disabled:opacity-50 transition"
           >
             {cleaningRam ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Bellek temizleniyor...</span>
+              </>
             ) : (
-              <Sparkles className="w-4 h-4" />
+              <>
+                <Sparkles className="w-4 h-4" />
+                <span>Standart RAM Temizleyici</span>
+              </>
             )}
-            Standart RAM Temizleyici
           </button>
         </div>
       </div>
