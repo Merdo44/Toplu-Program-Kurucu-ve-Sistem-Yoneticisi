@@ -1018,7 +1018,7 @@ declare global {
           failed: Array<{ drive: string; error: string }>;
         }>;
         listWinReleases: (winVer: '11' | '10') => Promise<string[]>;
-        listOtherOsIsos: (os: 'win7' | 'winxp' | 'ubuntu' | 'mint') => Promise<OsIsoOption[]>;
+        listOtherOsIsos: (os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint') => Promise<OsIsoOption[]>;
         repairDrive: (diskNumber: number) => Promise<{
           success: boolean;
           driveLetter?: string;

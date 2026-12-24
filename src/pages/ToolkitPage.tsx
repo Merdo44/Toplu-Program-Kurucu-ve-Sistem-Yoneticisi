@@ -63,6 +63,17 @@ export const ToolkitPage: React.FC = () => {
   const [defenderStatus, setDefenderStatus] = useState<DefenderStatus | null>(null);
   const [busyDefender, setBusyDefender] = useState(false);
   const [lastInstallSuccess, setLastInstallSuccess] = useState(false);
+  const [ventoyErrorDetail, setVentoyErrorDetail] = useState<string | null>(null);
+
+  // Fluent 2 confirmation modal (replaces ugly native window.confirm)
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string;
+    description: string;
+    bullets?: string[];
+    confirmLabel: string;
+    tone?: 'danger' | 'warning';
+    onConfirm: () => void;
+  } | null>(null);
 
   const OS_PRESETS: Record<
     TargetOsPreset,
@@ -286,7 +297,7 @@ export const ToolkitPage: React.FC = () => {
     }
   };
 
-  const loadOtherOsIsos = useCallback(async (os: 'win7' | 'winxp' | 'ubuntu' | 'mint') => {
+  const loadOtherOsIsos = useCallback(async (os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint') => {
     if (!window.smp?.usb?.listOtherOsIsos) return;
     setLoadingOtherIsos(true);
     setOtherIsoOptions([]);
@@ -363,14 +374,10 @@ export const ToolkitPage: React.FC = () => {
     if (tab === 'usb') {
       loadUsb();
       loadDefenderStatus();
-      if (osChoice === 'win11' || osChoice === 'win10') {
-        loadIsoReleases(isoWinVer);
-      } else {
-        loadOtherOsIsos(osChoice);
-      }
+      loadOtherOsIsos(osChoice);
     }
     if (tab === 'context') loadContextMenu();
-  }, [tab, loadUsb, loadDefenderStatus, loadContextMenu, loadIsoReleases, loadOtherOsIsos, isoWinVer, osChoice]);
+  }, [tab, loadUsb, loadDefenderStatus, loadContextMenu, loadOtherOsIsos, osChoice]);
 
   useEffect(() => {
     if (tab !== 'usb') return;
@@ -392,12 +399,8 @@ export const ToolkitPage: React.FC = () => {
     };
   }, []);
 
-  const handleRepairUsb = async (diskNumber: number) => {
+  const executeRepairUsb = async (diskNumber: number) => {
     if (!window.smp?.usb?.repairDrive) return;
-    const ok = window.confirm(
-      `Disk #${diskNumber} USB belleği sıfırlanıp exFAT olarak biçimlendirilecek ve Bu Bilgisayar'da tekrar görünür hale getirilecek.\n\nDevam etmek istiyor musunuz?`
-    );
-    if (!ok) return;
     setRepairingDisk(diskNumber);
     try {
       const res = await window.smp.usb.repairDrive(diskNumber);
@@ -412,25 +415,26 @@ export const ToolkitPage: React.FC = () => {
     }
   };
 
-  const handleInstallVentoy = async () => {
+  const handleRepairUsb = (diskNumber: number) => {
+    if (!window.smp?.usb?.repairDrive) return;
+    setConfirmModal({
+      title: `USB #${diskNumber} Belleği Onar`,
+      description: `Disk #${diskNumber} sıfırlanıp exFAT olarak biçimlendirilecek ve Bu Bilgisayar'da tekrar görünür hale getirilecek.`,
+      bullets: [`Disk #${diskNumber} üzerindeki mevcut bölümler temizlenir.`],
+      confirmLabel: 'Evet, Onar',
+      tone: 'warning',
+      onConfirm: () => {
+        setConfirmModal(null);
+        void executeRepairUsb(diskNumber);
+      },
+    });
+  };
+
+  const executeInstallVentoy = async (diskNumbers: number[]) => {
     if (!window.smp?.usb) return;
-    const diskNumbers = Array.from(selectedDisks);
-    if (diskNumbers.length === 0) {
-      pushToast('USB bellek seçin', 'warning', 'Önce en az bir USB bellek işaretleyin.');
-      return;
-    }
-    if (ventoyMode === 'install' && !nonDestructive) {
-      const names = usbDrives
-        .filter((d) => diskNumbers.includes(d.diskNumber))
-        .map((d) => `• ${d.model} (${formatBytes(d.sizeBytes)})`)
-        .join('\n');
-      const ok = window.confirm(
-        `DİKKAT: Seçili ${diskNumbers.length} USB bellekteki TÜM VERİLER SİLİNECEK ve Ventoy kurulacak:\n\n${names}\n\nDevam etmek istiyor musunuz?`
-      );
-      if (!ok) return;
-    }
     setInstallingVentoy(true);
     setLastInstallSuccess(false);
+    setVentoyErrorDetail(null);
     setVentoyProgress({ percent: 0, status: 'Hazırlanıyor...' });
     try {
       const res = await window.smp.usb.installVentoy({
@@ -446,6 +450,7 @@ export const ToolkitPage: React.FC = () => {
       });
       if (res.success) {
         setLastInstallSuccess(true);
+        setVentoyErrorDetail(null);
         pushToast(
           'Ventoy kurulumu tamamlandı!',
           'success',
@@ -455,6 +460,7 @@ export const ToolkitPage: React.FC = () => {
         await loadDefenderStatus();
       } else {
         const errMsg = res.failed.map((f) => `USB #${f.diskNumber}: ${f.error}`).join(' · ');
+        setVentoyErrorDetail(errMsg || 'Kurulum tamamlanamadı.');
         pushToast(
           res.succeeded.length > 0 ? 'Kısmi başarı' : 'Ventoy kurulamadı',
           res.succeeded.length > 0 ? 'warning' : 'error',
@@ -465,6 +471,33 @@ export const ToolkitPage: React.FC = () => {
     } finally {
       setInstallingVentoy(false);
     }
+  };
+
+  const handleInstallVentoy = () => {
+    if (!window.smp?.usb) return;
+    const diskNumbers = Array.from(selectedDisks);
+    if (diskNumbers.length === 0) {
+      pushToast('USB bellek seçin', 'warning', 'Önce en az bir USB bellek işaretleyin.');
+      return;
+    }
+    if (ventoyMode === 'install' && !nonDestructive) {
+      const bullets = usbDrives
+        .filter((d) => diskNumbers.includes(d.diskNumber))
+        .map((d) => `Disk #${d.diskNumber} · ${d.model} (${formatBytes(d.sizeBytes)})`);
+      setConfirmModal({
+        title: 'Seçili USB Bellekler Silinecek',
+        description: `Seçili ${diskNumbers.length} USB bellekteki tüm veriler kalıcı olarak silinecek ve Ventoy (${partitionStyle} · ${fileSystem}) kurulacak.`,
+        bullets,
+        confirmLabel: 'Evet, Sil ve Kur',
+        tone: 'danger',
+        onConfirm: () => {
+          setConfirmModal(null);
+          void executeInstallVentoy(diskNumbers);
+        },
+      });
+      return;
+    }
+    void executeInstallVentoy(diskNumbers);
   };
 
   const handleDownloadDirectIso = async () => {
@@ -566,10 +599,8 @@ export const ToolkitPage: React.FC = () => {
     }
   };
 
-  const handleUnlockProcess = async (locker: FileLockerEntry) => {
+  const executeUnlockProcess = async (locker: FileLockerEntry) => {
     if (!window.smp?.monitor) return;
-    const ok = window.confirm(`"${locker.processName}" (PID: ${locker.pid}) sürecini sonlandırıp kilidi açmak istiyor musunuz?`);
-    if (!ok) return;
     const res = await window.smp.monitor.killProcess(locker.pid);
     if (res.success) {
       setLockers((prev) => prev.filter((l) => l.pid !== locker.pid));
@@ -577,6 +608,20 @@ export const ToolkitPage: React.FC = () => {
     } else {
       pushToast('Kilit açılamadı', 'error', res.error);
     }
+  };
+
+  const handleUnlockProcess = (locker: FileLockerEntry) => {
+    if (!window.smp?.monitor) return;
+    setConfirmModal({
+      title: 'Süreci Sonlandır ve Kilidi Aç',
+      description: `"${locker.processName}" (PID: ${locker.pid}) süreci sonlandırılacak ve dosya kilidi serbest bırakılacak.`,
+      confirmLabel: 'Sonlandır',
+      tone: 'danger',
+      onConfirm: () => {
+        setConfirmModal(null);
+        void executeUnlockProcess(locker);
+      },
+    });
   };
 
   const handleToggleClassicMenu = async () => {
@@ -1143,6 +1188,16 @@ export const ToolkitPage: React.FC = () => {
               </div>
             )}
 
+            {ventoyErrorDetail && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-200 leading-relaxed">
+                <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <span className="font-semibold block mb-0.5">Kurulum Hatası Detayı</span>
+                  <span className="break-words">{ventoyErrorDetail}</span>
+                </div>
+              </div>
+            )}
+
             {lastInstallSuccess && defenderStatus && !defenderStatus.realTimeProtectionEnabled && (
               <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-medium">
@@ -1200,59 +1255,49 @@ export const ToolkitPage: React.FC = () => {
               ))}
             </div>
 
-            {osChoice === 'win11' || osChoice === 'win10' ? (
-              <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <div className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
-                      <span>Sürüm (Release)</span>
-                      {loadingReleases && <Loader2 className="w-3 h-3 animate-spin text-blue-400" />}
-                    </div>
-                    <select
-                      value={isoRelease}
-                      onChange={(e) => setIsoRelease(e.target.value)}
-                      className="w-full glass-card px-2.5 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
-                    >
-                      <option value="Latest" className="bg-slate-900 text-white">En Güncel (Otomatik)</option>
-                      {isoReleases.map((rel) => (
-                        <option key={rel} value={rel} className="bg-slate-900 text-white">
-                          {rel}
+            <div className="space-y-3">
+              <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-4 space-y-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-bold flex items-center gap-2">
+                    <span>
+                      {osChoice === 'win11'
+                        ? 'Windows 11'
+                        : osChoice === 'win10'
+                          ? 'Windows 10'
+                          : OS_DOWNLOAD_META[osChoice].label}
+                    </span>
+                    {loadingOtherIsos && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    {osChoice === 'win11' || osChoice === 'win10'
+                      ? 'Doğrudan Archive.org üzerinden Sentinel engeli olmadan Türkçe/İngilizce .ISO indirip seçili Ventoy USB belleğine aktarabilirsiniz. İsterseniz alttan Resmi Microsoft Aracı veya Microsoft sayfasını da kullanabilirsiniz.'
+                      : OS_DOWNLOAD_META[osChoice].description}
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="other-os-iso-select" className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                    Sürüm / ISO Seçimi
+                  </label>
+                  <select
+                    id="other-os-iso-select"
+                    value={selectedOtherIsoId}
+                    disabled={loadingOtherIsos || otherIsoOptions.length === 0}
+                    onChange={(e) => setSelectedOtherIsoId(e.target.value)}
+                    className="w-full glass-card px-3 py-2 rounded-lg text-xs outline-none bg-transparent disabled:opacity-50"
+                  >
+                    {otherIsoOptions.length === 0 ? (
+                      <option value="" className="bg-slate-900 text-white">
+                        {loadingOtherIsos ? 'Sürümler yükleniyor...' : 'Sürüm listesi alınamadı'}
+                      </option>
+                    ) : (
+                      otherIsoOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id} className="bg-slate-900 text-white">
+                          {opt.label} · {opt.lang} · [{opt.source}]
                         </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Dil</div>
-                    <select
-                      value={isoLang}
-                      onChange={(e) => setIsoLang(e.target.value)}
-                      className="w-full glass-card px-2.5 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
-                    >
-                      <option value="Turkish" className="bg-slate-900 text-white">Türkçe</option>
-                      <option value="English International" className="bg-slate-900 text-white">English International</option>
-                      <option value="English" className="bg-slate-900 text-white">English (US)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Mimari</div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {(['x64', 'ARM64'] as const).map((a) => (
-                        <button
-                          key={a}
-                          onClick={() => setIsoArch(a)}
-                          className={`py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                            isoArch === a
-                              ? 'bg-indigo-500/20 border-indigo-500/45 text-indigo-700 dark:text-indigo-300'
-                              : 'glass-card text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          {a}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                      ))
+                    )}
+                  </select>
                 </div>
 
                 <label className="flex items-center gap-2 text-xs cursor-pointer">
@@ -1264,129 +1309,47 @@ export const ToolkitPage: React.FC = () => {
                   />
                   <span>İndirdikten sonra seçili Ventoy USB belleklerine otomatik kopyala</span>
                 </label>
-
-                {sentinelError && (
-                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div className="text-amber-700 dark:text-amber-200 max-w-2xl leading-snug">
-                      {sentinelError}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        onClick={handleDownloadMsTool}
-                        disabled={downloadingMsTool}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold flex items-center gap-1.5 disabled:opacity-50"
-                      >
-                        {downloadingMsTool ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
-                        Resmi Microsoft Aracı ile İndir
-                      </button>
-                      <button
-                        onClick={() => window.smp?.usb.openOsPage(isoWinVer === '10' ? 'win10' : 'win11')}
-                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-semibold flex items-center gap-1.5"
-                      >
-                        Resmi Microsoft Sayfasını Aç <ExternalLink className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={handleDownloadDirectIso}
-                    disabled={downloadingOs}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
-                  >
-                    {downloadingOs ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
-                    Doğrudan Resmi .ISO İndir
-                  </button>
-                  <button
-                    onClick={handleDownloadMsTool}
-                    disabled={downloadingMsTool}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    {downloadingMsTool ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                    Resmi Microsoft Aracı ile İndir
-                  </button>
-                  <button
-                    onClick={() => window.smp?.usb.openOsPage(isoWinVer === '10' ? 'win10' : 'win11')}
-                    className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
-                  >
-                    Resmi Microsoft Sayfasından İndir <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => window.smp?.system.openExternal('https://uupdump.net/')}
-                    title="Microsoft Update paketlerinden eski Windows 11 (23H2 / 24H2) ISO dosyalarını güvenle oluşturur"
-                    className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 text-blue-500 dark:text-blue-300"
-                  >
-                    Eski Sürümler (UUP dump) <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                </div>
               </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-4 space-y-3">
-                  <div className="space-y-1">
-                    <div className="text-xs font-bold flex items-center gap-2">
-                      <span>{OS_DOWNLOAD_META[osChoice].label}</span>
-                      {loadingOtherIsos && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                      {OS_DOWNLOAD_META[osChoice].description}
-                    </p>
-                  </div>
 
-                  <div className="space-y-1">
-                    <label htmlFor="other-os-iso-select" className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-                      Sürüm / ISO Seçimi
-                    </label>
-                    <select
-                      id="other-os-iso-select"
-                      value={selectedOtherIsoId}
-                      disabled={loadingOtherIsos || otherIsoOptions.length === 0}
-                      onChange={(e) => setSelectedOtherIsoId(e.target.value)}
-                      className="w-full glass-card px-3 py-2 rounded-lg text-xs outline-none bg-transparent disabled:opacity-50"
+              <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleDownloadOtherIso}
+                  disabled={downloadingOs || loadingOtherIsos || otherIsoOptions.length === 0}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
+                >
+                  {downloadingOs ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  Doğrudan .ISO İndir
+                </button>
+
+                {osChoice === 'win11' || osChoice === 'win10' ? (
+                  <>
+                    <button
+                      onClick={handleDownloadMsTool}
+                      disabled={downloadingMsTool}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
                     >
-                      {otherIsoOptions.length === 0 ? (
-                        <option value="" className="bg-slate-900 text-white">
-                          {loadingOtherIsos ? 'Sürümler yükleniyor...' : 'Sürüm listesi alınamadı'}
-                        </option>
-                      ) : (
-                        otherIsoOptions.map((opt) => (
-                          <option key={opt.id} value={opt.id} className="bg-slate-900 text-white">
-                            {opt.label} · {opt.lang} · [{opt.source}]
-                          </option>
-                        ))
-                      )}
-                    </select>
-                  </div>
-
-                  <label className="flex items-center gap-2 text-xs cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoCopyToUsb}
-                      onChange={(e) => setAutoCopyToUsb(e.target.checked)}
-                      className="accent-emerald-500"
-                    />
-                    <span>İndirdikten sonra seçili Ventoy USB belleklerine otomatik kopyala</span>
-                  </label>
-                </div>
-
-                <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={handleDownloadOtherIso}
-                    disabled={downloadingOs || loadingOtherIsos || otherIsoOptions.length === 0}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
-                  >
-                    {downloadingOs ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
-                    Doğrudan .ISO İndir
-                  </button>
+                      {downloadingMsTool ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      Resmi Microsoft Aracı ile İndir
+                    </button>
+                    <button
+                      onClick={() => window.smp?.usb.openOsPage(isoWinVer === '10' ? 'win10' : 'win11')}
+                      className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
+                    >
+                      Resmi Microsoft Sayfasından İndir <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => window.smp?.system.openExternal('https://uupdump.net/')}
+                      title="Microsoft Update paketlerinden eski Windows 11 (23H2 / 24H2) ISO dosyalarını güvenle oluşturur"
+                      className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 text-blue-500 dark:text-blue-300"
+                    >
+                      Eski Sürümler (UUP dump) <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                ) : (
                   <button
                     onClick={() => {
                       const meta = OS_DOWNLOAD_META[osChoice];
@@ -1397,9 +1360,9 @@ export const ToolkitPage: React.FC = () => {
                   >
                     Resmi / Arşiv Sayfasını Tarayıcıda Aç <ExternalLink className="w-3.5 h-3.5" />
                   </button>
-                </div>
+                )}
               </div>
-            )}
+            </div>
 
             <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
               <button
@@ -1637,6 +1600,66 @@ export const ToolkitPage: React.FC = () => {
                 Son yedek: {lastBackupDir}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {confirmModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          onClick={() => setConfirmModal(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-white/15 bg-slate-900/95 shadow-2xl p-5 space-y-4 text-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                  confirmModal.tone === 'danger'
+                    ? 'bg-rose-500/15 border-rose-500/35 text-rose-400'
+                    : 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                }`}
+              >
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold leading-snug">{confirmModal.title}</h3>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">{confirmModal.description}</p>
+              </div>
+            </div>
+
+            {confirmModal.bullets && confirmModal.bullets.length > 0 && (
+              <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 space-y-1">
+                {confirmModal.bullets.map((b, i) => (
+                  <div key={i} className="text-xs font-mono text-slate-200 flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                    <span className="truncate">{b}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmModal(null)}
+                className="px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-200 transition"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                onClick={confirmModal.onConfirm}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold text-white transition shadow-lg ${
+                  confirmModal.tone === 'danger'
+                    ? 'bg-rose-600 hover:bg-rose-500'
+                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                }`}
+              >
+                {confirmModal.confirmLabel}
+              </button>
+            </div>
           </div>
         </div>
       )}

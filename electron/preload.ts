@@ -191,7 +191,7 @@ const api = {
     copyIsoMulti: (isoPath: string, targetDriveLetters: string[]) =>
       ipcRenderer.invoke('usb:copyIsoMulti', isoPath, targetDriveLetters),
     listWinReleases: (winVer: '11' | '10') => ipcRenderer.invoke('usb:listWinReleases', winVer),
-    listOtherOsIsos: (os: 'win7' | 'winxp' | 'ubuntu' | 'mint') =>
+    listOtherOsIsos: (os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint') =>
       ipcRenderer.invoke('usb:listOtherOsIsos', os),
     repairDrive: (diskNumber: number) => ipcRenderer.invoke('usb:repairDrive', diskNumber),
     downloadWinIso: (opts: unknown) => ipcRenderer.invoke('usb:downloadWinIso', opts),

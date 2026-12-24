@@ -778,7 +778,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('usb:downloadWinIso', (_e, opts: DirectWinIsoOptions) =>
     downloadWindowsDirectIso(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
-  ipcMain.handle('usb:listOtherOsIsos', (_e, os: 'win7' | 'winxp' | 'ubuntu' | 'mint') =>
+  ipcMain.handle('usb:listOtherOsIsos', (_e, os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint') =>
     listOtherOsIsos(os)
   );
   ipcMain.handle(

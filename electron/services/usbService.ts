@@ -1017,8 +1017,84 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 10000): Promise<
 }
 
 export async function listOtherOsIsos(
-  os: 'win7' | 'winxp' | 'ubuntu' | 'mint'
+  os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint'
 ): Promise<OsIsoOption[]> {
+  if (os === 'win11' || os === 'win10') {
+    const items =
+      os === 'win11'
+        ? [
+            { id: 'windows-11-25h2-turkish-iso', defaultLang: 'Türkçe', labelHint: 'Windows 11 25H2' },
+            { id: 'windows11pro-24h2-x64-turkish', defaultLang: 'Türkçe', labelHint: 'Windows 11 Pro 24H2' },
+            { id: 'windows-11-23h2-turkish-iso', defaultLang: 'Türkçe', labelHint: 'Windows 11 23H2' },
+            { id: 'windows-11-22h2-turkish-iso', defaultLang: 'Türkçe', labelHint: 'Windows 11 22H2' },
+            { id: 'windows-11-24h2-iso_202501', defaultLang: 'English', labelHint: 'Windows 11 24H2' },
+            { id: 'win-11-23h2', defaultLang: 'English', labelHint: 'Windows 11 23H2' },
+          ]
+        : [
+            { id: 'windows-10-2022-update-turkish-x64', defaultLang: 'Türkçe', labelHint: 'Windows 10 22H2' },
+            { id: 'Windows10EnterpriseLTSC2021Turkishx64', defaultLang: 'Türkçe', labelHint: 'Windows 10 LTSC 2021' },
+            { id: 'win-10-21-h-1-turkish-x-64', defaultLang: 'Türkçe', labelHint: 'Windows 10 21H1' },
+            { id: 'en-us_windows_10_consumer_editions_version_22h2_updated_feb_2023_x64_dvd_c29e4bb3', defaultLang: 'English', labelHint: 'Windows 10 22H2' },
+          ];
+
+    const settled = await Promise.all(
+      items.map(async (it) => {
+        const meta = await fetchJsonWithTimeout<{ result?: Array<{ name?: string; size?: string | number }> }>(
+          `https://archive.org/metadata/${encodeURIComponent(it.id)}/files`,
+          9000
+        );
+        const files = (meta?.result || []).filter((f) => f?.name && /\.iso$/i.test(f.name));
+        return files.slice(0, 2).map((f): OsIsoOption => {
+          const name = String(f.name);
+          const verMatch = `${it.id} ${name}`.match(/(25h2|24h2|23h2|22h2|21h2|21h1|ltsc\s*2021)/i);
+          const version = verMatch ? verMatch[1].toUpperCase().replace(/\s+/g, ' ') : os === 'win11' ? 'Win 11' : 'Win 10';
+          const isArm = /arm64|aarch64/i.test(name);
+          const isX86 = !isArm && /x86|x32|32bit/i.test(name) && !/x64|64bit|amd64/i.test(name);
+          const arch = isArm ? 'ARM64' : isX86 ? 'x86' : 'x64';
+          const lang = /turkish|turkce|\btr[-_]/i.test(`${it.id} ${name}`) ? 'Türkçe' : it.defaultLang;
+          const sizeText = formatIsoSizeMb(Number(f.size));
+          return {
+            id: `${os}-${it.id}-${name}`,
+            label: `${it.labelHint} · ${name.replace(/\.iso$/i, '')} (${arch}${sizeText ? ` · ${sizeText}` : ''})`,
+            version,
+            lang,
+            arch,
+            sizeText,
+            downloadUrl: `https://archive.org/download/${encodeURIComponent(it.id)}/${encodeURIComponent(name)}`,
+            source: 'archive.org',
+          };
+        });
+      })
+    );
+
+    const flat = settled.flat();
+    if (flat.length > 0) return flat.slice(0, 12);
+
+    return os === 'win11'
+      ? [
+          {
+            id: 'win11-fallback-23h2-tr',
+            label: 'Windows 11 23H2 (Türkçe · x64)',
+            version: '23H2',
+            lang: 'Türkçe',
+            arch: 'x64',
+            downloadUrl: 'https://archive.org/download/windows-11-23h2-turkish-iso/Win11_23H2_Turkish_x64v2.iso',
+            source: 'archive.org',
+          },
+        ]
+      : [
+          {
+            id: 'win10-fallback-22h2-tr',
+            label: 'Windows 10 22H2 (Türkçe · x64)',
+            version: '22H2',
+            lang: 'Türkçe',
+            arch: 'x64',
+            downloadUrl: 'https://archive.org/download/windows-10-2022-update-turkish-x64/Win10_22H2_Turkish_x64.iso',
+            source: 'archive.org',
+          },
+        ];
+  }
+
   if (os === 'ubuntu') {
     const results: OsIsoOption[] = [];
     for (const branch of ['24.04', '22.04'] as const) {

@@ -74,10 +74,15 @@ jobs:
             release/*.zip
 
   release-macos:
-    name: Build & Attach macOS (arm64 & x64)
+    name: Build & Attach macOS (${{ matrix.arch }})
+    needs: release-windows
     runs-on: macos-15
     continue-on-error: true
-    timeout-minutes: 35
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
 
@@ -99,8 +104,8 @@ jobs:
           npm run typecheck
           npm run build
 
-      - name: Package macOS (arm64 & x64 - DMG & ZIP)
-        run: npx electron-builder --mac --arm64 --x64 --publish never
+      - name: Package macOS (${{ matrix.arch }} - DMG & ZIP)
+        run: npx electron-builder --mac dmg zip --${{ matrix.arch }} --publish never
 
       - name: Attach macOS artifacts to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
