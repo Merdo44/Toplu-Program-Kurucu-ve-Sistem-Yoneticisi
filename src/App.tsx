@@ -97,7 +97,7 @@ const Shell: React.FC = () => {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col app-mesh-bg overflow-hidden">
+    <div className="h-full w-full flex flex-col app-mesh-bg overflow-hidden">
       <TitleBar onOpenPalette={() => setPaletteOpen(true)} />
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />

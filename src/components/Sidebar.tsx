@@ -54,7 +54,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
-  const curVer = releasesReport?.currentVersion || '5.1.1';
+  const curVer = releasesReport?.currentVersion || '5.1.2';
   const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
 
   return (
@@ -101,7 +101,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
         })}
       </nav>
 
-      <div className="shrink-0 pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+      <div className="shrink-0 pt-2 pb-3 border-t border-[var(--border-subtle)] space-y-1.5">
         <button
           onClick={() => setActivePage('settings')}
           title={
@@ -109,7 +109,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
               ? `Yeni sürüm mevcut: v${releasesReport?.latestVersion}`
               : `v${curVer} · Güncel`
           }
-          className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[11px] font-semibold border transition ${
+          className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
             collapsed ? 'justify-center' : ''
           } ${
             hasAppUpdate
@@ -133,7 +133,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
 
         <button
           onClick={onToggle}
-          className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/5 transition"
+          className="w-full flex items-center justify-center gap-2 py-1.5 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/5 transition"
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           {!collapsed && <span>{translate(lang, 'nav.collapse')}</span>}

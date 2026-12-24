@@ -237,7 +237,7 @@ function createWindow(): void {
     minWidth: 1120,
     minHeight: 700,
     frame: false,
-    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}),
     backgroundColor: '#0B0F1A',
     icon: getAppIconPath(),
     show: false,
