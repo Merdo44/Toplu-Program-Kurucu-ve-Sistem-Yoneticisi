@@ -1006,6 +1006,11 @@ declare global {
           failed: Array<{ drive: string; error: string }>;
         }>;
         listWinReleases: (winVer: '11' | '10') => Promise<string[]>;
+        repairDrive: (diskNumber: number) => Promise<{
+          success: boolean;
+          driveLetter?: string;
+          error?: string;
+        }>;
         downloadWinIso: (opts: DirectWinIsoOptions) => Promise<{
           success: boolean;
           filePath?: string;

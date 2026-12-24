@@ -569,8 +569,54 @@ export async function installVentoyToDrives(
     }
   }
 
-  onProgress({ percent: 100, status: 'Tamamlandı' });
+  if (failed.length > 0 && succeeded.length === 0) {
+    onProgress({ percent: 0, status: 'Hata: Kurulum başarısız oldu' });
+  } else if (failed.length > 0) {
+    onProgress({ percent: 100, status: `Kısmi başarı (${succeeded.length} başarılı, ${failed.length} hatalı)` });
+  } else {
+    onProgress({ percent: 100, status: 'Tamamlandı' });
+  }
   return { success: succeeded.length > 0 && failed.length === 0, succeeded, failed };
+}
+
+export async function repairUsbDrive(
+  diskNumber: number
+): Promise<{ success: boolean; driveLetter?: string; error?: string }> {
+  const n = Math.floor(Number(diskNumber));
+  if (!Number.isFinite(n) || n < 0) {
+    return { success: false, error: 'Geçersiz disk numarası.' };
+  }
+  const usbDrives = await listUsbDrives();
+  if (!usbDrives.some((d) => d.diskNumber === n)) {
+    return { success: false, error: `Disk #${n} bir USB bellek değil (güvenlik engeli).` };
+  }
+
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    try {
+      Clear-Disk -Number ${n} -RemoveData -RemoveOEM -Confirm:$false -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 800
+      $disk = Get-Disk -Number ${n}
+      if ($disk.PartitionStyle -eq 'RAW') {
+        Initialize-Disk -Number ${n} -PartitionStyle MBR -ErrorAction Stop | Out-Null
+      }
+      $part = New-Partition -DiskNumber ${n} -UseMaximumSize -AssignDriveLetter -ErrorAction Stop
+      Format-Volume -Partition $part -FileSystem exFAT -NewFileSystemLabel 'USB_DISK' -Confirm:$false -ErrorAction Stop | Out-Null
+      Write-Output "OK:$($part.DriveLetter):"
+    } catch {
+      Write-Output "ERR:$($_.Exception.Message)"
+    }
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 45000 });
+  const okMatch = res.stdout.match(/OK:([A-Z]:)/i);
+  if (okMatch) {
+    return { success: true, driveLetter: okMatch[1].toUpperCase() };
+  }
+  const errMatch = res.stdout.match(/ERR:(.+)/);
+  return {
+    success: false,
+    error: errMatch ? errMatch[1].trim() : res.stderr || 'USB bellek onarılamadı (Yönetici izni gerekli).',
+  };
 }
 
 export async function downloadWindowsOfficialTool(
@@ -728,6 +774,8 @@ export interface DirectWinIsoOptions {
   copyToUsbLetters?: string[];
 }
 
+const fidoUrlCache = new Map<string, { url: string; at: number }>();
+
 export async function downloadWindowsDirectIso(
   opts: DirectWinIsoOptions,
   onProgress: (ev: IsoCopyProgress) => void
@@ -740,6 +788,7 @@ export async function downloadWindowsDirectIso(
         : opts.release.trim().split(/\s+/)[0] || 'Latest';
     const safeLang = (opts.lang || 'Turkish').replace(/[^A-Za-z0-9 ()-]/g, '');
     const safeArch = opts.arch === 'ARM64' ? 'ARM64' : 'x64';
+    const cacheKey = `${opts.winVer}|${relToken}|${safeLang}|${safeArch}`;
 
     onProgress({
       fileName: `Windows ${opts.winVer} (${relToken} · ${safeLang}) indirme bağlantısı alınıyor...`,
@@ -749,19 +798,37 @@ export async function downloadWindowsDirectIso(
       status: 'copying',
     });
 
-    const urlRes = await runPowerShell(
-      `& '${escapePsString(fidoPath)}' -Win ${opts.winVer} -Rel '${escapePsString(relToken)}' -Lang '${escapePsString(safeLang)}' -Arch ${safeArch} -GetUrl`,
-      { timeoutMs: 35000 }
-    );
-    const directUrl = urlRes.stdout
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .find((l) => /^https:\/\//i.test(l));
+    let directUrl: string | undefined;
+    const cached = fidoUrlCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) {
+      directUrl = cached.url;
+    } else {
+      const urlRes = await runPowerShell(
+        `& '${escapePsString(fidoPath)}' -Win ${opts.winVer} -Rel '${escapePsString(relToken)}' -Lang '${escapePsString(safeLang)}' -Arch ${safeArch} -GetUrl`,
+        { timeoutMs: 35000 }
+      );
+      const combined = `${urlRes.stdout}\n${urlRes.stderr}`;
+      if (/Sentinel marked this request as rejected/i.test(combined)) {
+        return {
+          success: false,
+          error:
+            "Microsoft bu IP adresinden gelen otomatik ISO isteklerini geçici olarak sınırlandırdı (Sentinel). Yanındaki 'Resmi Microsoft Sayfasından İndir' butonuyla tarayıcıdan 1 tıkla indirebilirsiniz.",
+        };
+      }
+      directUrl = urlRes.stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find((l) => /^https:\/\//i.test(l));
+      if (directUrl) {
+        fidoUrlCache.set(cacheKey, { url: directUrl, at: Date.now() });
+      }
+    }
 
     if (!directUrl) {
       return {
         success: false,
-        error: 'Microsoft resmi ISO bağlantısı alınamadı. Lütfen başka bir dil/sürüm deneyin.',
+        error:
+          "Microsoft resmi ISO bağlantısı alınamadı. Yanındaki 'Resmi Microsoft Sayfasından İndir' butonunu kullanabilirsiniz.",
       };
     }
 

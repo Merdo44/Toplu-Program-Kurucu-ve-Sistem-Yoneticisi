@@ -282,7 +282,7 @@ export async function downloadAndInstallRelease(
         try {
           const escPath = (p: string) => p.replace(/'/g, "''");
           const currentExe = process.execPath;
-          const psScript = `Start-Sleep -Milliseconds 700; $p = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S' -Wait -PassThru; if (Test-Path -LiteralPath '${escPath(currentExe)}') { Start-Process -FilePath '${escPath(currentExe)}' }`;
+          const psScript = `Start-Sleep -Milliseconds 700; $p = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S' -Wait -PassThru; if (Test-Path -LiteralPath '${escPath(currentExe)}') { Start-Process -FilePath '${escPath(currentExe)}' -Verb RunAs }`;
           const child = spawn(
             'powershell.exe',
             ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psScript],

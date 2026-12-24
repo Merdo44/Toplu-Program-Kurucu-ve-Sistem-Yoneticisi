@@ -100,6 +100,7 @@ import {
   listUsbDrives,
   listWindowsIsoReleases,
   openMicrosoftMct,
+  repairUsbDrive,
   VentoyInstallOptions,
 } from './services/usbService';
 import {
@@ -771,6 +772,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('usb:listWinReleases', (_e, winVer: '11' | '10') =>
     listWindowsIsoReleases(winVer === '10' ? '10' : '11')
   );
+  ipcMain.handle('usb:repairDrive', (_e, diskNumber: number) => repairUsbDrive(diskNumber));
   ipcMain.handle('usb:downloadWinIso', (_e, opts: DirectWinIsoOptions) =>
     downloadWindowsDirectIso(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
@@ -913,8 +915,11 @@ function setupSystemTray(): void {
 async function relaunchAsAdmin(): Promise<boolean> {
   const exe = process.execPath.replace(/'/g, "''");
   const args = app.isPackaged ? '' : `-ArgumentList '${app.getAppPath().replace(/'/g, "''")}'`;
-  const res = await runPowerShell(`Start-Process -FilePath '${exe}' ${args} -Verb RunAs; Write-Output 'OK'`);
+  const res = await runPowerShell(
+    `try { Start-Process -FilePath '${exe}' ${args} -Verb RunAs -ErrorAction Stop; Write-Output 'OK' } catch { Write-Output 'CANCELLED' }`
+  );
   if (res.stdout.includes('OK')) {
+    isQuitting = true;
     app.quit();
     return true;
   }

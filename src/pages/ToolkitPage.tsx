@@ -37,6 +37,7 @@ export const ToolkitPage: React.FC = () => {
   const [loadingUsb, setLoadingUsb] = useState(false);
   const [ventoyProgress, setVentoyProgress] = useState<{ percent: number; status: string } | null>(null);
   const [installingVentoy, setInstallingVentoy] = useState(false);
+  const [repairingDisk, setRepairingDisk] = useState<number | null>(null);
   const [launchingVentoy, setLaunchingVentoy] = useState(false);
   const [isoProgress, setIsoProgress] = useState<IsoCopyProgress | null>(null);
 
@@ -139,6 +140,26 @@ export const ToolkitPage: React.FC = () => {
       u2?.();
     };
   }, []);
+
+  const handleRepairUsb = async (diskNumber: number) => {
+    if (!window.smp?.usb?.repairDrive) return;
+    const ok = window.confirm(
+      `Disk #${diskNumber} USB belleği sıfırlanıp exFAT olarak biçimlendirilecek ve Bu Bilgisayar'da tekrar görünür hale getirilecek.\n\nDevam etmek istiyor musunuz?`
+    );
+    if (!ok) return;
+    setRepairingDisk(diskNumber);
+    try {
+      const res = await window.smp.usb.repairDrive(diskNumber);
+      if (res.success) {
+        pushToast('USB bellek onarıldı!', 'success', `Bu Bilgisayar'da ${res.driveLetter} olarak görünüyor.`);
+        await loadUsb();
+      } else {
+        pushToast('USB onarılamadı', 'error', res.error);
+      }
+    } finally {
+      setRepairingDisk(null);
+    }
+  };
 
   const handleInstallVentoy = async () => {
     if (!window.smp?.usb) return;
@@ -513,6 +534,23 @@ export const ToolkitPage: React.FC = () => {
                           {formatBytes(d.sizeBytes)} · {d.partitionStyle} · Harf: {d.driveLetters.join(', ') || '—'} · Boş: {formatBytes(d.freeBytes)}
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        disabled={repairingDisk === d.diskNumber}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleRepairUsb(d.diskNumber);
+                        }}
+                        title="Bu Bilgisayar'da görünmeyen USB belleği onar ve exFAT olarak biçimlendir"
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border shrink-0 transition disabled:opacity-50 ${
+                          d.driveLetters.length === 0
+                            ? 'bg-amber-500/20 border-amber-500/45 text-amber-700 dark:text-amber-300 hover:bg-amber-500/30'
+                            : 'glass-card text-[var(--text-secondary)] hover:border-amber-500/40'
+                        }`}
+                      >
+                        {repairingDisk === d.diskNumber ? 'Onarılıyor...' : 'USB Onar'}
+                      </button>
                     </label>
                   );
                 })}
@@ -679,8 +717,12 @@ export const ToolkitPage: React.FC = () => {
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-cyan-400 via-blue-500 to-emerald-400 transition-all"
-                    style={{ width: `${ventoyProgress.percent}%` }}
+                    className={`h-full transition-all ${
+                      ventoyProgress.status.startsWith('Hata:')
+                        ? 'bg-rose-500 w-full'
+                        : 'bg-gradient-to-r from-cyan-400 via-blue-500 to-emerald-400'
+                    }`}
+                    style={{ width: `${ventoyProgress.status.startsWith('Hata:') ? 100 : ventoyProgress.percent}%` }}
                   />
                 </div>
               </div>
@@ -827,6 +869,13 @@ export const ToolkitPage: React.FC = () => {
                   <Download className="w-3.5 h-3.5" />
                 )}
                 Doğrudan Resmi .ISO İndir
+              </button>
+              <button
+                onClick={() => window.smp?.usb.openOsPage(isoWinVer === '10' ? 'win10' : 'win11')}
+                className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Resmi Microsoft Sayfasından İndir
               </button>
               <button
                 onClick={handleCopyIso}

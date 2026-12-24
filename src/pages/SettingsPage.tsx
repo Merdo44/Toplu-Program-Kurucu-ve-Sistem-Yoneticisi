@@ -25,7 +25,7 @@ import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 
 export const SettingsPage: React.FC = () => {
-  const { settings, updateSettings, pushToast } = useApp();
+  const { settings, updateSettings, telemetry, pushToast } = useApp();
   const [releasesReport, setReleasesReport] = useState<ReleasesReport | null>(null);
   const [loadingReleases, setLoadingReleases] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -141,7 +141,7 @@ export const SettingsPage: React.FC = () => {
               <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                 <span>Sürüm & Güncelleme Merkezi</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
-                  v{releasesReport?.currentVersion || '5.2.2'} · {releasesReport?.currentArch || 'x64'}
+                  v{releasesReport?.currentVersion || '5.2.3'} · {releasesReport?.currentArch || 'x64'}
                 </span>
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -464,12 +464,17 @@ export const SettingsPage: React.FC = () => {
           type="button"
           role="switch"
           aria-checked={Boolean(settings.alwaysRunAsAdmin)}
-          onClick={() =>
-            updateSettings({
-              alwaysRunAsAdmin: !settings.alwaysRunAsAdmin,
-              adminPromptDismissed: !settings.alwaysRunAsAdmin ? false : settings.adminPromptDismissed,
-            })
-          }
+          onClick={async () => {
+            const nextVal = !settings.alwaysRunAsAdmin;
+            await updateSettings({
+              alwaysRunAsAdmin: nextVal,
+              adminPromptDismissed: nextVal ? false : settings.adminPromptDismissed,
+            });
+            if (nextVal && !telemetry?.isAdmin) {
+              const ok = await window.smp?.system.relaunchAdmin();
+              if (!ok) pushToast('Yönetici yükseltme iptal edildi', 'warning');
+            }
+          }}
           className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
             settings.alwaysRunAsAdmin
               ? 'bg-blue-500 border-blue-400'
@@ -625,12 +630,9 @@ export const SettingsPage: React.FC = () => {
       {/* About */}
       <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">System Manager Pro v5.2.2</div>
+          <div className="text-sm font-semibold">System Manager Pro v5.2.3</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
             Electron + React + TypeScript + Tailwind + Framer Motion
-          </div>
-          <div className="text-[11px] text-[var(--text-muted)] mt-1">
-            Eski PowerShell sürümü <code className="text-blue-400">legacy/</code> klasöründe korunuyor.
           </div>
         </div>
         <button
