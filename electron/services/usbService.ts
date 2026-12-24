@@ -457,7 +457,35 @@ export async function installVentoyToDrives(
 
   const totalDrives = options.diskNumbers.length;
 
-  for (let i = 0; i < totalDrives; i++) {
+  // Best-effort temporary Defender process exclusion & real-time pause (respects Tamper Protection; always restored in finally)
+  let defenderWasPaused = false;
+  let exclusionAdded = false;
+  try {
+    const defRes = await runPowerShell(
+      `
+      $ErrorActionPreference = 'SilentlyContinue'
+      $st = Get-MpComputerStatus
+      $wasOn = [bool]$st.RealTimeProtectionEnabled
+      $tamper = [bool]$st.IsTamperProtected
+      Add-MpPreference -ExclusionProcess 'Ventoy2Disk.exe' -ErrorAction SilentlyContinue
+      $excl = '1'
+      $paused = '0'
+      if ($wasOn -and -not $tamper) {
+        Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 300
+        $after = Get-MpComputerStatus
+        if (-not $after.RealTimeProtectionEnabled) { $paused = '1' }
+      }
+      Write-Output "EXCL:$excl PAUSED:$paused"
+      `,
+      { timeoutMs: 12000 }
+    );
+    exclusionAdded = defRes.stdout.includes('EXCL:1');
+    defenderWasPaused = defRes.stdout.includes('PAUSED:1');
+  } catch {}
+
+  try {
+    for (let i = 0; i < totalDrives; i++) {
     const diskNum = Math.floor(Number(options.diskNumbers[i]));
     if (!validUsbSet.has(diskNum)) {
       failed.push({ diskNumber: diskNum, error: `Disk #${diskNum} bir USB bellek değil (güvenlik engeli).` });
@@ -561,11 +589,23 @@ export async function installVentoyToDrives(
           detail = logLines.slice(-3).join(' · ') || detail;
           if (/ErrCode:5|write error/i.test(rawLog)) {
             detail =
-              "Windows Defender veya başka bir program USB diske yazmayı engelledi (ErrCode:5). USB'yi çıkarıp tekrar takın veya sağ üstteki 'Gelişmiş Ventoy penceresini aç' ile deneyin.";
+              "Windows Defender (Kurcalamaya Karşı Koruma açık olabilir) veya başka bir program USB diske yazmayı engelledi (ErrCode:5). Windows Güvenliği'ni açıp geçici kapatın veya NTFS ile deneyin.";
           }
         }
       } catch {}
       failed.push({ diskNumber: diskNum, error: detail });
+    }
+  }
+  } finally {
+    if (exclusionAdded || defenderWasPaused) {
+      await runPowerShell(
+        `
+        $ErrorActionPreference = 'SilentlyContinue'
+        ${exclusionAdded ? "Remove-MpPreference -ExclusionProcess 'Ventoy2Disk.exe' -ErrorAction SilentlyContinue" : ''}
+        ${defenderWasPaused ? 'Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction SilentlyContinue' : ''}
+        `,
+        { timeoutMs: 10000 }
+      ).catch(() => {});
     }
   }
 

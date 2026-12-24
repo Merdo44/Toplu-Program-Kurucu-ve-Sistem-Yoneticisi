@@ -41,14 +41,85 @@ export const ToolkitPage: React.FC = () => {
   const [launchingVentoy, setLaunchingVentoy] = useState(false);
   const [isoProgress, setIsoProgress] = useState<IsoCopyProgress | null>(null);
 
-  // Rufus + Ventoy native install options
+  // Rufus + Ventoy native install options (OS-aware smart presets)
+  type TargetOsPreset = 'win11' | 'win10' | 'win7' | 'winxp' | 'linux';
+  const [targetOsPreset, setTargetOsPreset] = useState<TargetOsPreset>('win11');
   const [ventoyMode, setVentoyMode] = useState<'install' | 'update'>('install');
   const [partitionStyle, setPartitionStyle] = useState<'GPT' | 'MBR'>('GPT');
-  const [fileSystem, setFileSystem] = useState<'EXFAT' | 'NTFS' | 'FAT32'>('EXFAT');
+  const [fileSystem, setFileSystem] = useState<'EXFAT' | 'NTFS' | 'FAT32'>('NTFS');
   const [secureBoot, setSecureBoot] = useState(true);
   const [nonDestructive, setNonDestructive] = useState(false);
   const [bypassWin11Check, setBypassWin11Check] = useState(true);
   const [bypassWin11Nro, setBypassWin11Nro] = useState(true);
+
+  const OS_PRESETS: Record<
+    TargetOsPreset,
+    {
+      label: string;
+      partitionStyle: 'GPT' | 'MBR';
+      fileSystem: 'EXFAT' | 'NTFS' | 'FAT32';
+      secureBoot: boolean;
+      bypassCheck: boolean;
+      bypassNro: boolean;
+      note: string;
+    }
+  > = {
+    win11: {
+      label: 'Windows 11',
+      partitionStyle: 'GPT',
+      fileSystem: 'NTFS',
+      secureBoot: true,
+      bypassCheck: true,
+      bypassNro: true,
+      note: 'Windows 11 (5+ GB ISO) için GPT (UEFI) + NTFS + Secure Boot önerilir.',
+    },
+    win10: {
+      label: 'Windows 10',
+      partitionStyle: 'GPT',
+      fileSystem: 'NTFS',
+      secureBoot: true,
+      bypassCheck: false,
+      bypassNro: false,
+      note: 'Windows 10 (5+ GB ISO) için GPT (UEFI) + NTFS önerilir; çok eski PC\'lerde MBR seçebilirsiniz.',
+    },
+    win7: {
+      label: 'Windows 7',
+      partitionStyle: 'MBR',
+      fileSystem: 'NTFS',
+      secureBoot: false,
+      bypassCheck: false,
+      bypassNro: false,
+      note: 'Windows 7 Secure Boot desteklemez; MBR (Eski BIOS) + NTFS önerilir.',
+    },
+    winxp: {
+      label: 'Windows XP',
+      partitionStyle: 'MBR',
+      fileSystem: 'FAT32',
+      secureBoot: false,
+      bypassCheck: false,
+      bypassNro: false,
+      note: 'Windows XP yalnızca MBR (Eski BIOS) + FAT32/NTFS destekler; UEFI ve Secure Boot kapalı olmalıdır.',
+    },
+    linux: {
+      label: 'Linux',
+      partitionStyle: 'GPT',
+      fileSystem: 'EXFAT',
+      secureBoot: true,
+      bypassCheck: false,
+      bypassNro: false,
+      note: 'Ubuntu / Linux Mint ve çoklu ISO kullanımı için GPT + exFAT önerilir.',
+    },
+  };
+
+  const applyOsPreset = (preset: TargetOsPreset) => {
+    const cfg = OS_PRESETS[preset];
+    setTargetOsPreset(preset);
+    setPartitionStyle(cfg.partitionStyle);
+    setFileSystem(cfg.fileSystem);
+    setSecureBoot(cfg.secureBoot);
+    setBypassWin11Check(cfg.bypassCheck);
+    setBypassWin11Nro(cfg.bypassNro);
+  };
 
   // Direct Windows ISO Downloader (no MCT tool!)
   const [isoWinVer, setIsoWinVer] = useState<'11' | '10'>('11');
@@ -575,13 +646,46 @@ export const ToolkitPage: React.FC = () => {
                   Bu adım seçili USB belleğe çoklu önyükleme (Ventoy) sistemini kurar. Bir kez kurduktan sonra içine istediğiniz kadar Windows 11, 10, 7, XP veya Linux .ISO dosyası kopyalayıp bilgisayarı USB&apos;den başlatabilirsiniz.
                 </p>
               </div>
-              <button
-                onClick={handleLaunchVentoy}
-                disabled={launchingVentoy}
-                className="text-[11px] text-cyan-500 hover:underline font-medium shrink-0"
-              >
-                {launchingVentoy ? 'Açılıyor...' : 'Gelişmiş Ventoy penceresini aç ↗'}
-              </button>
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  onClick={() => window.smp?.defender.openSecurity('virus')}
+                  className="text-[11px] text-amber-500 hover:underline font-medium"
+                >
+                  Windows Güvenliği&apos;ni Aç
+                </button>
+                <button
+                  onClick={handleLaunchVentoy}
+                  disabled={launchingVentoy}
+                  className="text-[11px] text-cyan-500 hover:underline font-medium"
+                >
+                  {launchingVentoy ? 'Açılıyor...' : 'Gelişmiş Ventoy penceresini aç ↗'}
+                </button>
+              </div>
+            </div>
+
+            {/* OS-Aware Smart Presets */}
+            <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-2">
+              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Hedef İşletim Sistemi (Önerilen Ayarları Otomatik Seçer)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(['win11', 'win10', 'win7', 'winxp', 'linux'] as const).map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => applyOsPreset(k)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                      targetOsPreset === k
+                        ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                        : 'glass-card text-[var(--text-secondary)] hover:border-emerald-500/30'
+                    }`}
+                  >
+                    {OS_PRESETS[k].label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-[var(--text-muted)]">
+                ★ {OS_PRESETS[targetOsPreset].note} (Kurulum sırasında Defender geçici olarak devre dışı bırakılmaya çalışılır, bitince otomatik açılır.)
+              </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -611,8 +715,8 @@ export const ToolkitPage: React.FC = () => {
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Bölümleme Stili</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {([
-                    ['GPT', 'GPT (UEFI · Önerilen)'],
-                    ['MBR', 'MBR (Eski BIOS)'],
+                    ['GPT', OS_PRESETS[targetOsPreset].partitionStyle === 'GPT' ? 'GPT (UEFI) ★' : 'GPT (UEFI)'],
+                    ['MBR', OS_PRESETS[targetOsPreset].partitionStyle === 'MBR' ? 'MBR (BIOS) ★' : 'MBR (BIOS)'],
                   ] as const).map(([ps, label]) => (
                     <button
                       key={ps}
@@ -629,14 +733,14 @@ export const ToolkitPage: React.FC = () => {
                   ))}
                 </div>
                 <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                  Modern PC ve laptoplar (Windows 10/11) için önerilir; sadece 10+ yıllık eski BIOS için MBR seçin.
+                  <strong>{OS_PRESETS[targetOsPreset].label}</strong> için önerilen: <strong>{OS_PRESETS[targetOsPreset].partitionStyle}</strong>
                 </p>
               </div>
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Dosya Sistemi</div>
                 <div className="grid grid-cols-3 gap-1.5">
-                  {(['EXFAT', 'NTFS', 'FAT32'] as const).map((fs) => (
+                  {(['NTFS', 'EXFAT', 'FAT32'] as const).map((fs) => (
                     <button
                       key={fs}
                       disabled={ventoyMode === 'update'}
@@ -647,12 +751,12 @@ export const ToolkitPage: React.FC = () => {
                           : 'glass-card text-[var(--text-secondary)]'
                       }`}
                     >
-                      {fs === 'EXFAT' ? 'exFAT ★' : fs}
+                      {OS_PRESETS[targetOsPreset].fileSystem === fs ? `${fs} ★` : fs}
                     </button>
                   ))}
                 </div>
                 <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                  Ventoy USB belleği bu sistemle kendi biçimlendirir. <strong>exFAT (Önerilen)</strong> 4 GB üstü Windows ISO&apos;larını destekler.
+                  <strong>{OS_PRESETS[targetOsPreset].label}</strong> için önerilen: <strong>{OS_PRESETS[targetOsPreset].fileSystem}</strong> (Ventoy belleği kendi biçimlendirir)
                 </p>
               </div>
             </div>
