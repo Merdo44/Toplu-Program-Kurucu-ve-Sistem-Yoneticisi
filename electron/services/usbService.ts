@@ -1116,7 +1116,52 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 10000): Promise<
   }
 }
 
+function sortIsoOptions(list: OsIsoOption[]): OsIsoOption[] {
+  const langRank = (lang: string): number => {
+    if (/türkçe|turkish/i.test(lang)) return 0;
+    if (/çoklu dil/i.test(lang)) return 1;
+    return 2;
+  };
+  const verRank = (v: string): number => {
+    const u = v.toUpperCase();
+    if (u.includes('26H2')) return 100;
+    if (u.includes('25H2')) return 95;
+    if (u.includes('24H2')) return 90;
+    if (u.includes('23H2')) return 85;
+    if (u.includes('22H2')) return 80;
+    if (u.includes('LTSC 2021')) return 78;
+    if (u.includes('21H2')) return 75;
+    if (u.includes('21H1')) return 70;
+    if (u.includes('SP3')) return 30;
+    if (u.includes('SP2')) return 20;
+    if (u.includes('SP1')) return 10;
+    const num = parseFloat(u);
+    return Number.isFinite(num) ? num : 0;
+  };
+  const archRank = (arch: string): number => {
+    if (arch === 'x64') return 0;
+    if (arch === 'x86/x64') return 1;
+    if (arch === 'x86') return 2;
+    if (arch === 'ARM64') return 3;
+    return 4;
+  };
+  return [...list].sort((a, b) => {
+    const lr = langRank(a.lang) - langRank(b.lang);
+    if (lr !== 0) return lr;
+    const vr = verRank(b.version) - verRank(a.version);
+    if (vr !== 0) return vr;
+    return archRank(a.arch) - archRank(b.arch);
+  });
+}
+
 export async function listOtherOsIsos(
+  os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint'
+): Promise<OsIsoOption[]> {
+  const raw = await listOtherOsIsosRaw(os);
+  return sortIsoOptions(raw);
+}
+
+async function listOtherOsIsosRaw(
   os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint'
 ): Promise<OsIsoOption[]> {
   if (os === 'win11' || os === 'win10') {
@@ -1453,6 +1498,120 @@ export async function downloadDirectIsoUrl(
       status: 'copying',
       elapsedSeconds: 0,
     });
+
+    // Try 8-stream parallel HTTP Range download when supported (dramatically faster on Archive.org/mirrors)
+    let headTotal = 0;
+    let supportsRanges = false;
+    let finalUrl = opts.url;
+    try {
+      const headRes = await fetch(opts.url, {
+        method: 'HEAD',
+        redirect: 'follow',
+        signal: ctrl.signal,
+        headers: { 'User-Agent': 'System-Manager-Pro' },
+      });
+      if (headRes.ok) {
+        finalUrl = headRes.url || opts.url;
+        headTotal = Number(headRes.headers.get('content-length')) || 0;
+        supportsRanges = (headRes.headers.get('accept-ranges') || '').toLowerCase().includes('bytes');
+      }
+    } catch {}
+
+    const MIN_PARALLEL_BYTES = 10 * 1024 * 1024;
+    if (supportsRanges && headTotal >= MIN_PARALLEL_BYTES && !ctrl.signal.aborted) {
+      totalBytes = headTotal;
+      const track = createSpeedTracker(totalBytes);
+      const CONCURRENCY = 8;
+      const chunkSize = Math.ceil(totalBytes / CONCURRENCY);
+      const fd = fs.openSync(destPath, 'w');
+      let lastEmit = 0;
+
+      const downloadRange = async (start: number, end: number) => {
+        const res = await fetch(finalUrl, {
+          redirect: 'follow',
+          signal: ctrl.signal,
+          headers: {
+            Range: `bytes=${start}-${end}`,
+            'User-Agent': 'System-Manager-Pro',
+          },
+        });
+        if (res.status !== 206 && res.status !== 200) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        if (!res.body) {
+          throw new Error('Boş yanıt akışı');
+        }
+        const reader = res.body.getReader();
+        let offset = start;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            const buf = Buffer.from(value);
+            fs.writeSync(fd, buf, 0, buf.length, offset);
+            offset += buf.length;
+            copiedBytes += buf.length;
+            const now = Date.now();
+            if (now - lastEmit >= 200) {
+              lastEmit = now;
+              const percent = Math.min(99, Math.round((copiedBytes / totalBytes) * 100));
+              const stats = track(copiedBytes);
+              onProgress({
+                fileName: safeFileName,
+                percent,
+                copiedBytes,
+                totalBytes,
+                status: 'copying',
+                ...stats,
+              });
+            }
+          }
+        }
+      };
+
+      let parallelFailed = false;
+      try {
+        const workers: Promise<void>[] = [];
+        for (let i = 0; i < CONCURRENCY; i++) {
+          const start = i * chunkSize;
+          if (start >= totalBytes) break;
+          const end = Math.min(totalBytes - 1, start + chunkSize - 1);
+          workers.push(downloadRange(start, end));
+        }
+        await Promise.all(workers);
+      } catch (err) {
+        if (ctrl.signal.aborted || (err as Error).name === 'AbortError') {
+          throw err;
+        }
+        parallelFailed = true;
+      } finally {
+        try { fs.closeSync(fd); } catch {}
+      }
+
+      if (!parallelFailed) {
+        const finalStats = track(totalBytes);
+        onProgress({
+          fileName: safeFileName,
+          percent: 100,
+          copiedBytes: totalBytes,
+          totalBytes,
+          status: 'done',
+          ...finalStats,
+        });
+        let copiedDrives: string[] = [];
+        if (Array.isArray(opts.copyToUsbLetters) && opts.copyToUsbLetters.length > 0) {
+          const cp = await copyIsoToMultipleUsbs(destPath, opts.copyToUsbLetters, onProgress);
+          copiedDrives = cp.copied;
+        } else {
+          shell.showItemInFolder(destPath);
+        }
+        return { success: true, filePath: destPath, copiedDrives };
+      }
+
+      // Reset for clean single-stream fallback
+      copiedBytes = 0;
+      try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+    }
 
     const res = await fetch(opts.url, {
       redirect: 'follow',

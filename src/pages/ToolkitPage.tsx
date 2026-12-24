@@ -171,6 +171,7 @@ export const ToolkitPage: React.FC = () => {
   const [selectedOtherIsoId, setSelectedOtherIsoId] = useState<string>('');
   const [loadingOtherIsos, setLoadingOtherIsos] = useState(false);
   const [downloadingMsTool, setDownloadingMsTool] = useState(false);
+  const [isoArchFilter, setIsoArchFilter] = useState<'x64' | 'x86' | 'ARM64' | 'all'>('x64');
 
   const OS_DOWNLOAD_META: Record<
     Exclude<UnifiedOsChoice, 'win11' | 'win10'>,
@@ -745,6 +746,26 @@ export const ToolkitPage: React.FC = () => {
     return list.filter((it) => `${it.name} ${it.scope} ${it.command}`.toLowerCase().includes(q));
   }, [ctxState, ctxQuery]);
 
+  const filteredOtherIsos = useMemo(() => {
+    if (isoArchFilter === 'all') return otherIsoOptions;
+    const matches = otherIsoOptions.filter((o) => {
+      if (isoArchFilter === 'x64') return o.arch === 'x64' || o.arch === 'x86/x64';
+      if (isoArchFilter === 'x86') return o.arch === 'x86' || o.arch === 'x86/x64';
+      return o.arch === 'ARM64';
+    });
+    return matches;
+  }, [otherIsoOptions, isoArchFilter]);
+
+  const displayedOtherIsos = filteredOtherIsos.length > 0 ? filteredOtherIsos : otherIsoOptions;
+  const archFallbackActive =
+    isoArchFilter !== 'all' && otherIsoOptions.length > 0 && filteredOtherIsos.length === 0;
+
+  useEffect(() => {
+    if (displayedOtherIsos.length > 0 && !displayedOtherIsos.some((o) => o.id === selectedOtherIsoId)) {
+      setSelectedOtherIsoId(displayedOtherIsos[0].id);
+    }
+  }, [displayedOtherIsos, selectedOtherIsoId]);
+
   const usbLetters = useMemo(() => usbDrives.flatMap((d) => d.driveLetters), [usbDrives]);
 
   return (
@@ -1270,6 +1291,33 @@ export const ToolkitPage: React.FC = () => {
                   </p>
                 </div>
 
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Mimari</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['x64', 'x64 (64-bit) ★'],
+                        ['x86', 'x86 (32-bit)'],
+                        ['ARM64', 'ARM64'],
+                        ['all', 'Tümü'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setIsoArchFilter(id)}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                          isoArchFilter === id
+                            ? 'bg-indigo-500/20 border-indigo-500/45 text-indigo-700 dark:text-indigo-300'
+                            : 'glass-card text-[var(--text-secondary)] hover:border-indigo-500/30'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="space-y-1">
                   <label htmlFor="other-os-iso-select" className="text-[11px] font-semibold text-[var(--text-secondary)] block">
                     Sürüm / ISO Seçimi
@@ -1277,22 +1325,28 @@ export const ToolkitPage: React.FC = () => {
                   <select
                     id="other-os-iso-select"
                     value={selectedOtherIsoId}
-                    disabled={loadingOtherIsos || otherIsoOptions.length === 0}
+                    disabled={loadingOtherIsos || displayedOtherIsos.length === 0}
                     onChange={(e) => setSelectedOtherIsoId(e.target.value)}
                     className="w-full glass-card px-3 py-2 rounded-lg text-xs outline-none bg-transparent disabled:opacity-50"
                   >
-                    {otherIsoOptions.length === 0 ? (
+                    {displayedOtherIsos.length === 0 ? (
                       <option value="" className="bg-slate-900 text-white">
                         {loadingOtherIsos ? 'Sürümler yükleniyor...' : 'Sürüm listesi alınamadı'}
                       </option>
                     ) : (
-                      otherIsoOptions.map((opt) => (
+                      displayedOtherIsos.map((opt) => (
                         <option key={opt.id} value={opt.id} className="bg-slate-900 text-white">
                           {opt.label} · {opt.lang} · [{opt.source}]
                         </option>
                       ))
                     )}
                   </select>
+                  <p className="text-[10px] text-[var(--text-muted)]">
+                    {archFallbackActive
+                      ? `Seçili (${isoArchFilter}) mimaride kayıt bulunamadı; tüm mevcut sürümler gösteriliyor. `
+                      : ''}
+                    Türkçe sürümler öncelikli sıralanır · 8 paralel bağlantı ile hızlandırılmış indirme.
+                  </p>
                 </div>
 
                 <label className="flex items-center gap-2 text-xs cursor-pointer">

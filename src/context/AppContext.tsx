@@ -707,6 +707,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         version: q.version,
         arch: settings.defaultArch,
         createDesktopShortcut: settings.createDesktopShortcut,
+        downloadUrl: q.app.downloadUrl,
+        registryName: q.app.registryName,
       }));
       try {
         await window.smp.winget.batch(operation, payload);

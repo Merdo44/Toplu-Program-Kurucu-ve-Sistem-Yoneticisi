@@ -4641,5 +4641,33 @@
       "Klasör senkronizasyonu ve otomasyon betikleri",
       "PuTTY SSH entegrasyonu ve dahili dosya düzenleyici"
     ]
+  },
+  {
+    "id": "krisgfx9.WirelessDeviceBatteryMonitor",
+    "name": "Wireless Device Battery Monitor (BatteryHub)",
+    "category": "Utilities",
+    "wingetId": "",
+    "storeId": "",
+    "normalId": "",
+    "hasDual": false,
+    "storeOnly": false,
+    "downloadUrl": "https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/releases/download/v1.1.5/BatteryHub-Setup-1.1.5.exe",
+    "exePath": "",
+    "registryName": "BatteryHub",
+    "serviceName": "",
+    "slug": "batteryhub",
+    "domain": "github.com",
+    "iconUrl": "https://avatars.githubusercontent.com/u/156603932?v=4",
+    "localLogo": null,
+    "description": "Kablosuz fare, kulaklık, klavye ve gamepad pil yüzdesini görev çubuğunda gösterir",
+    "details": "Wireless Device Battery Monitor (BatteryHub), ağır üretici yazılımları (G HUB, Synapse, iCUE vb.) kurmadan Logitech, Razer, SteelSeries, Corsair, HyperX, Glorious, PS4/PS5 DualSense, Xbox ve Bluetooth cihazlarının pil seviyesini doğrudan Windows 10/11 görev çubuğunda gösteren hafif bir açık kaynak araçtır.",
+    "publisher": "krisgfx9",
+    "officialUrl": "https://github.com/krisgfx9/Wireless-Device-Battery-Monitor",
+    "features": [
+      "Logitech, Razer, SteelSeries, Corsair, HyperX ve Glorious desteği",
+      "PS4/PS5 DualSense, Xbox kontrolcü ve Bluetooth pil takibi",
+      "Ağır üretici yazılımları olmadan hafif sistem tepsisi arayüzü",
+      "Düşük pil uyarıları ve doğrudan görev çubuğunda canlı yüzde"
+    ]
   }
 ]

@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v5.4.3
+# 🚀 System Manager Pro v5.5.0
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v5.4.3-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v5.5.0-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  Modern <strong>Fluent 2 / Glassmorphism</strong> arayüzlü toplu yazılım kurucu (166 doğrulanmış uygulama), <strong>Revo tarzı 4 adımlı derin kaldırıcı</strong>, <strong>win-forge tarzı disk temizleyici + büyük dosya bulucu (100 MB+)</strong>, <strong>CrystalDiskInfo tarzı Disk Sağlığı &amp; S.M.A.R.T. monitörü</strong>, <strong>donanım-duyarlı Optimizasyon &amp; Oyun GPU Merkezi</strong>, <strong>Ağ, DNS &amp; Sistem Onarım Merkezi</strong>, sürücü güncelleyici, başlangıç yöneticisi, canlı donanım &amp; USB izleme ve Windows Defender yönetim paneli.
+  Modern <strong>Fluent 2 / Glassmorphism</strong> arayüzlü toplu yazılım kurucu (167 doğrulanmış uygulama), <strong>Revo tarzı 4 adımlı derin kaldırıcı</strong>, <strong>win-forge tarzı disk temizleyici + büyük dosya bulucu (100 MB+)</strong>, <strong>CrystalDiskInfo tarzı Disk Sağlığı &amp; S.M.A.R.T. monitörü</strong>, <strong>donanım-duyarlı Optimizasyon &amp; Oyun GPU Merkezi</strong>, <strong>Ağ, DNS &amp; Sistem Onarım Merkezi</strong>, sürücü güncelleyici, başlangıç yöneticisi, canlı donanım &amp; USB izleme ve Windows Defender yönetim paneli.
 </p>
 
 ---

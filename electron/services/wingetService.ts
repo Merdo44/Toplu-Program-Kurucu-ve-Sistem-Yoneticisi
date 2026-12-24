@@ -30,6 +30,8 @@ export interface BatchItemInput {
   version?: string;
   arch?: 'x64' | 'x86' | 'arm64' | '';
   createDesktopShortcut?: boolean;
+  downloadUrl?: string;
+  registryName?: string;
 }
 
 export type BatchItemState = 'pending' | 'downloading' | 'installing' | 'done' | 'warning' | 'error';
@@ -1193,6 +1195,197 @@ export async function runBatchOperation(
     const isStore = item.source === 'msstore' || isStoreId;
     const basePercent = Math.round((i / Math.max(total, 1)) * 100);
     const donePercent = Math.round(((i + 1) / Math.max(total, 1)) * 100);
+
+    if (!targetId && item.downloadUrl && /^https:\/\/github\.com\//i.test(item.downloadUrl)) {
+      const itemStartLine = `[${i + 1}/${total}] ${item.name} (GitHub) işleniyor...`;
+      onProgress({
+        operation,
+        status: 'item-start',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: item.id,
+        itemState: 'pending',
+        itemPercent: 5,
+        percent: basePercent,
+        line: itemStartLine,
+        lineTr: itemStartLine,
+      });
+
+      try {
+        if (operation === 'uninstall') {
+          const matchName = (item.registryName || item.name).replace(/'/g, "''");
+          const unRes = await runPowerShell(
+            `
+            $ErrorActionPreference = 'SilentlyContinue'
+            $paths = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
+            $entry = Get-ItemProperty $paths | Where-Object { $_.DisplayName -like '*${matchName}*' } | Select-Object -First 1
+            if ($entry -and $entry.QuietUninstallString) {
+              Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $entry.QuietUninstallString -Wait
+              Write-Output 'OK'
+            } elseif ($entry -and $entry.UninstallString) {
+              Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $entry.UninstallString -Wait
+              Write-Output 'OK'
+            } else {
+              Write-Output 'NOT_FOUND'
+            }
+            `,
+            { timeoutMs: 120000 }
+          );
+          if (unRes.stdout.includes('OK')) {
+            succeeded.push(item.name);
+            onProgress({
+              operation,
+              status: 'item-done',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: item.id,
+              itemState: 'done',
+              itemPercent: 100,
+              percent: donePercent,
+              line: `${item.name} kaldırıldı.`,
+              lineTr: `${item.name} kaldırıldı.`,
+            });
+          } else {
+            const reason = 'Kaldırma kaydı bulunamadı.';
+            failed.push({ name: item.name, reason });
+            onProgress({
+              operation,
+              status: 'item-error',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: item.id,
+              itemState: 'error',
+              itemPercent: 100,
+              percent: donePercent,
+              line: `Hata: ${reason}`,
+              lineTr: `Hata: ${reason}`,
+            });
+          }
+          continue;
+        }
+
+        const safeFile = path.basename(new URL(item.downloadUrl).pathname) || `${item.id}.exe`;
+        const tmpDir = path.join(os.tmpdir(), 'SystemManagerPro');
+        fs.mkdirSync(tmpDir, { recursive: true });
+        const installerPath = path.join(tmpDir, safeFile);
+
+        onProgress({
+          operation,
+          status: 'item-log',
+          currentIndex: i + 1,
+          total,
+          itemName: item.name,
+          itemId: item.id,
+          itemState: 'downloading',
+          itemPercent: 15,
+          percent: basePercent,
+          line: `${safeFile} indiriliyor...`,
+          lineTr: `${safeFile} indiriliyor...`,
+        });
+
+        const res = await fetch(item.downloadUrl, {
+          redirect: 'follow',
+          headers: { 'User-Agent': 'System-Manager-Pro' },
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const totalBytes = Number(res.headers.get('content-length')) || 0;
+        const reader = res.body.getReader();
+        const out = fs.createWriteStream(installerPath);
+        let received = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength > 0) {
+              out.write(Buffer.from(value));
+              received += value.byteLength;
+              if (totalBytes > 0) {
+                const pct = Math.min(75, 15 + Math.round((received / totalBytes) * 60));
+                onProgress({
+                  operation,
+                  status: 'item-log',
+                  currentIndex: i + 1,
+                  total,
+                  itemName: item.name,
+                  itemId: item.id,
+                  itemState: 'downloading',
+                  itemPercent: pct,
+                  percent: basePercent,
+                  line: `${safeFile} · %${Math.round((received / totalBytes) * 100)}`,
+                  lineTr: `${safeFile} · %${Math.round((received / totalBytes) * 100)}`,
+                });
+              }
+            }
+          }
+        } finally {
+          await new Promise<void>((resolve, reject) => {
+            out.end(() => resolve());
+            out.on('error', reject);
+          });
+        }
+
+        onProgress({
+          operation,
+          status: 'item-log',
+          currentIndex: i + 1,
+          total,
+          itemName: item.name,
+          itemId: item.id,
+          itemState: 'installing',
+          itemPercent: 85,
+          percent: basePercent,
+          line: `${item.name} kuruluyor...`,
+          lineTr: `${item.name} kuruluyor...`,
+        });
+
+        const escPath = installerPath.replace(/'/g, "''");
+        const instRes = await runPowerShell(
+          `$p = Start-Process -FilePath '${escPath}' -ArgumentList '/VERYSILENT','/NORESTART','/S' -Wait -PassThru; Write-Output "CODE:$($p.ExitCode)"`,
+          { timeoutMs: 180000 }
+        );
+        try { fs.unlinkSync(installerPath); } catch {}
+        if (/CODE:0/.test(instRes.stdout)) {
+          succeeded.push(item.name);
+          onProgress({
+            operation,
+            status: 'item-done',
+            currentIndex: i + 1,
+            total,
+            itemName: item.name,
+            itemId: item.id,
+            itemState: 'done',
+            itemPercent: 100,
+            percent: donePercent,
+            line: `${item.name} başarıyla kuruldu.`,
+            lineTr: `${item.name} başarıyla kuruldu.`,
+          });
+        } else {
+          throw new Error(instRes.stdout.trim() || 'Kurulum başlatılamadı.');
+        }
+      } catch (err) {
+        const reason = (err as Error).message || 'GitHub kurulumu başarısız.';
+        failed.push({ name: item.name, reason });
+        onProgress({
+          operation,
+          status: 'item-error',
+          currentIndex: i + 1,
+          total,
+          itemName: item.name,
+          itemId: item.id,
+          itemState: 'error',
+          itemPercent: 100,
+          percent: donePercent,
+          line: `Hata: ${reason}`,
+          lineTr: `Hata: ${reason}`,
+        });
+      }
+      continue;
+    }
 
     if (!isValidPackageId(targetId)) {
       const reason = `Geçersiz paket kimliği: ${targetId}`;

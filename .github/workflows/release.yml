@@ -58,7 +58,7 @@ jobs:
             **Electron + React + TypeScript + Tailwind CSS + Framer Motion** ile tamamen yenilenen Fluent 2 / Glassmorphism sürümü!
 
             ### ✨ Öne Çıkanlar (${{ github.ref_name }})
-            - **166 Doğrulanmış Uygulama & Otomatik Kısayol:** WinGet + Microsoft Store çift kaynak, kurulumda otomatik masaüstü kısayolu ve güncellemede ikon/konum koruma.
+            - **167 Doğrulanmış Uygulama & Otomatik Kısayol:** WinGet + Microsoft Store çift kaynak, kurulumda otomatik masaüstü kısayolu ve güncellemede ikon/konum koruma.
             - **Canlı Sensör Kokpiti & Standart RAM Temizleyici:** CPU/GPU/RAM/NVMe sıcaklık, canlı turbo frekans, GPU/CPU watt & limit, VRAM, fan hızı, sparkline grafikleri, süreç yöneticisi ve tek tıkla RAM önbellek temizleme.
             - **Disk Sağlığı (S.M.A.R.T.) & Görsel Disk Haritası (Treemap):** CrystalDiskInfo tarzı sağlık izleme, akıllı büyük dosya sınıflandırma (oyun filtresi dahil) ve etkileşimli disk haritası.
             - **Ağ, DNS, Speedtest & TCPView:** Canlı hız testi, ping paketi, sistem teşhisi, aktif TCP bağlantıları/port monitörü.
