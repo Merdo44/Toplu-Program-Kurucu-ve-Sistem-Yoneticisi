@@ -90,12 +90,15 @@ import { downloadAndInstallRelease, getReleasesHistory } from './services/update
 import {
   copyIsoToMultipleUsbs,
   copyIsoToUsb,
+  DirectWinIsoOptions,
   downloadAndLaunchVentoy,
   downloadMicrosoftTool,
+  downloadWindowsDirectIso,
   downloadWindowsOfficialTool,
   getLatestVentoy,
   installVentoyToDrives,
   listUsbDrives,
+  listWindowsIsoReleases,
   openMicrosoftMct,
   VentoyInstallOptions,
 } from './services/usbService';
@@ -764,6 +767,12 @@ function registerIpcHandlers(): void {
     copyIsoToMultipleUsbs(isoPath, targetDriveLetters, (ev) =>
       mainWindow?.webContents.send('usb:isoProgress', ev)
     )
+  );
+  ipcMain.handle('usb:listWinReleases', (_e, winVer: '11' | '10') =>
+    listWindowsIsoReleases(winVer === '10' ? '10' : '11')
+  );
+  ipcMain.handle('usb:downloadWinIso', (_e, opts: DirectWinIsoOptions) =>
+    downloadWindowsDirectIso(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
   ipcMain.handle('usb:pickIso', async () => {
     if (!mainWindow) return null;

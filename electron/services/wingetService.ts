@@ -213,6 +213,14 @@ function classifyWingetExitCode(
       pushToSucceeded: false,
     };
   }
+  if (signedCode === -1978335107) {
+    return {
+      kind: 'error',
+      reason: 'Kullanıcı kapsamlı paket yönetici yetkisiyle doğrudan işlenemedi (standart kullanıcı yetkisi gerekir)',
+      signedCode,
+      pushToSucceeded: false,
+    };
+  }
 
   const hex = `0x${(signedCode >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
   const detail = lastMeaningfulLine ? ` · ${translateWingetLine(lastMeaningfulLine)}` : '';
@@ -1041,6 +1049,73 @@ export function cancelBatchOperation(): void {
   }
 }
 
+async function runWingetAsStandardUser(
+  wingetPath: string,
+  args: string[],
+  onLine: (line: string) => void
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smp-winget-user-'));
+  const wrapperPath = path.join(tmpDir, 'run.ps1');
+  const outPath = path.join(tmpDir, 'out.txt');
+  const codePath = path.join(tmpDir, 'code.txt');
+  const escapedArgs = args.map((a) => `'${escapePsString(a)}'`).join(' ');
+  const script = `
+$ErrorActionPreference = 'Continue'
+& '${escapePsString(wingetPath)}' ${escapedArgs} 2>&1 | Tee-Object -FilePath '${escapePsString(outPath)}' | Out-Null
+$ec = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
+Set-Content -LiteralPath '${escapePsString(codePath)}' -Value "$ec" -Encoding ascii
+`;
+
+  try {
+    fs.writeFileSync(wrapperPath, script, 'utf8');
+    const cmdLine = `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${wrapperPath}"`;
+    await runCommand('runas.exe', ['/trustlevel:0x20000', cmdLine], { timeoutMs: 15000 });
+
+    const startMs = Date.now();
+    let seenLen = 0;
+    let exitCode: number | null = null;
+    while (Date.now() - startMs < 600000 && !batchCancelled) {
+      await new Promise((r) => setTimeout(r, 350));
+      if (fs.existsSync(outPath)) {
+        try {
+          const text = fs.readFileSync(outPath, 'utf8');
+          if (text.length > seenLen) {
+            const chunk = text.slice(seenLen);
+            seenLen = text.length;
+            for (const ln of chunk.split(/\r?\n/)) {
+              if (ln.trim()) onLine(ln);
+            }
+          }
+        } catch {}
+      }
+      if (fs.existsSync(codePath)) {
+        try {
+          const raw = fs.readFileSync(codePath, 'utf8').trim();
+          exitCode = parseInt(raw, 10);
+          if (!Number.isFinite(exitCode)) exitCode = 0;
+          break;
+        } catch {}
+      }
+    }
+
+    let finalOut = '';
+    try {
+      if (fs.existsSync(outPath)) finalOut = fs.readFileSync(outPath, 'utf8');
+    } catch {}
+    return {
+      code: exitCode !== null ? exitCode : 1,
+      stdout: finalOut,
+      stderr: '',
+    };
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: (err as Error).message };
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
 export async function runBatchOperation(
   operation: 'install' | 'upgrade' | 'uninstall',
   items: BatchItemInput[],
@@ -1239,6 +1314,78 @@ export async function runBatchOperation(
     }
 
     let classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+
+    // Retry de-elevated (standard user) for user-scope packages blocked in admin context (0x8A15007D)
+    if (
+      (classification.signedCode === -1978335107 ||
+        /not permitted from an administrator context/i.test(lastMeaningfulLine)) &&
+      !batchCancelled
+    ) {
+      const retryMsg =
+        '↻ Yönetici kapsamı kısıtlaması (0x8A15007D) tespit edildi — standart kullanıcı yetkisiyle yeniden deneniyor...';
+      onProgress({
+        operation,
+        status: 'item-log',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'downloading',
+        itemPercent: 18,
+        percent: Math.min(99, Math.round(((i + 0.18) / Math.max(total, 1)) * 100)),
+        line: retryMsg,
+        lineTr: retryMsg,
+      });
+
+      lastMeaningfulLine = '';
+      itemPercent = 18;
+      itemState = 'downloading';
+      res = await runWingetAsStandardUser(winget, args, (line) => {
+        if (isSpinnerLine(line)) return;
+        lastMeaningfulLine = line.trim();
+        const next = parseWingetLineProgress(line, itemPercent, itemState);
+        itemPercent = next.itemPercent;
+        itemState = next.itemState;
+        const overallPercent = Math.min(
+          99,
+          Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+        );
+        onProgress({
+          operation,
+          status: 'item-log',
+          currentIndex: i + 1,
+          total,
+          itemName: item.name,
+          itemId: targetId,
+          itemState,
+          itemPercent,
+          percent: overallPercent,
+          line,
+          lineTr: translateWingetLine(line),
+        });
+      });
+
+      if (batchCancelled) {
+        cleanupShortcutSnapshot(shortcutSnapshot);
+        const cancelLine = 'İşlem iptal edildi.';
+        onProgress({
+          operation,
+          status: 'cancelled',
+          currentIndex: i + 1,
+          total,
+          itemState: 'error',
+          percent: Math.round((i / Math.max(total, 1)) * 100),
+          line: cancelLine,
+          lineTr: cancelLine,
+          succeeded,
+          warnings,
+          failed,
+        });
+        return { succeeded, warnings, failed, cancelled: true };
+      }
+
+      classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+    }
 
     if (
       operation === 'install' &&

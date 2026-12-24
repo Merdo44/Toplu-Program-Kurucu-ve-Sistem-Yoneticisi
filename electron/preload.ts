@@ -190,6 +190,8 @@ const api = {
       ipcRenderer.invoke('usb:copyIso', isoPath, targetDriveLetter),
     copyIsoMulti: (isoPath: string, targetDriveLetters: string[]) =>
       ipcRenderer.invoke('usb:copyIsoMulti', isoPath, targetDriveLetters),
+    listWinReleases: (winVer: '11' | '10') => ipcRenderer.invoke('usb:listWinReleases', winVer),
+    downloadWinIso: (opts: unknown) => ipcRenderer.invoke('usb:downloadWinIso', opts),
     onIsoProgress: (cb: (ev: unknown) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, ev: unknown) => cb(ev);
       ipcRenderer.on('usb:isoProgress', handler);

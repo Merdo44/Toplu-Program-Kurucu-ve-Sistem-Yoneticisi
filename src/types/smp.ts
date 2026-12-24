@@ -727,6 +727,14 @@ export interface VentoyReleaseInfo {
   localExtractedDir: string | null;
 }
 
+export interface DirectWinIsoOptions {
+  winVer: '11' | '10';
+  release: string;
+  lang: string;
+  arch: 'x64' | 'ARM64';
+  copyToUsbLetters?: string[];
+}
+
 export interface VentoyInstallOptions {
   diskNumbers: number[];
   mode: 'install' | 'update';
@@ -996,6 +1004,13 @@ declare global {
           success: boolean;
           copied: string[];
           failed: Array<{ drive: string; error: string }>;
+        }>;
+        listWinReleases: (winVer: '11' | '10') => Promise<string[]>;
+        downloadWinIso: (opts: DirectWinIsoOptions) => Promise<{
+          success: boolean;
+          filePath?: string;
+          copiedDrives?: string[];
+          error?: string;
         }>;
         onIsoProgress: (cb: (ev: IsoCopyProgress) => void) => () => void;
         openOsPage: (osVersion: 'win11' | 'win10' | 'ubuntu' | 'mint') => Promise<{ success: boolean; openedUrl: string }>;

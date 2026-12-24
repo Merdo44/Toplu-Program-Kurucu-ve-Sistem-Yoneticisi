@@ -49,9 +49,27 @@ export const ToolkitPage: React.FC = () => {
   const [bypassWin11Check, setBypassWin11Check] = useState(true);
   const [bypassWin11Nro, setBypassWin11Nro] = useState(true);
 
-  // OS Download selector (no MCT jargon!)
-  const [selectedOs, setSelectedOs] = useState<'win11-tool' | 'win10-tool' | 'win11-page' | 'win10-page' | 'ubuntu' | 'mint'>('win11-tool');
+  // Direct Windows ISO Downloader (no MCT tool!)
+  const [isoWinVer, setIsoWinVer] = useState<'11' | '10'>('11');
+  const [isoReleases, setIsoReleases] = useState<string[]>([]);
+  const [isoRelease, setIsoRelease] = useState<string>('Latest');
+  const [isoLang, setIsoLang] = useState<string>('Turkish');
+  const [isoArch, setIsoArch] = useState<'x64' | 'ARM64'>('x64');
+  const [autoCopyToUsb, setAutoCopyToUsb] = useState<boolean>(true);
+  const [loadingReleases, setLoadingReleases] = useState<boolean>(false);
   const [downloadingOs, setDownloadingOs] = useState(false);
+
+  const loadIsoReleases = useCallback(async (ver: '11' | '10') => {
+    if (!window.smp?.usb?.listWinReleases) return;
+    setLoadingReleases(true);
+    try {
+      const list = await window.smp.usb.listWinReleases(ver);
+      setIsoReleases(Array.isArray(list) ? list : []);
+      setIsoRelease('Latest');
+    } finally {
+      setLoadingReleases(false);
+    }
+  }, []);
 
   // LockHunter state
   const [lockedFile, setLockedFile] = useState<string>('');
@@ -105,9 +123,12 @@ export const ToolkitPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (tab === 'usb') loadUsb();
+    if (tab === 'usb') {
+      loadUsb();
+      loadIsoReleases(isoWinVer);
+    }
     if (tab === 'context') loadContextMenu();
-  }, [tab, loadUsb, loadContextMenu]);
+  }, [tab, loadUsb, loadContextMenu, loadIsoReleases, isoWinVer]);
 
   useEffect(() => {
     const u1 = window.smp?.usb?.onVentoyProgress((ev) => setVentoyProgress(ev));
@@ -169,36 +190,41 @@ export const ToolkitPage: React.FC = () => {
     }
   };
 
-  const handleDownloadSelectedOs = async () => {
-    if (!window.smp?.usb) return;
-    if (selectedOs === 'win11-tool' || selectedOs === 'win10-tool') {
-      const osVer = selectedOs === 'win11-tool' ? 'win11' : 'win10';
-      setDownloadingOs(true);
-      setVentoyProgress({ percent: 0, status: 'Resmi Microsoft aracı indiriliyor...' });
-      try {
-        const res = await window.smp.usb.downloadWindowsTool(osVer);
-        if (res.success) {
-          pushToast(
-            'Resmi Microsoft aracı başlatıldı',
-            'success',
-            res.filePath || 'İndirilenler klasörüne kaydedildi.'
-          );
-        } else {
-          pushToast('İndirme başarısız', 'error', res.error);
-        }
-      } finally {
-        setDownloadingOs(false);
+  const handleDownloadDirectIso = async () => {
+    if (!window.smp?.usb?.downloadWinIso) return;
+    const copyLetters = autoCopyToUsb
+      ? usbDrives.filter((d) => selectedDisks.has(d.diskNumber)).flatMap((d) => d.driveLetters)
+      : [];
+    setDownloadingOs(true);
+    setIsoProgress({
+      fileName: `Windows ${isoWinVer} ISO hazırlanıyor...`,
+      percent: 0,
+      copiedBytes: 0,
+      totalBytes: 0,
+      status: 'copying',
+    });
+    try {
+      const res = await window.smp.usb.downloadWinIso({
+        winVer: isoWinVer,
+        release: isoRelease,
+        lang: isoLang,
+        arch: isoArch,
+        copyToUsbLetters: copyLetters,
+      });
+      if (res.success) {
+        pushToast(
+          `Windows ${isoWinVer} .ISO indirildi!`,
+          'success',
+          res.copiedDrives && res.copiedDrives.length > 0
+            ? `USB'lere de kopyalandı: ${res.copiedDrives.join(', ')}`
+            : res.filePath || 'İndirilenler klasörüne kaydedildi.'
+        );
+      } else {
+        pushToast('ISO indirilemedi', 'error', res.error);
       }
-      return;
+    } finally {
+      setDownloadingOs(false);
     }
-    const pageMap = {
-      'win11-page': 'win11',
-      'win10-page': 'win10',
-      ubuntu: 'ubuntu',
-      mint: 'mint',
-    } as const;
-    await window.smp.usb.openOsPage(pageMap[selectedOs]);
-    pushToast('Resmi indirme sayfası açıldı', 'info');
   };
 
   const handleLaunchVentoy = async () => {
@@ -649,88 +675,125 @@ export const ToolkitPage: React.FC = () => {
             )}
           </div>
 
-          {/* Step 3: OS Selector & Multi-USB ISO Copy */}
-          <div className="glass-card rounded-2xl p-4 space-y-3">
-            <div>
-              <div className="text-sm font-semibold">3. İşletim Sistemi Seç & İndir / USB&apos;lere Kopyala</div>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                Kurmak istediğiniz Windows veya Linux sürümünü işaretleyip tek tıkla indirin. Hazır `.ISO` dosyanız varsa seçili tüm USB belleklere aynı anda kopyalayın.
-              </p>
+          {/* Step 3: Direct Official Windows ISO Version Picker & Multi-USB Copy */}
+          <div className="glass-card rounded-2xl p-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold">3. Doğrudan Resmi Windows .ISO İndir (Aracı Olmadan)</div>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Windows sürümünü, derlemesini (26H2 / 22H2 vb.), dilini ve mimarisini seçin; resmi Microsoft .ISO dosyası doğrudan indirilir.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  onClick={() => window.smp?.usb.openOsPage('ubuntu')}
+                  className="glass-card px-2.5 py-1 rounded-lg hover:border-orange-500/40 flex items-center gap-1"
+                >
+                  Ubuntu <ExternalLink className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => window.smp?.usb.openOsPage('mint')}
+                  className="glass-card px-2.5 py-1 rounded-lg hover:border-emerald-500/40 flex items-center gap-1"
+                >
+                  Linux Mint <ExternalLink className="w-3 h-3" />
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {([
-                {
-                  id: 'win11-tool',
-                  title: 'Windows 11 Resmi ISO Oluşturucu',
-                  desc: 'Microsoft aracını uygulama içinden otomatik indirip başlatır',
-                },
-                {
-                  id: 'win10-tool',
-                  title: 'Windows 10 Resmi ISO Oluşturucu',
-                  desc: 'Microsoft aracını uygulama içinden otomatik indirip başlatır',
-                },
-                {
-                  id: 'win11-page',
-                  title: 'Windows 11 Doğrudan ISO Sayfası',
-                  desc: 'Microsoft resmi web sitesinden ham .ISO dosyası indir',
-                },
-                {
-                  id: 'win10-page',
-                  title: 'Windows 10 Doğrudan ISO Sayfası',
-                  desc: 'Microsoft resmi web sitesinden ham .ISO dosyası indir',
-                },
-                {
-                  id: 'ubuntu',
-                  title: 'Ubuntu Desktop LTS',
-                  desc: 'Resmi Ubuntu Linux ISO indirme sayfası',
-                },
-                {
-                  id: 'mint',
-                  title: 'Linux Mint',
-                  desc: 'Resmi Linux Mint ISO indirme sayfası',
-                },
-              ] as const).map((opt) => {
-                const active = selectedOs === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    onClick={() => setSelectedOs(opt.id)}
-                    className={`rounded-xl border p-3 text-left transition flex items-start gap-2.5 ${
-                      active
-                        ? 'bg-blue-500/15 border-blue-500/45'
-                        : 'bg-white/[0.02] border-[var(--border-subtle)] hover:border-blue-500/30'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      checked={active}
-                      onChange={() => setSelectedOs(opt.id)}
-                      className="mt-0.5 accent-blue-500"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold">{opt.title}</div>
-                      <div className="text-[10px] text-[var(--text-muted)] mt-0.5">{opt.desc}</div>
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">İşletim Sistemi</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(['11', '10'] as const).map((ver) => (
+                    <button
+                      key={ver}
+                      onClick={() => setIsoWinVer(ver)}
+                      className={`py-1.5 rounded-lg text-[11px] font-semibold border transition ${
+                        isoWinVer === ver
+                          ? 'bg-blue-500/20 border-blue-500/45 text-blue-700 dark:text-blue-300'
+                          : 'glass-card text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      Windows {ver}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <span>Sürüm (Release)</span>
+                  {loadingReleases && <Loader2 className="w-3 h-3 animate-spin text-blue-400" />}
+                </div>
+                <select
+                  value={isoRelease}
+                  onChange={(e) => setIsoRelease(e.target.value)}
+                  className="w-full glass-card px-2.5 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
+                >
+                  <option value="Latest" className="bg-slate-900 text-white">En Güncel (Otomatik)</option>
+                  {isoReleases.map((rel) => (
+                    <option key={rel} value={rel} className="bg-slate-900 text-white">
+                      {rel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Dil</div>
+                <select
+                  value={isoLang}
+                  onChange={(e) => setIsoLang(e.target.value)}
+                  className="w-full glass-card px-2.5 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
+                >
+                  <option value="Turkish" className="bg-slate-900 text-white">Türkçe</option>
+                  <option value="English International" className="bg-slate-900 text-white">English International</option>
+                  <option value="English" className="bg-slate-900 text-white">English (US)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Mimari</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(['x64', 'ARM64'] as const).map((a) => (
+                    <button
+                      key={a}
+                      onClick={() => setIsoArch(a)}
+                      className={`py-1.5 rounded-lg text-[11px] font-semibold border transition ${
+                        isoArch === a
+                          ? 'bg-indigo-500/20 border-indigo-500/45 text-indigo-700 dark:text-indigo-300'
+                          : 'glass-card text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {a}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
+
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoCopyToUsb}
+                onChange={(e) => setAutoCopyToUsb(e.target.checked)}
+                className="accent-emerald-500"
+              />
+              <span>İndirdikten sonra seçili Ventoy USB belleklerine otomatik kopyala</span>
+            </label>
 
             <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
               <button
-                onClick={handleDownloadSelectedOs}
+                onClick={handleDownloadDirectIso}
                 disabled={downloadingOs}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
               >
                 {downloadingOs ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : selectedOs.endsWith('-tool') ? (
-                  <Download className="w-3.5 h-3.5" />
                 ) : (
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5" />
                 )}
-                Seçili Sürümü İndir
+                Doğrudan Resmi .ISO İndir
               </button>
               <button
                 onClick={handleCopyIso}

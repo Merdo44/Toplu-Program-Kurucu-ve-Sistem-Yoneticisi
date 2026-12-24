@@ -649,3 +649,178 @@ export async function copyIsoToMultipleUsbs(
   }
   return { success: copied.length > 0 && failed.length === 0, copied, failed };
 }
+
+function getFidoScriptPath(): string {
+  const local = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Local');
+  return path.join(local, 'SystemManagerPro', 'Tools', 'Fido.ps1');
+}
+
+async function ensureFidoScript(): Promise<string> {
+  const fidoPath = getFidoScriptPath();
+  const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+  try {
+    if (fs.existsSync(fidoPath)) {
+      const st = fs.statSync(fidoPath);
+      if (Date.now() - st.mtimeMs < maxAgeMs && st.size > 10000) {
+        return fidoPath;
+      }
+    }
+  } catch {}
+
+  fs.mkdirSync(path.dirname(fidoPath), { recursive: true });
+  const res = await fetch('https://raw.githubusercontent.com/pbatard/Fido/master/Fido.ps1', {
+    headers: { 'User-Agent': 'System-Manager-Pro' },
+  });
+  if (!res.ok) {
+    throw new Error(`Fido betiği indirilemedi (HTTP ${res.status}).`);
+  }
+  const content = await res.text();
+  if (!content || content.length < 10000) {
+    throw new Error('İndirilen Fido betiği geçersiz.');
+  }
+  fs.writeFileSync(fidoPath, content, 'utf8');
+  return fidoPath;
+}
+
+export async function listWindowsIsoReleases(winVer: '11' | '10'): Promise<string[]> {
+  try {
+    const fidoPath = await ensureFidoScript();
+    const res = await runPowerShell(
+      `& '${escapePsString(fidoPath)}' -Win ${winVer} -Rel List`,
+      { timeoutMs: 25000 }
+    );
+    const lines = res.stdout.replace(/\r/g, '').split('\n');
+    const releases: string[] = [];
+    for (const line of lines) {
+      const m = line.match(/^\s*-\s+(.+)$/);
+      if (m && m[1]?.trim()) {
+        releases.push(m[1].trim());
+      }
+    }
+    return releases;
+  } catch {
+    return [];
+  }
+}
+
+export interface DirectWinIsoOptions {
+  winVer: '11' | '10';
+  release: string;
+  lang: string;
+  arch: 'x64' | 'ARM64';
+  copyToUsbLetters?: string[];
+}
+
+export async function downloadWindowsDirectIso(
+  opts: DirectWinIsoOptions,
+  onProgress: (ev: IsoCopyProgress) => void
+): Promise<{ success: boolean; filePath?: string; copiedDrives?: string[]; error?: string }> {
+  try {
+    const fidoPath = await ensureFidoScript();
+    const relToken =
+      !opts.release || opts.release === 'Latest'
+        ? 'Latest'
+        : opts.release.trim().split(/\s+/)[0] || 'Latest';
+    const safeLang = (opts.lang || 'Turkish').replace(/[^A-Za-z0-9 ()-]/g, '');
+    const safeArch = opts.arch === 'ARM64' ? 'ARM64' : 'x64';
+
+    onProgress({
+      fileName: `Windows ${opts.winVer} (${relToken} · ${safeLang}) indirme bağlantısı alınıyor...`,
+      percent: 0,
+      copiedBytes: 0,
+      totalBytes: 0,
+      status: 'copying',
+    });
+
+    const urlRes = await runPowerShell(
+      `& '${escapePsString(fidoPath)}' -Win ${opts.winVer} -Rel '${escapePsString(relToken)}' -Lang '${escapePsString(safeLang)}' -Arch ${safeArch} -GetUrl`,
+      { timeoutMs: 35000 }
+    );
+    const directUrl = urlRes.stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => /^https:\/\//i.test(l));
+
+    if (!directUrl) {
+      return {
+        success: false,
+        error: 'Microsoft resmi ISO bağlantısı alınamadı. Lütfen başka bir dil/sürüm deneyin.',
+      };
+    }
+
+    const parsedUrl = new URL(directUrl);
+    if (parsedUrl.protocol !== 'https:' || !parsedUrl.hostname.toLowerCase().endsWith('.microsoft.com')) {
+      return { success: false, error: 'İndirme bağlantısı Microsoft alan adına ait değil.' };
+    }
+
+    const rawFileName = path.basename(parsedUrl.pathname) || `Windows${opts.winVer}_${safeArch}.iso`;
+    const safeFileName = rawFileName.replace(/[<>:"/\\|?*]+/g, '_');
+    const downloadsDir = path.join(process.env.USERPROFILE || '', 'Downloads');
+    fs.mkdirSync(downloadsDir, { recursive: true });
+    const destPath = path.join(downloadsDir, safeFileName);
+
+    const res = await fetch(directUrl, {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'System-Manager-Pro' },
+    });
+    if (!res.ok || !res.body) {
+      return { success: false, error: `ISO indirilemedi (HTTP ${res.status}).` };
+    }
+
+    const totalBytes = Number(res.headers.get('content-length')) || 0;
+    const reader = res.body.getReader();
+    const out = fs.createWriteStream(destPath);
+    let copiedBytes = 0;
+    let lastEmit = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          out.write(Buffer.from(value));
+          copiedBytes += value.byteLength;
+          const now = Date.now();
+          if (now - lastEmit >= 180) {
+            lastEmit = now;
+            const percent = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
+            onProgress({
+              fileName: safeFileName,
+              percent,
+              copiedBytes,
+              totalBytes,
+              status: 'copying',
+            });
+          }
+        }
+      }
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        out.end(() => resolve());
+        out.on('error', reject);
+      });
+    }
+
+    onProgress({
+      fileName: safeFileName,
+      percent: 100,
+      copiedBytes: totalBytes || copiedBytes,
+      totalBytes: totalBytes || copiedBytes,
+      status: 'done',
+    });
+
+    let copiedDrives: string[] = [];
+    if (Array.isArray(opts.copyToUsbLetters) && opts.copyToUsbLetters.length > 0) {
+      const cp = await copyIsoToMultipleUsbs(destPath, opts.copyToUsbLetters, onProgress);
+      copiedDrives = cp.copied;
+    } else {
+      shell.showItemInFolder(destPath);
+    }
+
+    return { success: true, filePath: destPath, copiedDrives };
+  } catch (err) {
+    const msg = (err as Error).message || 'Windows ISO indirilemedi.';
+    onProgress({ fileName: 'Windows ISO', percent: 0, copiedBytes: 0, totalBytes: 0, status: 'error', error: msg });
+    return { success: false, error: msg };
+  }
+}
