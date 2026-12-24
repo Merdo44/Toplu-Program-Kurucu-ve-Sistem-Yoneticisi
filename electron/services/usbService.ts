@@ -343,6 +343,7 @@ export interface VentoyInstallOptions {
   nonDestructive: boolean;
   bypassWin11Check: boolean;
   bypassWin11Nro: boolean;
+  volumeLabel?: string;
 }
 
 export async function ensureVentoyDownloaded(
@@ -569,6 +570,20 @@ export async function installVentoyToDrives(
         const target = refreshed.find((d) => d.diskNumber === diskNum);
         const letter = target?.driveLetters?.[0];
         if (letter) {
+          if (typeof options.volumeLabel === 'string') {
+            const maxLen = options.fileSystem === 'NTFS' ? 32 : 11;
+            const safeLabel = options.volumeLabel
+              .replace(/[<>:"/\\|?*\x00-\x1F]+/g, '')
+              .trim()
+              .slice(0, maxLen)
+              .trim();
+            if (safeLabel && safeLabel.toLowerCase() !== 'ventoy') {
+              await runPowerShell(
+                `Set-Volume -DriveLetter '${letter.replace(':', '')}' -NewFileSystemLabel '${escapePsString(safeLabel)}' -ErrorAction SilentlyContinue`,
+                { timeoutMs: 10000 }
+              );
+            }
+          }
           const ventoyJsonDir = path.join(`${letter}\\`, 'ventoy');
           fs.mkdirSync(ventoyJsonDir, { recursive: true });
           const cfg = {

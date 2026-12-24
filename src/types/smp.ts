@@ -744,6 +744,7 @@ export interface VentoyInstallOptions {
   nonDestructive: boolean;
   bypassWin11Check: boolean;
   bypassWin11Nro: boolean;
+  volumeLabel?: string;
 }
 
 export interface IsoCopyProgress {
