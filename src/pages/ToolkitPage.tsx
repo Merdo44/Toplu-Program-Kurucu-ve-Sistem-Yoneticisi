@@ -567,8 +567,8 @@ export const ToolkitPage: React.FC = () => {
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Bölümleme Stili</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {([
-                    ['GPT', 'GPT (UEFI)'],
-                    ['MBR', 'MBR (BIOS)'],
+                    ['GPT', 'GPT (UEFI · Önerilen)'],
+                    ['MBR', 'MBR (Eski BIOS)'],
                   ] as const).map(([ps, label]) => (
                     <button
                       key={ps}
@@ -584,6 +584,9 @@ export const ToolkitPage: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                  Modern PC ve laptoplar (Windows 10/11) için önerilir; sadece 10+ yıllık eski BIOS için MBR seçin.
+                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -600,10 +603,13 @@ export const ToolkitPage: React.FC = () => {
                           : 'glass-card text-[var(--text-secondary)]'
                       }`}
                     >
-                      {fs}
+                      {fs === 'EXFAT' ? 'exFAT ★' : fs}
                     </button>
                   ))}
                 </div>
+                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                  Ventoy USB belleği bu sistemle kendi biçimlendirir. <strong>exFAT (Önerilen)</strong> 4 GB üstü Windows ISO&apos;larını destekler.
+                </p>
               </div>
             </div>
 
@@ -684,7 +690,14 @@ export const ToolkitPage: React.FC = () => {
                   Windows sürümünü, derlemesini (26H2 / 22H2 vb.), dilini ve mimarisini seçin; resmi Microsoft .ISO dosyası doğrudan indirilir.
                 </p>
               </div>
-              <div className="flex items-center gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <button
+                  onClick={() => window.smp?.system.openExternal('https://uupdump.net/')}
+                  title="Microsoft Update paketlerinden eski Windows 11 (23H2 / 24H2) ISO dosyalarını güvenle oluşturur"
+                  className="glass-card px-2.5 py-1 rounded-lg hover:border-blue-500/40 flex items-center gap-1 text-blue-500 dark:text-blue-300"
+                >
+                  Eski Sürümler (UUP dump) <ExternalLink className="w-3 h-3" />
+                </button>
                 <button
                   onClick={() => window.smp?.usb.openOsPage('ubuntu')}
                   className="glass-card px-2.5 py-1 rounded-lg hover:border-orange-500/40 flex items-center gap-1"

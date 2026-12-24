@@ -1058,18 +1058,37 @@ async function runWingetAsStandardUser(
   const wrapperPath = path.join(tmpDir, 'run.ps1');
   const outPath = path.join(tmpDir, 'out.txt');
   const codePath = path.join(tmpDir, 'code.txt');
+  const taskName = `SMP_WinGetUser_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
   const escapedArgs = args.map((a) => `'${escapePsString(a)}'`).join(' ');
   const script = `
 $ErrorActionPreference = 'Continue'
-& '${escapePsString(wingetPath)}' ${escapedArgs} 2>&1 | Tee-Object -FilePath '${escapePsString(outPath)}' | Out-Null
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$outFile = '${escapePsString(outPath)}'
+& '${escapePsString(wingetPath)}' ${escapedArgs} 2>&1 | ForEach-Object {
+  $line = [string]$_
+  try { [System.IO.File]::AppendAllText($outFile, $line + [Environment]::NewLine, $utf8NoBom) } catch {}
+}
 $ec = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
-Set-Content -LiteralPath '${escapePsString(codePath)}' -Value "$ec" -Encoding ascii
+[System.IO.File]::WriteAllText('${escapePsString(codePath)}', "$ec", [System.Text.Encoding]::ASCII)
 `;
 
   try {
     fs.writeFileSync(wrapperPath, script, 'utf8');
-    const cmdLine = `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${wrapperPath}"`;
-    await runCommand('runas.exe', ['/trustlevel:0x20000', cmdLine], { timeoutMs: 15000 });
+    const registerAndRun = `
+$ErrorActionPreference = 'Stop'
+$userId = "$env:USERDOMAIN\\$env:USERNAME"
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${escapePsString(wrapperPath)}"'
+$principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName '${taskName}' -Action $action -Principal $principal -Force | Out-Null
+Start-ScheduledTask -TaskName '${taskName}'
+Write-Output 'STARTED'
+`;
+    const regRes = await runPowerShell(registerAndRun, { timeoutMs: 15000 });
+    if (!regRes.stdout.includes('STARTED')) {
+      return { code: 1, stdout: '', stderr: regRes.stderr || 'Standart kullanıcı görevi başlatılamadı.' };
+    }
 
     const startMs = Date.now();
     let seenLen = 0;
@@ -1078,7 +1097,7 @@ Set-Content -LiteralPath '${escapePsString(codePath)}' -Value "$ec" -Encoding as
       await new Promise((r) => setTimeout(r, 350));
       if (fs.existsSync(outPath)) {
         try {
-          const text = fs.readFileSync(outPath, 'utf8');
+          const text = fs.readFileSync(outPath, 'utf8').replace(/\u0000/g, '').replace(/\uFEFF/g, '');
           if (text.length > seenLen) {
             const chunk = text.slice(seenLen);
             seenLen = text.length;
@@ -1100,7 +1119,9 @@ Set-Content -LiteralPath '${escapePsString(codePath)}' -Value "$ec" -Encoding as
 
     let finalOut = '';
     try {
-      if (fs.existsSync(outPath)) finalOut = fs.readFileSync(outPath, 'utf8');
+      if (fs.existsSync(outPath)) {
+        finalOut = fs.readFileSync(outPath, 'utf8').replace(/\u0000/g, '').replace(/\uFEFF/g, '');
+      }
     } catch {}
     return {
       code: exitCode !== null ? exitCode : 1,
@@ -1110,6 +1131,10 @@ Set-Content -LiteralPath '${escapePsString(codePath)}' -Value "$ec" -Encoding as
   } catch (err) {
     return { code: 1, stdout: '', stderr: (err as Error).message };
   } finally {
+    await runPowerShell(
+      `Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction SilentlyContinue`,
+      { timeoutMs: 8000 }
+    ).catch(() => {});
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {}
