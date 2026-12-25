@@ -126,10 +126,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [showUpdateBanner, setShowUpdateBanner] = useState(false);
   const [pageActivity, setPageActivityState] = useState<Partial<Record<PageId, PageActivity>>>({});
   const toastCounter = useRef(0);
+  const activePageRef = useRef<PageId>('dashboard');
+
+  useEffect(() => {
+    activePageRef.current = activePage;
+  }, [activePage]);
 
   const setPageActivity = useCallback((page: PageId, activity: PageActivity | null) => {
     setPageActivityState((prev) => {
       if (!activity) {
+        if (!(page in prev)) return prev;
+        const next = { ...prev };
+        delete next[page];
+        return next;
+      }
+      if (
+        (activity.status === 'done' || activity.status === 'error') &&
+        activePageRef.current === page
+      ) {
         if (!(page in prev)) return prev;
         const next = { ...prev };
         delete next[page];
@@ -186,11 +200,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPageActivity('toolkit', { status: 'running', percent: ev.percent });
       }
     });
+    const uSpeed = window.smp?.network?.onSpeedProgress?.((ev) => {
+      if (!ev) return;
+      if (ev.phase === 'done') {
+        setPageActivity('network', { status: 'done', percent: 100 });
+      } else {
+        setPageActivity('network', { status: 'running', percent: ev.progressPercent });
+      }
+    });
     return () => {
       uIso?.();
       uVentoy?.();
+      uSpeed?.();
     };
   }, [setPageActivity]);
+
+  // Sync in-app update download progress to Settings sidebar badge
+  useEffect(() => {
+    if (!updateDownloadProgress) return;
+    if (updateDownloadProgress.status === 'downloading' || updateDownloadProgress.status === 'launching') {
+      setPageActivity('settings', { status: 'running', percent: updateDownloadProgress.percent });
+    } else if (updateDownloadProgress.status === 'done') {
+      setPageActivity('settings', { status: 'done', percent: 100 });
+    } else if (updateDownloadProgress.status === 'error') {
+      setPageActivity('settings', { status: 'error' });
+    }
+  }, [updateDownloadProgress, setPageActivity]);
   const lastReleaseCheckRef = useRef(0);
   const notifiedVersionRef = useRef<string | null>(null);
   const queueRef = useRef<QueueItem[]>([]);

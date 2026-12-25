@@ -90,7 +90,7 @@ const PROTECTION_TOGGLES: ProtectionToggleItem[] = [
 ];
 
 export const SecurityPage: React.FC = () => {
-  const { pushToast } = useApp();
+  const { pushToast, setPageActivity } = useApp();
   const [status, setStatus] = useState<DefenderStatus | null>(null);
   const [scanning, setScanning] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -153,15 +153,18 @@ export const SecurityPage: React.FC = () => {
   const handleUpdateSignatures = async () => {
     if (!window.smp) return;
     setUpdating(true);
+    setPageActivity('security', { status: 'running' });
     setLogs([]);
     try {
       const ok = await window.smp.defender.updateSignatures();
+      setPageActivity('security', { status: ok ? 'done' : 'error' });
       pushToast(
         ok ? 'İmzalar güncellendi' : 'Güncelleme başarısız',
         ok ? 'success' : 'warning'
       );
       loadStatus();
     } catch {
+      setPageActivity('security', { status: 'error' });
       pushToast('İmza güncelleme hatası', 'error');
     } finally {
       setUpdating(false);
@@ -177,12 +180,15 @@ export const SecurityPage: React.FC = () => {
       customPath = selected;
     }
     setScanning(true);
+    setPageActivity('security', { status: 'running' });
     setLogs([]);
     try {
       const res = await window.smp.defender.scan(type, customPath);
       if (res.cancelled) {
+        setPageActivity('security', null);
         pushToast('Tarama durduruldu', 'warning');
       } else if (res.success) {
+        setPageActivity('security', { status: res.threatsFound > 0 ? 'error' : 'done' });
         pushToast(
           res.threatsFound > 0 ? 'Tehdit bulundu!' : 'Sistem temiz',
           res.threatsFound > 0 ? 'error' : 'success',
@@ -191,6 +197,7 @@ export const SecurityPage: React.FC = () => {
       }
       loadStatus();
     } catch {
+      setPageActivity('security', { status: 'error' });
       pushToast('Tarama başlatılamadı', 'error');
     } finally {
       setScanning(false);

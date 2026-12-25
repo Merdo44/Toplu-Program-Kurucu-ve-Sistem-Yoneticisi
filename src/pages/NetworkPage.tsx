@@ -232,7 +232,7 @@ const SpeedometerGauge: React.FC<{
 };
 
 export const NetworkPage: React.FC = () => {
-  const { pushToast } = useApp();
+  const { pushToast, setPageActivity } = useApp();
   const [state, setState] = useState<NetworkAndRepairState | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyDns, setBusyDns] = useState<DnsPreset | null>(null);
@@ -335,6 +335,7 @@ export const NetworkPage: React.FC = () => {
   const handleSpeedTest = async () => {
     if (!window.smp?.network) return;
     setSpeedTesting(true);
+    setPageActivity('network', { status: 'running', percent: 0 });
     setSpeedLive({
       phase: 'ip',
       currentMbps: 0,
@@ -360,12 +361,14 @@ export const NetworkPage: React.FC = () => {
         isp: res.isp,
         city: res.city,
       });
+      setPageActivity('network', { status: 'done', percent: 100 });
       pushToast(
         'Hız testi tamamlandı',
         'success',
         `↓ ${res.downloadMbps} Mbps · ↑ ${res.uploadMbps} Mbps · ${res.pingMs ?? '—'} ms`
       );
     } catch {
+      setPageActivity('network', { status: 'error' });
       pushToast('Hız testi başarısız', 'error');
     } finally {
       setSpeedTesting(false);
@@ -375,10 +378,13 @@ export const NetworkPage: React.FC = () => {
   const handleDiagnose = async () => {
     if (!window.smp?.network) return;
     setDiagnosing(true);
+    setPageActivity('network', { status: 'running' });
     try {
       const res = await window.smp.network.diagnose();
       setFindings(Array.isArray(res) ? res : []);
+      setPageActivity('network', { status: 'done' });
     } catch {
+      setPageActivity('network', { status: 'error' });
       pushToast('Sistem teşhisi başarısız', 'error');
     } finally {
       setDiagnosing(false);
@@ -407,9 +413,13 @@ export const NetworkPage: React.FC = () => {
   const handlePingTest = async () => {
     if (!window.smp?.network) return;
     setPinging(true);
+    setPageActivity('network', { status: 'running' });
     try {
       const res = await window.smp.network.pingSuite();
       setPings(res);
+      setPageActivity('network', { status: 'done' });
+    } catch {
+      setPageActivity('network', { status: 'error' });
     } finally {
       setPinging(false);
     }
@@ -424,11 +434,13 @@ export const NetworkPage: React.FC = () => {
   const handleRunRepair = async (tool: RepairTool) => {
     if (!window.smp?.network || runningTool) return;
     setRunningTool(tool);
+    setPageActivity('network', { status: 'running' });
     setLogs([]);
     setRepairPercent(null);
     setLastRepairNotice(null);
     try {
       const res = await window.smp.network.runRepair(tool);
+      setPageActivity('network', { status: res.success ? 'done' : 'error' });
       pushToast(res.message, res.success ? 'success' : 'warning');
       if (res.success) {
         if (tool === 'winsock') {

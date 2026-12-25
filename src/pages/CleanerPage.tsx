@@ -58,7 +58,7 @@ const CATEGORY_BADGE_MAP: Record<LargeFileCategory, { label: string; cls: string
 };
 
 export const CleanerPage: React.FC = () => {
-  const { pushToast, telemetry } = useApp();
+  const { pushToast, telemetry, setPageActivity } = useApp();
   const availableDrives = useMemo(() => {
     const list = (telemetry?.disks || [])
       .map((d) => (d.drive || '').trim().toUpperCase().replace(/[\\/]+$/, ''))
@@ -86,11 +86,14 @@ export const CleanerPage: React.FC = () => {
     if (!window.smp?.cleaner?.scanTreemap) return;
     const nextPath = targetPath ?? treemapPath;
     setScanningTreemap(true);
+    setPageActivity('cleaner', { status: 'running' });
     try {
       const nodes = await window.smp.cleaner.scanTreemap(nextPath);
       setTreemapPath(nextPath);
       setTreemapNodes(Array.isArray(nodes) ? nodes : []);
+      setPageActivity('cleaner', { status: 'done' });
     } catch {
+      setPageActivity('cleaner', { status: 'error' });
       pushToast('Disk haritası taranamadı', 'error');
     } finally {
       setScanningTreemap(false);
@@ -114,18 +117,21 @@ export const CleanerPage: React.FC = () => {
     if (!window.smp?.cleaner) return;
     const minMb = overrideMb ?? largeMinMb;
     setScanningLarge(true);
+    setPageActivity('cleaner', { status: 'running' });
     try {
       const files = await window.smp.cleaner.scanLargeFiles(minMb);
       const safe = Array.isArray(files) ? files : [];
       setLargeFiles(safe);
       setSelectedGame('all');
       const recCount = safe.filter((f) => f.category === 'junk' || f.category === 'installer').length;
+      setPageActivity('cleaner', { status: 'done' });
       pushToast(
         'Büyük dosya taraması tamamlandı',
         'success',
         `${safe.length} dosya (${recCount} gereksiz/kurulum önerilen, ${minMb >= 1024 ? '1 GB+' : `${minMb} MB+`}).`
       );
     } catch {
+      setPageActivity('cleaner', { status: 'error' });
       pushToast('Büyük dosya taraması başarısız', 'error');
     } finally {
       setScanningLarge(false);
@@ -226,13 +232,16 @@ export const CleanerPage: React.FC = () => {
   const handleScan = async () => {
     if (!window.smp) return;
     setScanning(true);
+    setPageActivity('cleaner', { status: 'running' });
     setLastFreed(null);
     try {
       const res = await window.smp.cleaner.scan();
       applyReport(res, true);
+      setPageActivity('cleaner', { status: 'done' });
       const count = Array.isArray(res?.categories) ? res.categories.length : 0;
       pushToast('Tarama tamamlandı', 'info', `${count} kategori analiz edildi.`);
     } catch {
+      setPageActivity('cleaner', { status: 'error' });
       pushToast('Tarama başarısız', 'error', 'Disk kategorileri taranamadı.');
     } finally {
       setScanning(false);
@@ -242,13 +251,16 @@ export const CleanerPage: React.FC = () => {
   const handleClean = async () => {
     if (!window.smp || selectedIds.size === 0) return;
     setCleaning(true);
+    setPageActivity('cleaner', { status: 'running' });
     try {
       const res = await window.smp.cleaner.clean(Array.from(selectedIds));
       setLastFreed(res?.freedBytes ?? 0);
+      setPageActivity('cleaner', { status: 'done' });
       pushToast('Temizlik tamamlandı', 'success', `${formatBytes(res?.freedBytes ?? 0)} alan açıldı.`);
       const rescanned = await window.smp.cleaner.scan();
       setReport(rescanned);
     } catch {
+      setPageActivity('cleaner', { status: 'error' });
       pushToast('Temizlik başarısız', 'error', 'Dosyalar temizlenirken hata oluştu.');
     } finally {
       setCleaning(false);

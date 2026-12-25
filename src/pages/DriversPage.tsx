@@ -32,7 +32,7 @@ type SortKey =
 type SignedFilter = 'ALL' | 'SIGNED' | 'UNSIGNED';
 
 export const DriversPage: React.FC = () => {
-  const { pushToast } = useApp();
+  const { pushToast, setPageActivity } = useApp();
   const [drivers, setDrivers] = useState<DriverEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -77,9 +77,11 @@ export const DriversPage: React.FC = () => {
     const folder = await window.smp.system.selectFolder();
     if (!folder) return;
     setBackingUp(true);
+    setPageActivity('drivers', { status: 'running' });
     setUpdateLogs([]);
     try {
       const res = await window.smp.drivers.backup(folder);
+      setPageActivity('drivers', { status: res.success ? 'done' : 'error' });
       if (res.success) {
         setLastBackupInfo({ count: res.count, totalBytes: res.totalBytes, destDir: res.destDir });
         pushToast('Sürücü yedeği tamamlandı', 'success', `${res.count} sürücü (${formatBytes(res.totalBytes)}) kaydedildi.`);
@@ -96,9 +98,11 @@ export const DriversPage: React.FC = () => {
     const folder = await window.smp.system.selectFolder();
     if (!folder) return;
     setRestoring(true);
+    setPageActivity('drivers', { status: 'running' });
     setUpdateLogs([]);
     try {
       const res = await window.smp.drivers.restore(folder);
+      setPageActivity('drivers', { status: res.success ? 'done' : 'error' });
       if (res.success) {
         pushToast('Sürücüler geri yüklendi', 'success', res.message);
         await loadDrivers();
