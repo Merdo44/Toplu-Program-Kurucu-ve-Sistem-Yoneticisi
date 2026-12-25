@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { escapePsString, extractExePath, parsePsJson, runPowerShell } from './psRunner';
 
 const FRIENDLY_STARTUP_NAMES: Record<string, string> = {
@@ -290,12 +292,19 @@ export async function getStartupItems(): Promise<StartupItem[]> {
   for (const it of arr) {
     const rawName = it.registryName || it.name || '';
     const rawCmd = it.command || '';
-    const safeExe =
+    let safeExe =
       it.location === 'UWP'
         ? /\.(png|ico|exe)$/i.test(rawCmd)
           ? rawCmd
           : ''
         : extractExePath(rawCmd);
+    // Prefer main ProcessLasso.exe icon when bitsumsessionagent.exe is registered as logon task
+    if (safeExe && /bitsumsessionagent\.exe$/i.test(safeExe)) {
+      const siblingMain = path.join(path.dirname(safeExe), 'ProcessLasso.exe');
+      if (fs.existsSync(siblingMain)) {
+        safeExe = siblingMain;
+      }
+    }
     const displayName =
       it.location === 'UWP'
         ? normalizeUwpName(it.name || rawName)

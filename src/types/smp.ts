@@ -751,6 +751,11 @@ export interface OsIsoOption {
   source: string;
 }
 
+export interface VentoyMenuAlias {
+  image: string;
+  alias: string;
+}
+
 export interface VentoyConfigOptions {
   menuLanguage: 'tr_TR' | 'en_US';
   bypassWin11Check: boolean;
@@ -762,7 +767,14 @@ export interface VentoyConfigOptions {
   displayMode: 'GUI' | 'CLI';
   gfxMode: '1920x1080' | '1280x720' | '1024x768' | 'max';
   menuTitle: string;
+  subtitleText: string;
+  bgColor: string;
+  titleColor: string;
+  accentColor: string;
+  itemColor: string;
+  selectedItemColor: string;
   backgroundImagePath: string;
+  menuAliases: VentoyMenuAlias[];
 }
 
 export interface VentoyInstallOptions {
@@ -774,6 +786,7 @@ export interface VentoyInstallOptions {
   nonDestructive: boolean;
   bypassWin11Check: boolean;
   bypassWin11Nro: boolean;
+  menuLanguage?: 'tr_TR' | 'en_US';
   volumeLabel?: string;
 }
 
@@ -1077,6 +1090,8 @@ declare global {
         openOsPage: (osVersion: 'win11' | 'win10' | 'ubuntu' | 'mint') => Promise<{ success: boolean; openedUrl: string }>;
         openMct: (osVersion: 'win11' | 'win10') => Promise<{ success: boolean; openedUrl: string }>;
         readVentoyConfig: (driveLetter: string) => Promise<VentoyConfigOptions>;
+        loadVentoyPreset: () => Promise<VentoyConfigOptions>;
+        listUsbIsos: (driveLetter: string) => Promise<string[]>;
         saveVentoyConfig: (
           driveLetters: string[],
           cfg: VentoyConfigOptions

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppCategory } from '../types/smp';
-import { BUNDLE_PRESETS, CATEGORY_LABELS, isRecommendedApp } from '../data/presets';
+import { BUNDLE_PRESETS, CATEGORY_LABELS } from '../data/presets';
 import { AppCard } from '../components/AppCard';
 import { DockedQueuePanel } from '../components/DockedQueuePanel';
 
@@ -29,7 +29,7 @@ const CATEGORIES: Array<AppCategory | 'All'> = [
   'Runtimes',
 ];
 
-type StatusFilter = 'all' | 'recommended' | 'installed' | 'upgradable' | 'selected';
+type StatusFilter = 'all' | 'installed' | 'upgradable' | 'selected';
 
 export const CatalogPage: React.FC = () => {
   const {
@@ -71,7 +71,6 @@ export const CatalogPage: React.FC = () => {
     const q = deferredQuery.trim().toLowerCase();
     return catalog.filter((app) => {
       if (category !== 'All' && app.category !== category) return false;
-      if (statusFilter === 'recommended' && !isRecommendedApp(app.name)) return false;
       if (statusFilter === 'installed' && !isAppInstalled(app)) return false;
       if (statusFilter === 'upgradable' && !isAppUpgradable(app)) return false;
       if (statusFilter === 'selected' && !isInQueue(app.id)) return false;
@@ -239,7 +238,6 @@ export const CatalogPage: React.FC = () => {
           {(
             [
               ['all', 'Tümü'],
-              ['recommended', 'Önerilen'],
               ['installed', 'Yüklü'],
               ['upgradable', 'Güncelleme'],
               ['selected', `Seçili (${queue.length})`],

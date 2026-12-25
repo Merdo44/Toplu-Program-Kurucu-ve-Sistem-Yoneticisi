@@ -56,7 +56,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport, pageActivity } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
-  const curVer = releasesReport?.currentVersion || '5.8.2';
+  const curVer = releasesReport?.currentVersion || '5.9.0';
   const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
 
   return (
@@ -138,7 +138,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
         })}
       </nav>
 
-      <div className="shrink-0 pt-2 pb-3 border-t border-[var(--border-subtle)] space-y-1.5">
+      <div className="shrink-0 pt-2 pb-0 border-t border-[var(--border-subtle)] space-y-1">
         <button
           onClick={() => setActivePage('settings')}
           title={

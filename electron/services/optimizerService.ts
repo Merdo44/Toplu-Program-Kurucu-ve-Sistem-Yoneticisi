@@ -197,12 +197,13 @@ public class SmpNvDrs {
             uint tex = ReadOne(getSet, sess, prof, 0x00CE2691, 0);
             uint vsync = ReadOne(getSet, sess, prof, 0x00A879CF, 0x96861077);
             uint prer = ReadOne(getSet, sess, prof, 0x007BA09E, 0);
+            uint ull = ReadOne(getSet, sess, prof, 0x0005F543, 0);
             uint fps = ReadOne(getSet, sess, prof, 0x10835002, 0);
-            return String.Format("{{\\"power\\":{0},\\"tex\\":{1},\\"vsync\\":{2},\\"prer\\":{3},\\"fps\\":{4}}}", power, tex, vsync, prer, fps);
+            return String.Format("{{\\"power\\":{0},\\"tex\\":{1},\\"vsync\\":{2},\\"prer\\":{3},\\"ull\\":{4},\\"fps\\":{5}}}", power, tex, vsync, prer, ull, fps);
         } finally { GetFn<DestroySessionDel>(0xDAD9CFF8)(sess); }
     }
 
-    public static string WriteValues(int hasPower, uint power, int hasTex, uint tex, int hasVsync, uint vsync, int hasPrer, uint prer, int hasFps, uint fps) {
+    public static string WriteValues(int hasPower, uint power, int hasTex, uint tex, int hasVsync, uint vsync, int hasPrer, uint prer, int hasUll, uint ull, int hasFps, uint fps) {
         var init = GetFn<InitDel>(0x0150E828);
         if (init == null || init() != 0) return "ERR:INIT";
         IntPtr sess;
@@ -216,6 +217,7 @@ public class SmpNvDrs {
             if (hasTex != 0) WriteOne(setSet, sess, prof, 0x00CE2691, tex);
             if (hasVsync != 0) WriteOne(setSet, sess, prof, 0x00A879CF, vsync);
             if (hasPrer != 0) WriteOne(setSet, sess, prof, 0x007BA09E, prer);
+            if (hasUll != 0) WriteOne(setSet, sess, prof, 0x0005F543, ull);
             if (hasFps != 0) WriteOne(setSet, sess, prof, 0x10835002, fps);
             int sv = GetFn<SaveSettingsDel>(0xFCBC7E14)(sess);
             return sv == 0 ? "OK" : ("ERR:SAVE:" + sv);
@@ -248,6 +250,7 @@ function decodeNv3DSettings(raw: {
   tex?: number;
   vsync?: number;
   prer?: number;
+  ull?: number;
   fps?: number;
 }): Nvidia3DSettings {
   const powerMode: Nvidia3DSettings['powerMode'] =
@@ -262,7 +265,7 @@ function decodeNv3DSettings(raw: {
       ? 'highQuality'
       : 'quality';
   const lowLatency: Nvidia3DSettings['lowLatency'] =
-    raw.prer === 1 ? 'on' : 'off';
+    raw.ull === 2 ? 'ultra' : raw.ull === 1 || raw.prer === 1 ? 'on' : 'off';
   const vsVal = (raw.vsync ?? 0) >>> 0;
   const vsync: Nvidia3DSettings['vsync'] =
     vsVal === 0x08416747
@@ -285,6 +288,7 @@ export async function readNvidia3DSettings(): Promise<Nvidia3DSettings | undefin
     tex?: number;
     vsync?: number;
     prer?: number;
+    ull?: number;
     fps?: number;
   } | null>(out, null);
   return parsed ? decodeNv3DSettings(parsed) : undefined;
@@ -318,11 +322,13 @@ export async function setNvidia3DSettings(
       : 0x96861077;
   const hasPrer = patch.lowLatency !== undefined ? 1 : 0;
   const prer = patch.lowLatency === 'off' ? 0 : 1;
+  const hasUll = patch.lowLatency !== undefined ? 1 : 0;
+  const ull = patch.lowLatency === 'ultra' ? 2 : patch.lowLatency === 'on' ? 1 : 0;
   const hasFps = patch.maxFps !== undefined ? 1 : 0;
   const fps = Math.max(0, Math.min(1000, Math.round(patch.maxFps ?? 0)));
 
   const out = await runNvDrsScript(
-    `Write-Output ([SmpNvDrs]::WriteValues(${hasPower}, ${power}u, ${hasTex}, ${tex}u, ${hasVsync}, ${vsync}u, ${hasPrer}, ${prer}u, ${hasFps}, ${fps}u))`
+    `Write-Output ([SmpNvDrs]::WriteValues(${hasPower}, ${power}u, ${hasTex}, ${tex}u, ${hasVsync}, ${vsync}u, ${hasPrer}, ${prer}u, ${hasUll}, ${ull}u, ${hasFps}, ${fps}u))`
   );
   if (out.includes('OK')) {
     const fresh = await readNvidia3DSettings();

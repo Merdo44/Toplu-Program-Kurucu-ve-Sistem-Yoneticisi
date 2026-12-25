@@ -1,4 +1,4 @@
-import { shell } from 'electron';
+import { app, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
@@ -424,6 +424,7 @@ export interface VentoyInstallOptions {
   nonDestructive: boolean;
   bypassWin11Check: boolean;
   bypassWin11Nro: boolean;
+  menuLanguage?: 'tr_TR' | 'en_US';
   volumeLabel?: string;
 }
 
@@ -694,6 +695,7 @@ export async function installVentoyToDrives(
             control: [
               { VTOY_WIN11_BYPASS_CHECK: options.bypassWin11Check ? '1' : '0' },
               { VTOY_WIN11_BYPASS_NRO: options.bypassWin11Nro ? '1' : '0' },
+              { VTOY_MENU_LANGUAGE: options.menuLanguage === 'en_US' ? 'en_US' : 'tr_TR' },
             ],
           };
           fs.writeFileSync(path.join(ventoyJsonDir, 'ventoy.json'), JSON.stringify(cfg, null, 2), 'utf8');
@@ -1843,6 +1845,11 @@ export async function downloadDirectIsoUrl(
   }
 }
 
+export interface VentoyMenuAlias {
+  image: string;
+  alias: string;
+}
+
 export interface VentoyConfigOptions {
   menuLanguage: 'tr_TR' | 'en_US';
   bypassWin11Check: boolean;
@@ -1854,7 +1861,14 @@ export interface VentoyConfigOptions {
   displayMode: 'GUI' | 'CLI';
   gfxMode: '1920x1080' | '1280x720' | '1024x768' | 'max';
   menuTitle: string;
+  subtitleText: string;
+  bgColor: string;
+  titleColor: string;
+  accentColor: string;
+  itemColor: string;
+  selectedItemColor: string;
   backgroundImagePath: string;
+  menuAliases: VentoyMenuAlias[];
 }
 
 const DEFAULT_VENTOY_CONFIG: VentoyConfigOptions = {
@@ -1867,19 +1881,86 @@ const DEFAULT_VENTOY_CONFIG: VentoyConfigOptions = {
   defaultImage: '',
   displayMode: 'GUI',
   gfxMode: '1920x1080',
-  menuTitle: '',
+  menuTitle: 'System Manager Pro Boot',
+  subtitleText: 'Multi-Boot Kurulum Menüsü',
+  bgColor: '#0f172a',
+  titleColor: '#e2e8f0',
+  accentColor: '#38bdf8',
+  itemColor: '#cbd5e1',
+  selectedItemColor: '#ffffff',
   backgroundImagePath: '',
+  menuAliases: [],
 };
+
+function getVentoyPresetPath(): string {
+  return path.join(app.getPath('userData'), 'ventoy-preset.json');
+}
+
+function sanitizeHexColor(raw: unknown, fallback: string): string {
+  const s = String(raw || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
+}
+
+export async function loadVentoyPreset(): Promise<VentoyConfigOptions> {
+  try {
+    const p = getVentoyPresetPath();
+    if (fs.existsSync(p)) {
+      const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as Partial<VentoyConfigOptions>;
+      return {
+        ...DEFAULT_VENTOY_CONFIG,
+        ...parsed,
+        bgColor: sanitizeHexColor(parsed.bgColor, DEFAULT_VENTOY_CONFIG.bgColor),
+        titleColor: sanitizeHexColor(parsed.titleColor, DEFAULT_VENTOY_CONFIG.titleColor),
+        accentColor: sanitizeHexColor(parsed.accentColor, DEFAULT_VENTOY_CONFIG.accentColor),
+        itemColor: sanitizeHexColor(parsed.itemColor, DEFAULT_VENTOY_CONFIG.itemColor),
+        selectedItemColor: sanitizeHexColor(parsed.selectedItemColor, DEFAULT_VENTOY_CONFIG.selectedItemColor),
+        menuAliases: Array.isArray(parsed.menuAliases) ? parsed.menuAliases : [],
+      };
+    }
+  } catch {}
+  return { ...DEFAULT_VENTOY_CONFIG };
+}
+
+export async function listUsbIsos(driveLetter: string): Promise<string[]> {
+  const clean = String(driveLetter || '').trim().replace(/[\\/]+$/, '').toUpperCase();
+  if (!/^[A-Z]:$/.test(clean) || !fs.existsSync(`${clean}\\`)) return [];
+  const results: string[] = [];
+  const root = `${clean}\\`;
+  const walk = (dir: string, depth: number) => {
+    if (depth > 3) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('$') || entry.name === 'System Volume Information' || entry.name.toLowerCase() === 'ventoy') {
+        continue;
+      }
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (/\.(iso|img|wim|efi|vhd|vhdx)$/i.test(entry.name)) {
+        const rel = '/' + path.relative(root, full).replace(/\\/g, '/');
+        results.push(rel);
+      }
+    }
+  };
+  walk(root, 0);
+  return results.sort((a, b) => a.localeCompare(b));
+}
 
 export async function readVentoyConfig(driveLetter: string): Promise<VentoyConfigOptions> {
   const clean = String(driveLetter || '').trim().replace(/[\\/]+$/, '').toUpperCase();
-  if (!/^[A-Z]:$/.test(clean)) return { ...DEFAULT_VENTOY_CONFIG };
+  if (!/^[A-Z]:$/.test(clean)) return loadVentoyPreset();
   const jsonPath = path.join(`${clean}\\`, 'ventoy', 'ventoy.json');
   try {
-    if (!fs.existsSync(jsonPath)) return { ...DEFAULT_VENTOY_CONFIG };
+    if (!fs.existsSync(jsonPath)) return loadVentoyPreset();
     const raw = JSON.parse(fs.readFileSync(jsonPath, 'utf8')) as {
       control?: Array<Record<string, string>>;
       theme?: Record<string, unknown>;
+      menu_alias?: Array<{ image?: string; alias?: string }>;
     };
     const ctrlMap = new Map<string, string>();
     for (const entry of Array.isArray(raw.control) ? raw.control : []) {
@@ -1896,12 +1977,32 @@ export async function readVentoyConfig(driveLetter: string): Promise<VentoyConfi
     const dmRaw = String(theme.display_mode || 'GUI').toUpperCase();
     const langRaw = ctrlMap.get('VTOY_MENU_LANGUAGE') || 'tr_TR';
 
-    let menuTitle = '';
+    let menuTitle = DEFAULT_VENTOY_CONFIG.menuTitle;
+    let subtitleText = DEFAULT_VENTOY_CONFIG.subtitleText;
+    let bgColor = DEFAULT_VENTOY_CONFIG.bgColor;
+    let titleColor = DEFAULT_VENTOY_CONFIG.titleColor;
+    let accentColor = DEFAULT_VENTOY_CONFIG.accentColor;
+    let itemColor = DEFAULT_VENTOY_CONFIG.itemColor;
+    let selectedItemColor = DEFAULT_VENTOY_CONFIG.selectedItemColor;
+
     const themeTxtPath = path.join(`${clean}\\`, 'ventoy', 'theme', 'theme.txt');
     if (fs.existsSync(themeTxtPath)) {
       const txt = fs.readFileSync(themeTxtPath, 'utf8');
-      const m = txt.match(/title-text:\s*"([^"]*)"/);
-      if (m) menuTitle = m[1];
+      const mTitle = txt.match(/title-text:\s*"([^"]*)"/);
+      if (mTitle) menuTitle = mTitle[1];
+      const mTitleCol = txt.match(/title-color:\s*"(#[0-9a-fA-F]{6})"/);
+      if (mTitleCol) titleColor = mTitleCol[1].toLowerCase();
+      const mBg = txt.match(/desktop-color:\s*"(#[0-9a-fA-F]{6})"/);
+      if (mBg) bgColor = mBg[1].toLowerCase();
+      const mItem = txt.match(/item_color\s*=\s*"(#[0-9a-fA-F]{6})"/);
+      if (mItem) itemColor = mItem[1].toLowerCase();
+      const mSel = txt.match(/selected_item_color\s*=\s*"(#[0-9a-fA-F]{6})"/);
+      if (mSel) selectedItemColor = mSel[1].toLowerCase();
+      const mSub = txt.match(/top\s*=\s*8%[\s\S]*?color\s*=\s*"(#[0-9a-fA-F]{6})"[\s\S]*?text\s*=\s*"([^"]*)"/);
+      if (mSub) {
+        accentColor = mSub[1].toLowerCase();
+        subtitleText = mSub[2];
+      }
     }
 
     let backgroundImagePath = '';
@@ -1916,6 +2017,10 @@ export async function readVentoyConfig(driveLetter: string): Promise<VentoyConfi
       }
     }
 
+    const menuAliases: VentoyMenuAlias[] = (Array.isArray(raw.menu_alias) ? raw.menu_alias : [])
+      .filter((a) => a && typeof a.image === 'string' && typeof a.alias === 'string')
+      .map((a) => ({ image: String(a.image), alias: String(a.alias) }));
+
     return {
       menuLanguage: langRaw === 'en_US' ? 'en_US' : 'tr_TR',
       bypassWin11Check: (ctrlMap.get('VTOY_WIN11_BYPASS_CHECK') ?? '1') === '1',
@@ -1927,10 +2032,17 @@ export async function readVentoyConfig(driveLetter: string): Promise<VentoyConfi
       displayMode: dmRaw === 'CLI' ? 'CLI' : 'GUI',
       gfxMode,
       menuTitle,
+      subtitleText,
+      bgColor,
+      titleColor,
+      accentColor,
+      itemColor,
+      selectedItemColor,
       backgroundImagePath,
+      menuAliases,
     };
   } catch {
-    return { ...DEFAULT_VENTOY_CONFIG };
+    return loadVentoyPreset();
   }
 }
 
@@ -1939,6 +2051,32 @@ export async function saveVentoyConfig(
   cfg: VentoyConfigOptions
 ): Promise<{ success: boolean; savedDrives: string[]; error?: string }> {
   const savedDrives: string[] = [];
+  const bgColor = sanitizeHexColor(cfg.bgColor, DEFAULT_VENTOY_CONFIG.bgColor);
+  const titleColor = sanitizeHexColor(cfg.titleColor, DEFAULT_VENTOY_CONFIG.titleColor);
+  const accentColor = sanitizeHexColor(cfg.accentColor, DEFAULT_VENTOY_CONFIG.accentColor);
+  const itemColor = sanitizeHexColor(cfg.itemColor, DEFAULT_VENTOY_CONFIG.itemColor);
+  const selectedItemColor = sanitizeHexColor(cfg.selectedItemColor, DEFAULT_VENTOY_CONFIG.selectedItemColor);
+
+  // Mirror preset inside the app's userData folder so settings persist even without a USB inserted
+  try {
+    fs.writeFileSync(
+      getVentoyPresetPath(),
+      JSON.stringify(
+        {
+          ...cfg,
+          bgColor,
+          titleColor,
+          accentColor,
+          itemColor,
+          selectedItemColor,
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+  } catch {}
+
   const cleanLetters = Array.from(
     new Set(
       (Array.isArray(driveLetters) ? driveLetters : [])
@@ -1983,49 +2121,74 @@ export async function saveVentoyConfig(
       };
 
       const hasBg = Boolean(cfg.backgroundImagePath && fs.existsSync(cfg.backgroundImagePath));
-      const hasTitle = Boolean(cfg.menuTitle && cfg.menuTitle.trim());
-      if (hasBg || hasTitle) {
-        const themeDir = path.join(ventoyDir, 'theme');
-        fs.mkdirSync(themeDir, { recursive: true });
-        let bgFileName = '';
-        if (hasBg) {
-          const ext = (path.extname(cfg.backgroundImagePath).replace('.', '').toLowerCase() || 'png');
-          const safeExt = ext === 'jpg' || ext === 'jpeg' ? 'jpg' : 'png';
-          bgFileName = `bg.${safeExt}`;
-          const destBg = path.join(themeDir, bgFileName);
-          if (path.resolve(cfg.backgroundImagePath) !== path.resolve(destBg)) {
-            fs.copyFileSync(cfg.backgroundImagePath, destBg);
-          }
+      const themeDir = path.join(ventoyDir, 'theme');
+      fs.mkdirSync(themeDir, { recursive: true });
+      let bgFileName = '';
+      if (hasBg) {
+        const ext = path.extname(cfg.backgroundImagePath).replace('.', '').toLowerCase() || 'png';
+        const safeExt = ext === 'jpg' || ext === 'jpeg' ? 'jpg' : 'png';
+        bgFileName = `bg.${safeExt}`;
+        const destBg = path.join(themeDir, bgFileName);
+        if (path.resolve(cfg.backgroundImagePath) !== path.resolve(destBg)) {
+          fs.copyFileSync(cfg.backgroundImagePath, destBg);
         }
-        const safeTitle = (cfg.menuTitle || 'Ventoy Boot').replace(/"/g, '').trim();
-        const themeTxt = [
-          `title-text: "${safeTitle}"`,
-          `title-color: "#e2e8f0"`,
-          bgFileName ? `desktop-image: "${bgFileName}"` : `desktop-color: "#0f172a"`,
-          `+ boot_menu {`,
-          `    left = 15%`,
-          `    top = 25%`,
-          `    width = 70%`,
-          `    height = 55%`,
-          `    item_color = "#cbd5e1"`,
-          `    selected_item_color = "#ffffff"`,
-          `    item_height = 32`,
-          `    item_spacing = 6`,
-          `}`,
+      }
+      const safeTitle = (cfg.menuTitle || 'System Manager Pro Boot').replace(/"/g, '').trim();
+      const safeSubtitle = (cfg.subtitleText || '').replace(/"/g, '').trim();
+      const themeLines = [
+        `title-text: "${safeTitle}"`,
+        `title-color: "${titleColor}"`,
+        bgFileName ? `desktop-image: "${bgFileName}"` : `desktop-color: "${bgColor}"`,
+      ];
+      if (safeSubtitle) {
+        themeLines.push(
+          ``,
           `+ label {`,
           `    left = 0%`,
-          `    top = 92%`,
+          `    top = 8%`,
           `    width = 100%`,
           `    align = "center"`,
-          `    color = "#94a3b8"`,
-          `    text = "@VTOY_HOTKEY_TIP@"`,
-          `}`,
-        ].join('\n');
-        fs.writeFileSync(path.join(themeDir, 'theme.txt'), themeTxt, 'utf8');
-        themeObj.file = '/ventoy/theme/theme.txt';
+          `    color = "${accentColor}"`,
+          `    text = "${safeSubtitle}"`,
+          `}`
+        );
       }
+      themeLines.push(
+        ``,
+        `+ boot_menu {`,
+        `    left = 15%`,
+        `    top = 22%`,
+        `    width = 70%`,
+        `    height = 58%`,
+        `    item_color = "${itemColor}"`,
+        `    selected_item_color = "${selectedItemColor}"`,
+        `    item_height = 32`,
+        `    item_spacing = 6`,
+        `}`,
+        ``,
+        `+ label {`,
+        `    left = 0%`,
+        `    top = 92%`,
+        `    width = 100%`,
+        `    align = "center"`,
+        `    color = "${accentColor}"`,
+        `    text = "@VTOY_HOTKEY_TIP@"`,
+        `}`
+      );
+      fs.writeFileSync(path.join(themeDir, 'theme.txt'), themeLines.join('\n'), 'utf8');
+      themeObj.file = '/ventoy/theme/theme.txt';
 
-      const payload = { control, theme: themeObj };
+      const cleanAliases = (Array.isArray(cfg.menuAliases) ? cfg.menuAliases : [])
+        .filter((a) => a && a.image.trim() && a.alias.trim())
+        .map((a) => ({
+          image: a.image.trim().startsWith('/') ? a.image.trim() : `/${a.image.trim()}`,
+          alias: a.alias.trim(),
+        }));
+
+      const payload: Record<string, unknown> = { control, theme: themeObj };
+      if (cleanAliases.length > 0) {
+        payload.menu_alias = cleanAliases;
+      }
       fs.writeFileSync(path.join(ventoyDir, 'ventoy.json'), JSON.stringify(payload, null, 2), 'utf8');
       savedDrives.push(letter);
     }

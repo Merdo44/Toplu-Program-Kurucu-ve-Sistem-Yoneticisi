@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Layers,
+  Loader2,
   Minus,
   Moon,
   ShieldAlert,
@@ -13,22 +14,29 @@ import {
   X,
   ListChecks,
 } from 'lucide-react';
-import { AppUpdateInfo } from '../types/smp';
 import { useApp } from '../context/AppContext';
 import { translate } from '../i18n/translations';
 
 export const TitleBar: React.FC<{ onOpenPalette?: () => void }> = ({ onOpenPalette }) => {
-  const { settings, updateSettings, telemetry, queue, isQueueOpen, setQueueOpen, setActivePage, pushToast } = useApp();
+  const {
+    settings,
+    updateSettings,
+    telemetry,
+    queue,
+    isQueueOpen,
+    setQueueOpen,
+    setActivePage,
+    pushToast,
+    releasesReport,
+    downloadingUpdate,
+    updateDownloadProgress,
+  } = useApp();
   const lang = settings.language || 'tr';
   const [isMax, setIsMax] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
 
   useEffect(() => {
     if (!window.smp) return;
     window.smp.window.isMaximized().then(setIsMax);
-    window.smp.app?.checkUpdate().then((info) => {
-      if (info?.hasUpdate) setUpdateInfo(info);
-    }).catch(() => {});
     return window.smp.window.onMaximizeChanged(setIsMax);
   }, []);
 
@@ -49,15 +57,18 @@ export const TitleBar: React.FC<{ onOpenPalette?: () => void }> = ({ onOpenPalet
             System Manager Pro
           </span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20">
-            v5.8.2
+            v5.9.0
           </span>
-          {updateInfo?.hasUpdate && (
+          {releasesReport?.hasUpdate && (
             <button
               onClick={() => setActivePage('settings')}
               title="Ayarlar > Sürüm & Güncelleme Merkezi'ni aç"
-              className="titlebar-no-drag text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition"
+              className="titlebar-no-drag inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition"
             >
-              v{updateInfo.latestVersion} Mevcut ↗
+              {downloadingUpdate && <Loader2 className="w-2.5 h-2.5 animate-spin" />}
+              {downloadingUpdate
+                ? `v${releasesReport.latestVersion} (%${updateDownloadProgress?.percent ?? 0})`
+                : `v${releasesReport.latestVersion} Mevcut ↗`}
             </button>
           )}
         </div>

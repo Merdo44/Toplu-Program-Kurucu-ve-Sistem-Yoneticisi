@@ -418,7 +418,7 @@ export const OptimizerPage: React.FC = () => {
           <div className="glass-card rounded-2xl p-4 mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
             <div className="space-y-1">
               <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-                Ekran Kapanma (Priz)
+                {profile?.formFactor === 'laptop' ? 'Ekran Kapanma (Priz)' : 'Ekran Kapanma'}
               </label>
               <select
                 value={state.powerCustom.screenTimeoutMin}
@@ -439,7 +439,7 @@ export const OptimizerPage: React.FC = () => {
 
             <div className="space-y-1">
               <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-                Uyku Modu (Priz)
+                {profile?.formFactor === 'laptop' ? 'Uyku Modu (Priz)' : 'Uyku Modu'}
               </label>
               <select
                 value={state.powerCustom.sleepTimeoutMin}
@@ -566,13 +566,12 @@ export const OptimizerPage: React.FC = () => {
             <strong>Shader Cache nedir?</strong> Oyunların daha hızlı açılması için ekran kartı sürücüsünün önceden derlediği gölgelendirici dosyalarıdır. Temizlemek bozuk/eski önbellek kaynaklı oyun takılmalarını azaltır ve disk alanı açar (oyunlar ilk açılışta taze önbellek oluşturur).
           </p>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {[
               { label: 'Sıcaklık', value: `${state.nvidia.tempC} °C` },
               { label: 'Fan Hızı', value: `%${state.nvidia.fanPercent}` },
               { label: 'VRAM', value: `${(state.nvidia.vramUsedMb / 1024).toFixed(1)} / ${(state.nvidia.vramTotalMb / 1024).toFixed(0)} GB` },
               { label: 'Güç Tüketimi', value: `${state.nvidia.powerWatts} W` },
-              { label: 'Güç Durumu', value: state.nvidia.pState },
             ].map((m) => (
               <div key={m.label} className="rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-[var(--border-subtle)] px-3 py-2">
                 <div className="text-[10px] text-[var(--text-muted)]">{m.label}</div>
@@ -629,7 +628,7 @@ export const OptimizerPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
                     Güç Yönetimi Modu
@@ -675,42 +674,7 @@ export const OptimizerPage: React.FC = () => {
                   >
                     <option value="off" className="bg-slate-900 text-white">Kapalı</option>
                     <option value="on" className="bg-slate-900 text-white">Açık (1 Kare)</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
-                    Düşey Senkronizasyon (V-Sync)
-                  </label>
-                  <select
-                    disabled={busyNv3D}
-                    value={state.nvidia.settings3d.vsync}
-                    onChange={(e) => handleSetNv3D({ vsync: e.target.value as Nvidia3DSettings['vsync'] })}
-                    className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
-                  >
-                    <option value="app" className="bg-slate-900 text-white">3D Uygulama Kararı</option>
-                    <option value="off" className="bg-slate-900 text-white">Kapalı</option>
-                    <option value="on" className="bg-slate-900 text-white">Açık</option>
-                    <option value="fast" className="bg-slate-900 text-white">Hızlı (Fast)</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
-                    Maksimum Kare Hızı
-                  </label>
-                  <select
-                    disabled={busyNv3D}
-                    value={state.nvidia.settings3d.maxFps}
-                    onChange={(e) => handleSetNv3D({ maxFps: Number(e.target.value) })}
-                    className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
-                  >
-                    <option value={0} className="bg-slate-900 text-white">Sınırsız (Kapalı)</option>
-                    <option value={60} className="bg-slate-900 text-white">60 FPS</option>
-                    <option value={144} className="bg-slate-900 text-white">144 FPS</option>
-                    <option value={165} className="bg-slate-900 text-white">165 FPS</option>
-                    <option value={180} className="bg-slate-900 text-white">180 FPS</option>
-                    <option value={240} className="bg-slate-900 text-white">240 FPS</option>
+                    <option value="ultra" className="bg-slate-900 text-white">Ultra (Boost)</option>
                   </select>
                 </div>
               </div>

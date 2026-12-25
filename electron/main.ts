@@ -110,6 +110,8 @@ import {
   openMicrosoftMct,
   openVentoyJson,
   pauseIsoDownload,
+  listUsbIsos,
+  loadVentoyPreset,
   readVentoyConfig,
   repairUsbDrive,
   saveVentoyConfig,
@@ -820,6 +822,8 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('usb:openMct', (_e, osVersion: 'win11' | 'win10') => openMicrosoftMct(osVersion));
   ipcMain.handle('usb:readVentoyConfig', (_e, driveLetter: string) => readVentoyConfig(driveLetter));
+  ipcMain.handle('usb:loadVentoyPreset', () => loadVentoyPreset());
+  ipcMain.handle('usb:listUsbIsos', (_e, driveLetter: string) => listUsbIsos(driveLetter));
   ipcMain.handle('usb:saveVentoyConfig', (_e, driveLetters: string[], cfg: VentoyConfigOptions) =>
     saveVentoyConfig(driveLetters, cfg)
   );

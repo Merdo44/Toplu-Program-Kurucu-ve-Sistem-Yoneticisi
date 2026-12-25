@@ -209,6 +209,8 @@ const api = {
       ipcRenderer.invoke('usb:openOsPage', osVersion),
     openMct: (osVersion: 'win11' | 'win10') => ipcRenderer.invoke('usb:openMct', osVersion),
     readVentoyConfig: (driveLetter: string) => ipcRenderer.invoke('usb:readVentoyConfig', driveLetter),
+    loadVentoyPreset: () => ipcRenderer.invoke('usb:loadVentoyPreset'),
+    listUsbIsos: (driveLetter: string) => ipcRenderer.invoke('usb:listUsbIsos', driveLetter),
     saveVentoyConfig: (driveLetters: string[], cfg: unknown) =>
       ipcRenderer.invoke('usb:saveVentoyConfig', driveLetters, cfg),
     openVentoyJson: (driveLetter: string) => ipcRenderer.invoke('usb:openVentoyJson', driveLetter),

@@ -39,13 +39,28 @@ function getMonogram(name: string): { letters: string; gradient: string } {
   return { letters, gradient };
 }
 
+const KNOWN_LOCAL_LOGO_FALLBACKS: Array<{ match: string; localLogo: string }> = [
+  { match: 'realtek', localLogo: '2379.TW-3cbb6e43.png' },
+];
+
 const KNOWN_DOMAIN_FALLBACKS: Array<{ match: string; domain: string }> = [
+  { match: 'realtek', domain: 'realtek.com' },
   { match: 'ffmpeg', domain: 'ffmpeg.org' },
   { match: 'file converter', domain: 'file-converter.org' },
   { match: 'ea sports fc', domain: 'ea.com' },
   { match: 'gametranslator', domain: 'github.com' },
   { match: 'yt-dlp', domain: 'github.com' },
 ];
+
+function findLocalLogoFallback(name: string): string | null {
+  const lower = name.toLowerCase();
+  for (const entry of KNOWN_LOCAL_LOGO_FALLBACKS) {
+    if (lower.includes(entry.match)) {
+      return `app-logo://${encodeURIComponent(entry.localLogo)}`;
+    }
+  }
+  return null;
+}
 
 function findFallbackDomain(name: string): string | null {
   const lower = name.toLowerCase();
@@ -129,12 +144,16 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
 
     const monogram = useMemo(() => getMonogram(name), [name]);
 
-    const catalogCandidates = useMemo(() => {
+    const localLogoSrc = useMemo(() => {
+      if (matchedApp?.localLogo) {
+        return `app-logo://${encodeURIComponent(matchedApp.localLogo)}`;
+      }
+      return findLocalLogoFallback(name);
+    }, [matchedApp, name]);
+
+    const remoteCandidates = useMemo(() => {
       if (!matchedApp) return [];
       const list: string[] = [];
-      if (matchedApp.localLogo) {
-        list.push(`app-logo://${encodeURIComponent(matchedApp.localLogo)}`);
-      }
       if (matchedApp.iconUrl && /^https?:\/\//i.test(matchedApp.iconUrl)) {
         list.push(matchedApp.iconUrl);
       }
@@ -149,7 +168,8 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
       [matchedApp?.id, iconPath, name]
     );
 
-    const [stage, setStage] = useState(0);
+    const [localFailed, setLocalFailed] = useState(false);
+    const [remoteStage, setRemoteStage] = useState(0);
     const [exeIcon, setExeIcon] = useState<string | null>(() =>
       iconPath && iconCache.has(iconPath) ? (iconCache.get(iconPath) ?? null) : null
     );
@@ -167,7 +187,8 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
 
     // Reset stage when identity changes
     useEffect(() => {
-      setStage(0);
+      setLocalFailed(false);
+      setRemoteStage(0);
       setDomainFallbackFailed(false);
       if (iconPath && iconCache.has(iconPath)) {
         setExeIcon(iconCache.get(iconPath) ?? null);
@@ -178,8 +199,9 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
       }
     }, [cacheKey, iconPath]);
 
-    const resolvedCatalogSrc = stage < catalogCandidates.length ? catalogCandidates[stage] : null;
-    const needExeIcon = !resolvedCatalogSrc && Boolean(iconPath) && !exeAttempted;
+    // Priority: bundled local logo -> real local .exe/.ico icon -> remote catalog URL/favicon -> known domain -> monogram
+    const activeLocalSrc = localLogoSrc && !localFailed ? localLogoSrc : null;
+    const needExeIcon = !activeLocalSrc && Boolean(iconPath) && !exeAttempted;
 
     useEffect(() => {
       if (!needExeIcon || !iconPath) return;
@@ -194,15 +216,21 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
       };
     }, [needExeIcon, iconPath]);
 
+    const activeRemoteSrc =
+      !activeLocalSrc && !exeIcon && (!iconPath || exeAttempted) && remoteStage < remoteCandidates.length
+        ? remoteCandidates[remoteStage]
+        : null;
+
     const resolvedDomainFallback =
-      !resolvedCatalogSrc &&
+      !activeLocalSrc &&
       !exeIcon &&
+      !activeRemoteSrc &&
       (!iconPath || exeAttempted) &&
       !domainFallbackFailed
         ? fallbackDomainUrl
         : null;
 
-    const imgSrc = resolvedCatalogSrc ?? exeIcon ?? resolvedDomainFallback;
+    const imgSrc = activeLocalSrc ?? exeIcon ?? activeRemoteSrc ?? resolvedDomainFallback;
 
     const sizeBox = size === 'sm' ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
     const imgPad = size === 'sm' ? 'p-1' : 'p-1.5';
@@ -228,12 +256,14 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
           src={imgSrc}
           alt={name}
           onError={() => {
-            if (resolvedCatalogSrc) {
-              setStage((s) => s + 1);
+            if (activeLocalSrc) {
+              setLocalFailed(true);
             } else if (exeIcon) {
               if (iconPath) iconCache.set(iconPath, null);
               setExeIcon(null);
               setExeAttempted(true);
+            } else if (activeRemoteSrc) {
+              setRemoteStage((s) => s + 1);
             } else {
               setDomainFallbackFailed(true);
             }

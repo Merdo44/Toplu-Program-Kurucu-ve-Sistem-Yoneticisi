@@ -33,7 +33,7 @@ export const CustomCheckbox: React.FC<CustomCheckboxProps> = ({
         e.stopPropagation();
         if (!disabled) onChange(!checked);
       }}
-      className={`w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center shrink-0 transition-all duration-150 ${
+      className={`w-[18px] h-[18px] min-w-[18px] min-h-[18px] flex-none rounded-[6px] border flex items-center justify-center shrink-0 transition-all duration-150 ${
         disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
       } ${
         checked

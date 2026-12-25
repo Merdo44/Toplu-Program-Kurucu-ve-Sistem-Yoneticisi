@@ -214,11 +214,47 @@ export async function getInstalledPrograms(): Promise<InstalledProgram[]> {
           registryKey = [string]$_.PSPath
         }
       } | Sort-Object displayName -Unique
-    @($list) | ConvertTo-Json -Compress
+
+    # Build Desktop + Start Menu shortcut icon map for apps missing Registry DisplayIcon
+    $shortcutIcons = @{}
+    try {
+      $sh = New-Object -ComObject WScript.Shell
+      $dirs = @(
+        [Environment]::GetFolderPath('Desktop'),
+        [Environment]::GetFolderPath('CommonDesktopDirectory'),
+        [Environment]::GetFolderPath('Programs'),
+        [Environment]::GetFolderPath('CommonPrograms')
+      ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+      foreach ($d in $dirs) {
+        Get-ChildItem -LiteralPath $d -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+          try {
+            $sc = $sh.CreateShortcut($_.FullName)
+            $key = ($_.BaseName -replace '[^a-zA-Z0-9]', '').ToLower()
+            if ($key.Length -ge 2 -and -not $shortcutIcons.ContainsKey($key)) {
+              $iconRaw = if ($sc.IconLocation -and ($sc.IconLocation -notmatch '^,')) { ($sc.IconLocation -split ',')[0].Trim() } else { '' }
+              $target = if ($iconRaw -and (Test-Path -LiteralPath $iconRaw)) { $iconRaw } elseif ($sc.TargetPath -and (Test-Path -LiteralPath $sc.TargetPath)) { $sc.TargetPath } else { '' }
+              if ($target) { $shortcutIcons[$key] = $target }
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+
+    [PSCustomObject]@{ programs = @($list); shortcuts = $shortcutIcons } | ConvertTo-Json -Depth 4 -Compress
   `;
   const res = await runPowerShell(script, { timeoutMs: 25000 });
-  const parsed = parsePsJson<InstalledProgram[] | InstalledProgram | null>(res.stdout, []);
-  const programs = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  const parsed = parsePsJson<{ programs?: InstalledProgram[]; shortcuts?: Record<string, string> } | InstalledProgram[] | null>(res.stdout, null);
+  const programs = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.programs)
+      ? parsed.programs
+      : [];
+  const shortcutMap =
+    parsed && !Array.isArray(parsed) && parsed.shortcuts && typeof parsed.shortcuts === 'object'
+      ? parsed.shortcuts
+      : {};
+
+  const normKey = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]/g, '');
 
   for (const prog of programs) {
     prog.displayIcon = prog.displayIcon || '';
@@ -227,6 +263,23 @@ export async function getInstalledPrograms(): Promise<InstalledProgram[]> {
       prog.installLocation || '',
       prog.uninstallString || ''
     );
+    // Fallback to Desktop / Start Menu shortcut icon when Registry DisplayIcon/exePath is missing or points to uninstaller
+    if (!prog.exePath || isUninstallerExe(prog.exePath)) {
+      const pk = normKey(prog.displayName || '');
+      let hit = shortcutMap[pk];
+      if (!hit && pk.length >= 4) {
+        for (const [sk, target] of Object.entries(shortcutMap)) {
+          if (sk.length >= 4 && (pk.includes(sk) || sk.includes(pk))) {
+            hit = target;
+            break;
+          }
+        }
+      }
+      if (hit) {
+        prog.exePath = hit;
+        if (!prog.displayIcon) prog.displayIcon = hit;
+      }
+    }
   }
 
   // Compute missing folder sizes using fast junction-safe robocopy (including inferred dirs)

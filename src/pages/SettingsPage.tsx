@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -21,7 +21,6 @@ import {
 import {
   ReleaseAssetInfo,
   ReleaseEntry,
-  ReleasesReport,
 } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
@@ -55,44 +54,18 @@ export const SettingsPage: React.FC = () => {
     pauseUpdateDownload,
     resumeUpdateDownload,
     cancelUpdateDownload,
+    releasesReport,
+    loadingReleases,
+    refreshReleases,
   } = useApp();
-  const [releasesReport, setReleasesReport] = useState<ReleasesReport | null>(null);
-  const [loadingReleases, setLoadingReleases] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [expandedTag, setExpandedTag] = useState<string | null>(null);
 
-  const loadReleases = useCallback(
-    async (notify = false) => {
-      if (!window.smp?.app?.releases) return;
-      setLoadingReleases(true);
-      try {
-        const rep = await window.smp.app.releases();
-        setReleasesReport(rep);
-        if (rep.error && notify) {
-          pushToast('Sürüm kontrolü uyarısı', 'warning', rep.error);
-        } else if (notify) {
-          if (rep.hasUpdate) {
-            pushToast(
-              'Yeni sürüm mevcut!',
-              'success',
-              `v${rep.latestVersion} indirilebilir (mevcut: v${rep.currentVersion}).`
-            );
-          } else {
-            pushToast('En güncel sürümü kullanıyorsunuz', 'success', `v${rep.currentVersion}`);
-          }
-        }
-      } catch {
-        if (notify) pushToast('Güncelleme kontrolü başarısız', 'error');
-      } finally {
-        setLoadingReleases(false);
-      }
-    },
-    [pushToast]
-  );
+  const loadReleases = (notify = false) => refreshReleases(notify);
 
   useEffect(() => {
-    loadReleases(false);
-  }, [loadReleases]);
+    refreshReleases(false);
+  }, [refreshReleases]);
 
   const handleDownloadAsset = async (asset: ReleaseAssetInfo) => {
     await startInAppUpdate(asset);
@@ -132,7 +105,7 @@ export const SettingsPage: React.FC = () => {
               <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                 <span>Sürüm & Güncelleme Merkezi</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
-                  v{releasesReport?.currentVersion || '5.8.2'} · {releasesReport?.currentArch || 'x64'}
+                  v{releasesReport?.currentVersion || '5.9.0'} · {releasesReport?.currentArch || 'x64'}
                 </span>
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -714,7 +687,7 @@ export const SettingsPage: React.FC = () => {
       {/* About */}
       <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">System Manager Pro v5.8.2</div>
+          <div className="text-sm font-semibold">System Manager Pro v5.9.0</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
             Electron + React + TypeScript + Tailwind + Framer Motion
           </div>

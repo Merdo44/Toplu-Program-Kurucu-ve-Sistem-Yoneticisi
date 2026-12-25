@@ -386,6 +386,8 @@ export async function downloadAndInstallRelease(
         try {
           const escPath = (p: string) => p.replace(/'/g, "''");
           const currentExe = process.execPath;
+          const oldAppDataDir = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'System Manager Pro');
+          const programFilesExe = 'C:\\Program Files\\System Manager Pro\\System Manager Pro.exe';
           const psFile = path.join(destDir, 'apply-update.ps1');
           const psContent = `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -400,8 +402,27 @@ ${DESKTOP_ICON_CSHARP}
   }
 } catch {}
 
-Start-Sleep -Milliseconds 700
-Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S' -Wait -PassThru | Out-Null
+# Wait for running instance to exit (force stop after ~5s so NSIS never silently fails)
+for ($w = 0; $w -lt 10; $w++) {
+  if (-not (Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue)) { break }
+  Start-Sleep -Milliseconds 500
+}
+Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 500
+
+# Run installer elevated (required for perMachine Program Files install)
+Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S' -Verb RunAs -Wait -PassThru | Out-Null
+
+# Pick newly installed Program Files executable when available
+$targetExe = '${escPath(currentExe)}'
+if (Test-Path -LiteralPath '${escPath(programFilesExe)}') {
+  $targetExe = '${escPath(programFilesExe)}'
+  # Clean legacy per-user v5.7.x copy so auto-updater never loops back to it
+  $legacyDir = '${escPath(oldAppDataDir)}'
+  if ((Test-Path -LiteralPath $legacyDir) -and ($legacyDir -ne (Split-Path -Parent $targetExe))) {
+    Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
 
 if ($saved.Count -gt 0) {
   $names = @($saved | ForEach-Object { [string]$_.name })
@@ -416,8 +437,8 @@ if ($saved.Count -gt 0) {
   }
 }
 
-if (Test-Path -LiteralPath '${escPath(currentExe)}') {
-  Start-Process -FilePath '${escPath(currentExe)}' -Verb RunAs
+if (Test-Path -LiteralPath $targetExe) {
+  Start-Process -FilePath $targetExe -Verb RunAs
 }
 Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContinue
 `;
