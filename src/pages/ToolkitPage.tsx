@@ -143,14 +143,14 @@ export const ToolkitPage: React.FC = () => {
   const [launchingVentoy, setLaunchingVentoy] = useState(false);
   const [isoProgress, setIsoProgress] = useState<IsoCopyProgress | null>(null);
 
-  // Rufus + Ventoy native install options (OS-aware smart presets)
-  type TargetOsPreset = 'win11' | 'win10' | 'win7' | 'winxp' | 'linux';
+  // Rufus + Ventoy native install options (Multi-boot smart profiles + auto NTFS)
+  type TargetOsPreset = 'multi' | 'legacy';
   type UnifiedOsChoice = 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint';
-  const [targetOsPreset, setTargetOsPreset] = useState<TargetOsPreset>('win11');
-  const [ventoyMode, setVentoyMode] = useState<'install' | 'update'>('install');
+  const [targetOsPreset, setTargetOsPreset] = useState<TargetOsPreset>('multi');
+  const [ventoyMode, setVentoyMode] = useState<'install' | 'update'>('update');
   const [volumeLabel, setVolumeLabel] = useState<string>('Ventoy');
   const [partitionStyle, setPartitionStyle] = useState<'GPT' | 'MBR'>('GPT');
-  const [fileSystem, setFileSystem] = useState<'EXFAT' | 'NTFS' | 'FAT32'>('NTFS');
+  const fileSystem = 'NTFS' as const;
   const [secureBoot, setSecureBoot] = useState(true);
   const [nonDestructive, setNonDestructive] = useState(false);
   const [bypassWin11Check, setBypassWin11Check] = useState(true);
@@ -178,57 +178,27 @@ export const ToolkitPage: React.FC = () => {
     {
       label: string;
       partitionStyle: 'GPT' | 'MBR';
-      fileSystem: 'EXFAT' | 'NTFS' | 'FAT32';
       secureBoot: boolean;
       bypassCheck: boolean;
       bypassNro: boolean;
       note: string;
     }
   > = {
-    win11: {
-      label: 'Windows 11',
+    multi: {
+      label: 'Çoklu Sistem (Tümü · Önerilen)',
       partitionStyle: 'GPT',
-      fileSystem: 'NTFS',
       secureBoot: true,
       bypassCheck: true,
       bypassNro: true,
-      note: 'Windows 11 (5+ GB ISO) için GPT (UEFI) + NTFS + Secure Boot önerilir.',
+      note: "Tek USB'de sıfırlamadan Windows 11, 10, 7, XP ve Linux ISO'larını birlikte kullanır. Modern UEFI bilgisayarlarla %100 uyumludur, koruyucu MBR ile çoğu eski BIOS PC'de de çalışır.",
     },
-    win10: {
-      label: 'Windows 10',
-      partitionStyle: 'GPT',
-      fileSystem: 'NTFS',
-      secureBoot: true,
-      bypassCheck: false,
-      bypassNro: false,
-      note: 'Windows 10 (5+ GB ISO) için GPT (UEFI) + NTFS önerilir; çok eski PC\'lerde MBR seçebilirsiniz.',
-    },
-    win7: {
-      label: 'Windows 7',
+    legacy: {
+      label: 'Eski PC / Legacy BIOS (MBR)',
       partitionStyle: 'MBR',
-      fileSystem: 'NTFS',
       secureBoot: false,
-      bypassCheck: false,
-      bypassNro: false,
-      note: 'Windows 7 Secure Boot desteklemez; MBR (Eski BIOS) + NTFS önerilir.',
-    },
-    winxp: {
-      label: 'Windows XP',
-      partitionStyle: 'MBR',
-      fileSystem: 'FAT32',
-      secureBoot: false,
-      bypassCheck: false,
-      bypassNro: false,
-      note: 'Windows XP yalnızca MBR (Eski BIOS) + FAT32/NTFS destekler; UEFI ve Secure Boot kapalı olmalıdır.',
-    },
-    linux: {
-      label: 'Linux',
-      partitionStyle: 'GPT',
-      fileSystem: 'EXFAT',
-      secureBoot: true,
-      bypassCheck: false,
-      bypassNro: false,
-      note: 'Ubuntu / Linux Mint ve çoklu ISO kullanımı için GPT + exFAT önerilir.',
+      bypassCheck: true,
+      bypassNro: true,
+      note: "2012 öncesi UEFI olmayan çok eski BIOS anakartlar dahil en geniş uyumluluğu sağlar; modern UEFI bilgisayarların çoğunu da başlatır (2 TB altı USB'ler için).",
     },
   };
 
@@ -236,7 +206,6 @@ export const ToolkitPage: React.FC = () => {
     const cfg = OS_PRESETS[preset];
     setTargetOsPreset(preset);
     setPartitionStyle(cfg.partitionStyle);
-    setFileSystem(cfg.fileSystem);
     setSecureBoot(cfg.secureBoot);
     setBypassWin11Check(cfg.bypassCheck);
     setBypassWin11Nro(cfg.bypassNro);
@@ -632,8 +601,9 @@ export const ToolkitPage: React.FC = () => {
     });
   };
 
-  const executeInstallVentoy = async (diskNumbers: number[]) => {
+  const executeInstallVentoy = async (diskNumbers: number[], modeOverride?: 'install' | 'update') => {
     if (!window.smp?.usb) return;
+    const effectiveMode = modeOverride ?? ventoyMode;
     setInstallingVentoy(true);
     setLastInstallSuccess(false);
     setVentoyErrorDetail(null);
@@ -641,7 +611,7 @@ export const ToolkitPage: React.FC = () => {
     try {
       const res = await window.smp.usb.installVentoy({
         diskNumbers,
-        mode: ventoyMode,
+        mode: effectiveMode,
         partitionStyle,
         fileSystem,
         secureBoot,
@@ -683,6 +653,29 @@ export const ToolkitPage: React.FC = () => {
       pushToast('USB bellek seçin', 'warning', 'Önce en az bir USB bellek işaretleyin.');
       return;
     }
+    const missingVentoyDrives = usbDrives.filter(
+      (d) => diskNumbers.includes(d.diskNumber) && !d.hasVentoy
+    );
+    if (ventoyMode === 'update' && missingVentoyDrives.length > 0) {
+      const bullets = missingVentoyDrives.map(
+        (d) => `Disk #${d.diskNumber} · ${d.model} (${formatBytes(d.sizeBytes)})`
+      );
+      setConfirmModal({
+        title: "Seçili USB'de Henüz Ventoy Yok",
+        description: nonDestructive
+          ? 'Güncelle yalnızca Ventoy zaten kurulu USB\'lerde çalışır. İlk kurulum için "Yeni Kur" gerekir (Tahribatsız kurulum açık olduğu için dosyalar korunmaya çalışılır).'
+          : 'Güncelle yalnızca Ventoy zaten kurulu USB\'lerde çalışır. İlk kurulum için "Yeni Kur" ile devam edilirse seçili USB bellekteki tüm veriler kalıcı olarak silinir. Dosyaları korumayı denemek için iptal edip "Tahribatsız kurulum" seçeneğini açabilirsiniz.',
+        bullets,
+        confirmLabel: 'Yeni Kur ile Devam Et',
+        tone: 'warning',
+        onConfirm: () => {
+          setConfirmModal(null);
+          setVentoyMode('install');
+          void executeInstallVentoy(diskNumbers, 'install');
+        },
+      });
+      return;
+    }
     if (ventoyMode === 'install' && !nonDestructive) {
       const bullets = usbDrives
         .filter((d) => diskNumbers.includes(d.diskNumber))
@@ -695,7 +688,7 @@ export const ToolkitPage: React.FC = () => {
         tone: 'danger',
         onConfirm: () => {
           setConfirmModal(null);
-          void executeInstallVentoy(diskNumbers);
+          void executeInstallVentoy(diskNumbers, 'install');
         },
       });
       return;
@@ -1159,10 +1152,10 @@ export const ToolkitPage: React.FC = () => {
               <div className="flex flex-col md:flex-row md:items-start justify-start gap-6">
                 <div className="space-y-2">
                   <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                    Hedef İşletim Sistemi (Önerilen Ayarları Otomatik Seçer)
+                    Çoklu Sistem Kurulum Profili (Tek USB&apos;de Tüm İşletim Sistemleri)
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {(['win11', 'win10', 'win7', 'winxp', 'linux'] as const).map((k) => (
+                    {(['multi', 'legacy'] as const).map((k) => (
                       <button
                         key={k}
                         onClick={() => applyOsPreset(k)}
@@ -1189,14 +1182,14 @@ export const ToolkitPage: React.FC = () => {
                     id="usb-volume-label"
                     type="text"
                     value={volumeLabel}
-                    maxLength={fileSystem === 'NTFS' ? 32 : 11}
+                    maxLength={32}
                     disabled={ventoyMode === 'update'}
                     onChange={(e) => setVolumeLabel(e.target.value)}
                     placeholder="Örn: Windows_USB"
                     className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none focus:border-cyan-500/50 disabled:opacity-45"
                   />
                   <span className="text-[10px] text-[var(--text-muted)] block">
-                    {fileSystem === 'NTFS' ? 'En fazla 32 karakter' : 'En fazla 11 karakter (exFAT/FAT32)'}
+                    En fazla 32 karakter (NTFS)
                   </span>
                 </div>
               </div>
@@ -1207,15 +1200,17 @@ export const ToolkitPage: React.FC = () => {
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)]">İşlem Türü</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {([
+                    ['update', 'Güncelle (Önerilen)'],
                     ['install', 'Yeni Kur'],
-                    ['update', 'Güncelle'],
                   ] as const).map(([m, label]) => (
                     <button
                       key={m}
                       onClick={() => setVentoyMode(m)}
                       className={`py-1.5 rounded-lg text-[11px] font-semibold border transition ${
                         ventoyMode === m
-                          ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                          ? m === 'update'
+                            ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
                           : 'glass-card text-[var(--text-secondary)]'
                       }`}
                     >
@@ -1223,14 +1218,29 @@ export const ToolkitPage: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                <div className="space-y-1 text-[10px] leading-snug text-[var(--text-muted)]">
+                  <p className={ventoyMode === 'update' ? 'text-emerald-700 dark:text-emerald-300/90' : ''}>
+                    <strong>Güncelle (Önerilen · Veri Silmez):</strong> USB&apos;de Ventoy zaten kuruluysa kullanılır. ISO&apos;lar ve kişisel belgeler silinmeden yalnızca önyükleme dosyaları güncellenir.
+                  </p>
+                  <p className={ventoyMode === 'install' ? 'text-cyan-700 dark:text-cyan-300/90' : ''}>
+                    <strong>Yeni Kur (İlk Kurulum · Diski Sıfırlar):</strong> Ventoy olmayan USB&apos;ye ilk kez kurar; <em>Tahribatsız kurulum</em> kapalıysa tüm veriler silinir. Bir kez kurulduktan sonra sıfırlamadan istediğiniz kadar Windows/Linux ISO&apos;su ekleyebilirsiniz.
+                  </p>
+                  {ventoyMode === 'update' &&
+                    selectedDisks.size > 0 &&
+                    usbDrives.some((d) => selectedDisks.has(d.diskNumber) && !d.hasVentoy) && (
+                      <p className="text-amber-600 dark:text-amber-400 font-medium">
+                        Seçili USB&apos;de Ventoy algılanmadı; ilk kurulum için sağdaki &quot;Yeni Kur&quot; gerekir.
+                      </p>
+                    )}
+                </div>
               </div>
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Bölümleme Stili</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {([
-                    ['GPT', OS_PRESETS[targetOsPreset].partitionStyle === 'GPT' ? 'GPT (UEFI) ★' : 'GPT (UEFI)'],
-                    ['MBR', OS_PRESETS[targetOsPreset].partitionStyle === 'MBR' ? 'MBR (BIOS) ★' : 'MBR (BIOS)'],
+                    ['GPT', OS_PRESETS[targetOsPreset].partitionStyle === 'GPT' ? 'GPT (UEFI + Legacy) ★' : 'GPT (UEFI + Legacy)'],
+                    ['MBR', OS_PRESETS[targetOsPreset].partitionStyle === 'MBR' ? 'MBR (Eski BIOS + UEFI) ★' : 'MBR (Eski BIOS + UEFI)'],
                   ] as const).map(([ps, label]) => (
                     <button
                       key={ps}
@@ -1247,30 +1257,17 @@ export const ToolkitPage: React.FC = () => {
                   ))}
                 </div>
                 <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                  <strong>{OS_PRESETS[targetOsPreset].label}</strong> için önerilen: <strong>{OS_PRESETS[targetOsPreset].partitionStyle}</strong>
+                  Her iki stil de aynı USB&apos;de Windows 11, 10, 7, XP ve Linux ISO&apos;larını birlikte çalıştırır; yeni ISO eklerken sıfırlamanız gerekmez.
                 </p>
               </div>
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Dosya Sistemi</div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['NTFS', 'EXFAT', 'FAT32'] as const).map((fs) => (
-                    <button
-                      key={fs}
-                      disabled={ventoyMode === 'update'}
-                      onClick={() => setFileSystem(fs)}
-                      className={`py-1.5 rounded-lg text-[11px] font-semibold border transition disabled:opacity-40 ${
-                        fileSystem === fs
-                          ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-700 dark:text-indigo-300'
-                          : 'glass-card text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {OS_PRESETS[targetOsPreset].fileSystem === fs ? `${fs} ★` : fs}
-                    </button>
-                  ))}
+                <div className="py-1.5 px-3 rounded-lg text-[11px] font-semibold border bg-indigo-500/20 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 text-center">
+                  NTFS · Otomatik (Önerilen)
                 </div>
                 <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                  <strong>{OS_PRESETS[targetOsPreset].label}</strong> için önerilen: <strong>{OS_PRESETS[targetOsPreset].fileSystem}</strong> (Ventoy belleği kendi biçimlendirir)
+                  Otomatik NTFS kullanılır. 4 GB&apos;den büyük tüm Windows/Linux ISO&apos;larını ve kişisel belgelerinizi aynı USB&apos;de sorunsuz saklar.
                 </p>
               </div>
             </div>

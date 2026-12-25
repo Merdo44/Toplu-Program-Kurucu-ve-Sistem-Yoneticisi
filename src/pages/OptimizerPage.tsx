@@ -97,7 +97,11 @@ export const OptimizerPage: React.FC = () => {
               }
             : prev
         );
-        pushToast(toastLabel || 'NVIDIA 3D ayarı uygulandı', 'success');
+        if (res.error) {
+          pushToast('Kısmi olarak uygulandı', 'warning', res.error);
+        } else {
+          pushToast(toastLabel || 'NVIDIA 3D ayarı uygulandı', 'success');
+        }
       } else {
         pushToast('NVIDIA 3D ayarı uygulanamadı', 'warning', res?.error);
       }

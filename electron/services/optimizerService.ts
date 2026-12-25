@@ -197,13 +197,14 @@ public class SmpNvDrs {
             uint tex = ReadOne(getSet, sess, prof, 0x00CE2691, 0);
             uint vsync = ReadOne(getSet, sess, prof, 0x00A879CF, 0x96861077);
             uint prer = ReadOne(getSet, sess, prof, 0x007BA09E, 0);
+            uint ullEn = ReadOne(getSet, sess, prof, 0x10835000, 0);
             uint ull = ReadOne(getSet, sess, prof, 0x0005F543, 0);
             uint fps = ReadOne(getSet, sess, prof, 0x10835002, 0);
-            return String.Format("{{\\"power\\":{0},\\"tex\\":{1},\\"vsync\\":{2},\\"prer\\":{3},\\"ull\\":{4},\\"fps\\":{5}}}", power, tex, vsync, prer, ull, fps);
+            return String.Format("{{\\"power\\":{0},\\"tex\\":{1},\\"vsync\\":{2},\\"prer\\":{3},\\"ullEn\\":{4},\\"ull\\":{5},\\"fps\\":{6}}}", power, tex, vsync, prer, ullEn, ull, fps);
         } finally { GetFn<DestroySessionDel>(0xDAD9CFF8)(sess); }
     }
 
-    public static string WriteValues(int hasPower, uint power, int hasTex, uint tex, int hasVsync, uint vsync, int hasPrer, uint prer, int hasUll, uint ull, int hasFps, uint fps) {
+    public static string WriteValues(int hasPower, uint power, int hasTex, uint tex, int hasVsync, uint vsync, int hasPrer, uint prer, int hasUll, uint ullEn, uint ull, int hasFps, uint fps) {
         var init = GetFn<InitDel>(0x0150E828);
         if (init == null || init() != 0) return "ERR:INIT";
         IntPtr sess;
@@ -217,10 +218,17 @@ public class SmpNvDrs {
             if (hasTex != 0) WriteOne(setSet, sess, prof, 0x00CE2691, tex);
             if (hasVsync != 0) WriteOne(setSet, sess, prof, 0x00A879CF, vsync);
             if (hasPrer != 0) WriteOne(setSet, sess, prof, 0x007BA09E, prer);
-            if (hasUll != 0) WriteOne(setSet, sess, prof, 0x0005F543, ull);
+            int ullEnSt = 0;
+            int ullSt = 0;
+            if (hasUll != 0) {
+                ullEnSt = WriteOne(setSet, sess, prof, 0x10835000, ullEn);
+                ullSt = WriteOne(setSet, sess, prof, 0x0005F543, ull);
+            }
             if (hasFps != 0) WriteOne(setSet, sess, prof, 0x10835002, fps);
             int sv = GetFn<SaveSettingsDel>(0xFCBC7E14)(sess);
-            return sv == 0 ? "OK" : ("ERR:SAVE:" + sv);
+            if (sv != 0) return "ERR:SAVE:" + sv;
+            if (hasUll != 0 && ull == 2 && ullEnSt == -160 && ullSt == -160) return "OK:ULL_UNSUPPORTED";
+            return "OK";
         } finally { GetFn<DestroySessionDel>(0xDAD9CFF8)(sess); }
     }
 }
@@ -250,6 +258,7 @@ function decodeNv3DSettings(raw: {
   tex?: number;
   vsync?: number;
   prer?: number;
+  ullEn?: number;
   ull?: number;
   fps?: number;
 }): Nvidia3DSettings {
@@ -265,7 +274,7 @@ function decodeNv3DSettings(raw: {
       ? 'highQuality'
       : 'quality';
   const lowLatency: Nvidia3DSettings['lowLatency'] =
-    raw.ull === 2 ? 'ultra' : raw.ull === 1 || raw.prer === 1 ? 'on' : 'off';
+    raw.ull === 2 || raw.ullEn === 1 ? 'ultra' : raw.ull === 1 || raw.prer === 1 ? 'on' : 'off';
   const vsVal = (raw.vsync ?? 0) >>> 0;
   const vsync: Nvidia3DSettings['vsync'] =
     vsVal === 0x08416747
@@ -288,6 +297,7 @@ export async function readNvidia3DSettings(): Promise<Nvidia3DSettings | undefin
     tex?: number;
     vsync?: number;
     prer?: number;
+    ullEn?: number;
     ull?: number;
     fps?: number;
   } | null>(out, null);
@@ -323,13 +333,23 @@ export async function setNvidia3DSettings(
   const hasPrer = patch.lowLatency !== undefined ? 1 : 0;
   const prer = patch.lowLatency === 'off' ? 0 : 1;
   const hasUll = patch.lowLatency !== undefined ? 1 : 0;
+  const ullEn = patch.lowLatency === 'ultra' ? 1 : 0;
   const ull = patch.lowLatency === 'ultra' ? 2 : patch.lowLatency === 'on' ? 1 : 0;
   const hasFps = patch.maxFps !== undefined ? 1 : 0;
   const fps = Math.max(0, Math.min(1000, Math.round(patch.maxFps ?? 0)));
 
   const out = await runNvDrsScript(
-    `Write-Output ([SmpNvDrs]::WriteValues(${hasPower}, ${power}u, ${hasTex}, ${tex}u, ${hasVsync}, ${vsync}u, ${hasPrer}, ${prer}u, ${hasUll}, ${ull}u, ${hasFps}, ${fps}u))`
+    `Write-Output ([SmpNvDrs]::WriteValues(${hasPower}, [uint32]${power}, ${hasTex}, [uint32]${tex}, ${hasVsync}, [uint32]${vsync}, ${hasPrer}, [uint32]${prer}, ${hasUll}, [uint32]${ullEn}, [uint32]${ull}, ${hasFps}, [uint32]${fps}))`
   );
+  if (out.includes('OK:ULL_UNSUPPORTED')) {
+    const fresh = await readNvidia3DSettings();
+    return {
+      success: true,
+      settings3d: fresh,
+      error:
+        'Bu NVIDIA sürücüsü Ultra (Boost) NVAPI anahtarını desteklemiyor; Açık (1 Kare) uygulandı. Ultra için NVIDIA App veya Denetim Masası kullanın.',
+    };
+  }
   if (out.includes('OK')) {
     const fresh = await readNvidia3DSettings();
     return { success: true, settings3d: fresh };

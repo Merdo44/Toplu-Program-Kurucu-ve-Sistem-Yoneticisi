@@ -68,6 +68,17 @@ export const DashboardPage: React.FC = () => {
   const upgradableCount = catalog.filter(isAppUpgradable).length;
   const cpuPct = sensors?.cpuUsagePercent ?? telemetry?.cpuUsagePercent ?? 0;
   const ramPct = sensors?.ramUsedPercent ?? telemetry?.ramUsedPercent ?? 0;
+  const ramTotalBytes = sensors?.ramTotalBytes ?? telemetry?.ramTotalBytes ?? 0;
+  const ramUsedBytes = sensors?.ramUsedBytes ?? telemetry?.ramUsedBytes ?? 0;
+  const ramFreeBytes =
+    sensors?.ramFreeBytes ?? telemetry?.ramFreeBytes ?? Math.max(0, ramTotalBytes - ramUsedBytes);
+  const ramFreePct = ramTotalBytes > 0 ? (ramFreeBytes / ramTotalBytes) * 100 : 0;
+  const primaryStick = telemetry?.hardware?.ramSticks?.[0];
+  const ramSpecLabel = primaryStick
+    ? [primaryStick.memoryType, primaryStick.speedMhz ? `${primaryStick.speedMhz} MHz` : '']
+        .filter(Boolean)
+        .join(' · ')
+    : '';
   const gpuUtil = sensors?.gpu?.utilPercent ?? 0;
   const gpuPowerPct =
     sensors?.gpu && sensors.gpu.powerLimitWatts > 0
@@ -211,8 +222,8 @@ export const DashboardPage: React.FC = () => {
               <div className="min-w-0">
                 <div className="text-xs font-bold">Bellek (RAM)</div>
                 <div className="text-[10px] text-[var(--text-muted)] truncate">
-                  {telemetry
-                    ? `${formatBytes(telemetry.ramUsedBytes)} / ${formatBytes(telemetry.ramTotalBytes)}`
+                  {ramTotalBytes > 0
+                    ? `${formatBytes(ramUsedBytes)} / ${formatBytes(ramTotalBytes)}`
                     : '...'}
                 </div>
               </div>
@@ -221,9 +232,9 @@ export const DashboardPage: React.FC = () => {
               <div className="text-xl font-display font-bold text-violet-600 dark:text-violet-400 tabular-nums leading-none">
                 %{Math.round(ramPct)}
               </div>
-              {primaryDisk && (
+              {ramSpecLabel && (
                 <div className="text-[10px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-                  {primaryDisk.drive} %{Math.round(primaryDisk.usedPercent)}
+                  {ramSpecLabel}
                 </div>
               )}
             </div>
@@ -232,22 +243,20 @@ export const DashboardPage: React.FC = () => {
             <div className="flex items-center justify-between text-[11px]">
               <span className="text-[var(--text-secondary)]">Aktif Kullanım</span>
               <span className="font-mono font-semibold tabular-nums">
-                {sensors ? `${(sensors.ramStandbyBytes / 1048576).toFixed(0)} MB Önbellek` : 'Canlı'}
+                {sensors ? `${Math.round(sensors.ramStandbyBytes / 1048576)} MB Önbellek` : 'Canlı'}
               </span>
             </div>
             <MiniMeterBar percent={ramPct} className="bg-gradient-to-r from-violet-500 to-fuchsia-400" />
           </div>
-          {primaryDisk && (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--text-secondary)]">Ana Disk ({primaryDisk.drive})</span>
-                <span className="font-mono font-semibold tabular-nums">
-                  {formatBytes(primaryDisk.freeBytes)} boş
-                </span>
-              </div>
-              <MiniMeterBar percent={primaryDisk.usedPercent} className="bg-gradient-to-r from-cyan-500 to-blue-400" />
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-secondary)]">Kullanılabilir Bellek</span>
+              <span className="font-mono font-semibold tabular-nums">
+                {ramTotalBytes > 0 ? `${formatBytes(ramFreeBytes)} boş` : '—'}
+              </span>
             </div>
-          )}
+            <MiniMeterBar percent={ramFreePct} className="bg-gradient-to-r from-emerald-500 to-teal-400" />
+          </div>
         </button>
       </div>
 
