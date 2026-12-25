@@ -3,6 +3,7 @@ import { app, shell } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { DESKTOP_ICON_CSHARP } from './wingetService';
 
 export interface ReleaseAssetInfo {
   name: string;
@@ -277,15 +278,50 @@ export async function downloadAndInstallRelease(
         status: 'launching',
       });
 
-      // Silent in-place NSIS overwrite + auto-relaunch when packaged on Windows
+      // Silent in-place NSIS overwrite + desktop shortcut position restore + auto-relaunch
       if (isInstaller && process.platform === 'win32' && app.isPackaged) {
         try {
           const escPath = (p: string) => p.replace(/'/g, "''");
           const currentExe = process.execPath;
-          const psScript = `Start-Sleep -Milliseconds 700; $p = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S' -Wait -PassThru; if (Test-Path -LiteralPath '${escPath(currentExe)}') { Start-Process -FilePath '${escPath(currentExe)}' -Verb RunAs }`;
+          const psFile = path.join(destDir, 'apply-update.ps1');
+          const psContent = `
+$ErrorActionPreference = 'SilentlyContinue'
+$saved = @()
+try {
+  Add-Type -TypeDefinition @'
+${DESKTOP_ICON_CSHARP}
+'@ -ErrorAction Stop
+  $allIcons = [DesktopIconHelper]::GetPositions()
+  if ($allIcons) {
+    $saved = @($allIcons | Where-Object { $_.name -like '*System Manager Pro*' })
+  }
+} catch {}
+
+Start-Sleep -Milliseconds 700
+Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S' -Wait -PassThru | Out-Null
+
+if ($saved.Count -gt 0) {
+  $names = @($saved | ForEach-Object { [string]$_.name })
+  $xs = @($saved | ForEach-Object { [int][Math]::Round($_.x) })
+  $ys = @($saved | ForEach-Object { [int][Math]::Round($_.y) })
+  for ($attempt = 0; $attempt -lt 5; $attempt++) {
+    Start-Sleep -Milliseconds 1000
+    try {
+      $restored = [DesktopIconHelper]::SetPositions($names, $xs, $ys)
+      if ($restored -gt 0) { break }
+    } catch {}
+  }
+}
+
+if (Test-Path -LiteralPath '${escPath(currentExe)}') {
+  Start-Process -FilePath '${escPath(currentExe)}' -Verb RunAs
+}
+Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContinue
+`;
+          fs.writeFileSync(psFile, psContent, 'utf8');
           const child = spawn(
             'powershell.exe',
-            ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psScript],
+            ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psFile],
             { detached: true, stdio: 'ignore' }
           );
           child.unref();

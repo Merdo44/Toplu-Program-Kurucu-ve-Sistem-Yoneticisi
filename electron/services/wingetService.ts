@@ -257,7 +257,7 @@ interface DesktopIconPosition {
   y: number;
 }
 
-const DESKTOP_ICON_CSHARP = `
+export const DESKTOP_ICON_CSHARP = `
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -515,13 +515,18 @@ async function restoreDesktopIconPositions(
         Add-Type -TypeDefinition @'
 ${DESKTOP_ICON_CSHARP}
 '@ -ErrorAction Stop
-        $count = [DesktopIconHelper]::SetPositions(@(${namesPs}), @(${xsPs}), @(${ysPs}))
+        $count = 0
+        for ($i = 0; $i -lt 3; $i++) {
+          $count = [DesktopIconHelper]::SetPositions(@(${namesPs}), @(${xsPs}), @(${ysPs}))
+          if ($count -gt 0) { break }
+          Start-Sleep -Milliseconds 900
+        }
         Write-Output "RESTORED:$count"
       } catch {
         Write-Output "RESTORED:0"
       }
     `;
-    const res = await runPowerShell(script, { timeoutMs: 12000 });
+    const res = await runPowerShell(script, { timeoutMs: 15000 });
     const match = res.stdout.match(/RESTORED:(\d+)/);
     return match ? parseInt(match[1], 10) > 0 : false;
   } catch {
