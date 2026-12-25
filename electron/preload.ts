@@ -224,6 +224,7 @@ const api = {
     toggleContextItem: (regPath: string, enabled: boolean) =>
       ipcRenderer.invoke('toolkit:toggleContextItem', regPath, enabled),
     exportHtmlReport: () => ipcRenderer.invoke('toolkit:exportHtmlReport'),
+    biosInfo: () => ipcRenderer.invoke('toolkit:biosInfo'),
     createFullBackup: (includeDrivers: boolean, installedAppIds: string[]) =>
       ipcRenderer.invoke('toolkit:createFullBackup', includeDrivers, installedAppIds),
     restoreFullBackup: () => ipcRenderer.invoke('toolkit:restoreFullBackup'),

@@ -12,6 +12,8 @@ import {
   Play,
   RefreshCw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Thermometer,
   Trash2,
@@ -669,11 +671,16 @@ export const MonitorPage: React.FC = () => {
             </div>
           </div>
 
+          <p className="text-[11px] text-[var(--text-muted)]">
+            Arka planda çalışan uygulamalar ve RAM/CPU kullanımları — dijital imza doğrulaması ile güvenli / bilinmeyen / şüpheli ayrımı yapılır.
+          </p>
+
           <div className="max-h-[460px] overflow-y-auto rounded-xl border border-[var(--border-subtle)]">
             <table className="w-full text-xs text-left">
               <thead className="sticky top-0 bg-[var(--bg-panel)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                 <tr>
                   <th className="py-2 px-3">Uygulama / Süreç</th>
+                  <th className="py-2 px-2">Durum / İmza</th>
                   <th className="py-2 px-2">PID</th>
                   <th className="py-2 px-2 text-right">RAM</th>
                   <th className="py-2 px-2 text-right">CPU (sn)</th>
@@ -692,6 +699,37 @@ export const MonitorPage: React.FC = () => {
                         <div className="text-[10px] text-[var(--text-muted)] truncate">
                           {p.description}
                         </div>
+                      )}
+                    </td>
+                    <td className="py-2 px-2 whitespace-nowrap">
+                      {p.trustLevel === 'system' ? (
+                        <span
+                          title={p.publisher || 'Microsoft Windows'}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-600 dark:text-blue-300"
+                        >
+                          <ShieldCheck className="w-3 h-3" /> Güvenli · Sistem
+                        </span>
+                      ) : p.trustLevel === 'signed' ? (
+                        <span
+                          title={p.publisher || 'Geçerli dijital imza'}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300"
+                        >
+                          <ShieldCheck className="w-3 h-3" /> İmzalı
+                        </span>
+                      ) : p.trustLevel === 'suspicious' ? (
+                        <span
+                          title="Geçici/İndirilenler klasöründen imzasız çalışıyor"
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-300"
+                        >
+                          <ShieldAlert className="w-3 h-3" /> Şüpheli Konum
+                        </span>
+                      ) : (
+                        <span
+                          title="Dijital imza doğrulanamadı"
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-300"
+                        >
+                          Bilinmeyen
+                        </span>
                       )}
                     </td>
                     <td className="py-2 px-2 font-mono text-[var(--text-muted)]">{p.pid}</td>

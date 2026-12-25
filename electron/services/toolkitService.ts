@@ -295,62 +295,117 @@ function escapeHtml(s: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
+export interface BiosInfo {
+  manufacturer: string;
+  product: string;
+  biosVersion: string;
+  biosDate: string;
+  supportUrl: string;
+}
+
+export async function getBiosInfo(): Promise<BiosInfo> {
+  const script = `
+    $ErrorActionPreference = 'SilentlyContinue'
+    $bb = Get-CimInstance Win32_BaseBoard | Select-Object -First 1 Manufacturer,Product
+    $b = Get-CimInstance Win32_BIOS | Select-Object -First 1 SMBIOSBIOSVersion,ReleaseDate
+    [PSCustomObject]@{
+      manufacturer = [string]$bb.Manufacturer
+      product = [string]$bb.Product
+      biosVersion = [string]$b.SMBIOSBIOSVersion
+      biosDate = if ($b.ReleaseDate) { ([datetime]$b.ReleaseDate).ToString('yyyy-MM-dd') } else { '' }
+    } | ConvertTo-Json -Compress
+  `;
+  const res = await runPowerShell(script, { timeoutMs: 10000 });
+  const parsed = parsePsJson<Partial<BiosInfo>>(res.stdout, {});
+  const manufacturer = (parsed.manufacturer || 'Bilinmiyor').trim();
+  const product = (parsed.product || 'Bilinmiyor').trim();
+  const biosVersion = (parsed.biosVersion || '—').trim();
+  const biosDate = (parsed.biosDate || '—').trim();
+  const lower = `${manufacturer} ${product}`.toLowerCase();
+  const q = encodeURIComponent(`${product} BIOS download`);
+  let supportUrl = `https://www.google.com/search?q=${q}`;
+  if (lower.includes('msi') || lower.includes('micro-star')) {
+    supportUrl = `https://www.msi.com/search/${encodeURIComponent(product)}`;
+  } else if (lower.includes('asus')) {
+    supportUrl = `https://www.asus.com/support/download-center/`;
+  } else if (lower.includes('gigabyte')) {
+    supportUrl = `https://www.gigabyte.com/Support/Motherboard`;
+  } else if (lower.includes('asrock')) {
+    supportUrl = `https://www.asrock.com/support/index.asp`;
+  } else if (lower.includes('lenovo')) {
+    supportUrl = `https://pcsupport.lenovo.com/`;
+  } else if (lower.includes('hp') || lower.includes('hewlett')) {
+    supportUrl = `https://support.hp.com/drivers`;
+  } else if (lower.includes('dell')) {
+    supportUrl = `https://www.dell.com/support/home/`;
+  }
+  return { manufacturer, product, biosVersion, biosDate, supportUrl };
+}
+
 export async function generateHtmlSystemReport(
   destPath: string
 ): Promise<{ success: boolean; filePath?: string; error?: string }> {
   try {
-    const [tel, disks, sensors, privacy, drivers] = await Promise.all([
+    const [tel, disks, sensors, privacy, drivers, bios] = await Promise.all([
       getSystemTelemetry(),
       getDiskHealthList(),
       getSensorSnapshot(),
       getPrivacyState(),
       getSystemDrivers(),
+      getBiosInfo(),
     ]);
 
     const fmtGb = (b: number) => `${(b / 1073741824).toFixed(1)} GB`;
     const nowStr = new Date().toLocaleString('tr-TR');
+    const ramModules = Array.isArray(tel.hardware?.ramSticks) ? tel.hardware.ramSticks : [];
+    const topDrivers = drivers.slice(0, 20);
 
     const html = `<!doctype html>
 <html lang="tr">
 <head>
 <meta charset="UTF-8" />
-<title>System Manager Pro — Sistem Raporu</title>
+<title>System Manager Pro v5.9.0 — Detaylı Sistem Raporu</title>
 <style>
   body { font-family: 'Segoe UI', system-ui, sans-serif; background:#0b0f1a; color:#e2e8f0; margin:0; padding:32px; }
-  .wrap { max-width:960px; margin:0 auto; }
+  .wrap { max-width:1040px; margin:0 auto; }
   h1 { margin:0 0 4px; font-size:26px; color:#38bdf8; }
   .sub { color:#94a3b8; font-size:13px; margin-bottom:24px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-bottom:20px; }
-  .card { background:#111827; border:1px solid #1f2937; border-radius:14px; padding:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-bottom:20px; }
+  .card { background:#111827; border:1px solid #1f2937; border-radius:14px; padding:16px; margin-bottom:16px; }
   .card h2 { margin:0 0 10px; font-size:14px; color:#60a5fa; text-transform:uppercase; letter-spacing:.04em; }
   table { width:100%; border-collapse:collapse; font-size:12px; }
   th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #1f2937; }
   th { color:#94a3b8; font-weight:600; }
   .ok { color:#34d399; font-weight:600; }
   .warn { color:#fbbf24; font-weight:600; }
-  @media print { body { background:#fff; color:#111; } .card { background:#f8fafc; border-color:#cbd5e1; } h1, .card h2 { color:#0f172a; } }
+  .mono { font-family: Consolas, monospace; }
+  @media print { body { background:#fff; color:#111; } .card { background:#f8fafc; border-color:#cbd5e1; break-inside:avoid; } h1, .card h2 { color:#0f172a; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>System Manager Pro v5.0.0 — Sistem Raporu</h1>
+  <h1>System Manager Pro v5.9.0 — Detaylı Sistem Raporu</h1>
   <div class="sub">Bilgisayar: <strong>${escapeHtml(tel.hostname)}</strong> · Oluşturulma: ${escapeHtml(nowStr)} · PDF için <strong>Ctrl + P → PDF olarak kaydet</strong></div>
   <div class="grid">
     <div class="card">
-      <h2>İşletim Sistemi & CPU</h2>
+      <h2>İşletim Sistemi & Anakart / BIOS</h2>
       <table>
-        <tr><th>OS</th><td>${escapeHtml(tel.osName)} (${escapeHtml(tel.osBuild)})</td></tr>
+        <tr><th>OS</th><td>${escapeHtml(tel.osName)} (Build ${escapeHtml(tel.osBuild)})</td></tr>
+        <tr><th>Anakart</th><td>${escapeHtml(bios.manufacturer)} ${escapeHtml(bios.product)}</td></tr>
+        <tr><th>BIOS</th><td class="mono">${escapeHtml(bios.biosVersion)} (${escapeHtml(bios.biosDate)})</td></tr>
         <tr><th>İşlemci</th><td>${escapeHtml(sensors.cpuModel)}</td></tr>
-        <tr><th>Çekirdek</th><td>${sensors.cpuPhysicalCores}C / ${sensors.cpuLogicalCores}T · ${sensors.cpuClockMhz} MHz</td></tr>
-        <tr><th>Güç</th><td>${sensors.cpuPowerWatts} W / ${sensors.cpuMaxTdpWatts} W</td></tr>
+        <tr><th>Çekirdek / Saat</th><td>${sensors.cpuPhysicalCores}C / ${sensors.cpuLogicalCores}T · ${sensors.cpuClockMhz} MHz</td></tr>
+        <tr><th>CPU Güç</th><td>${sensors.cpuPowerWatts} W / ${sensors.cpuMaxTdpWatts} W</td></tr>
       </table>
     </div>
     <div class="card">
       <h2>Bellek & Ekran Kartı</h2>
       <table>
         <tr><th>RAM</th><td>${fmtGb(tel.ramUsedBytes)} / ${fmtGb(tel.ramTotalBytes)} (%${tel.ramUsedPercent})</td></tr>
+        <tr><th>RAM Modülleri</th><td>${ramModules.length > 0 ? ramModules.map((m) => `${Math.round(m.capacityBytes / 1073741824)} GB ${m.ddrType} ${m.speedMhz} MHz`).join(' + ') : '—'}</td></tr>
         <tr><th>GPU</th><td>${escapeHtml(sensors.gpu?.name || tel.gpuName)}</td></tr>
-        <tr><th>GPU Sıcaklık</th><td>${sensors.gpu ? `${sensors.gpu.tempC} °C · ${sensors.gpu.powerWatts} W / ${sensors.gpu.powerLimitWatts} W` : '—'}</td></tr>
+        <tr><th>GPU Sıcaklık / Güç</th><td>${sensors.gpu ? `${sensors.gpu.tempC} °C · ${sensors.gpu.powerWatts} W / ${sensors.gpu.powerLimitWatts} W` : '—'}</td></tr>
+        <tr><th>VRAM</th><td>${sensors.gpu ? `${(sensors.gpu.vramUsedMb / 1024).toFixed(1)} / ${(sensors.gpu.vramTotalMb / 1024).toFixed(0)} GB` : '—'}</td></tr>
         <tr><th>Sürücü Sayısı</th><td>${drivers.length} imzalı sürücü</td></tr>
       </table>
     </div>
@@ -359,19 +414,32 @@ export async function generateHtmlSystemReport(
       <table>
         <tr><th>Gizlilik Skoru</th><td class="${privacy.scorePercent >= 60 ? 'ok' : 'warn'}">%${privacy.scorePercent}</td></tr>
         <tr><th>Bağlantı</th><td>${escapeHtml(tel.peripherals?.networkInfo?.connectionType || '—')}</td></tr>
-        <tr><th>IPv4</th><td>${escapeHtml(tel.peripherals?.networkInfo?.ipAddress || '—')}</td></tr>
-        <tr><th>Modem</th><td>${escapeHtml(tel.peripherals?.networkInfo?.gateway || '—')}</td></tr>
+        <tr><th>IPv4</th><td class="mono">${escapeHtml(tel.peripherals?.networkInfo?.ipAddress || '—')}</td></tr>
+        <tr><th>Modem</th><td class="mono">${escapeHtml(tel.peripherals?.networkInfo?.gateway || '—')}</td></tr>
+        <tr><th>Çalışma Süresi</th><td>${Math.floor(tel.uptimeSeconds / 3600)} sa ${Math.floor((tel.uptimeSeconds % 3600) / 60)} dk</td></tr>
       </table>
     </div>
   </div>
   <div class="card">
     <h2>Depolama & S.M.A.R.T. Sağlığı</h2>
     <table>
-      <tr><th>Model</th><th>Harf</th><th>Boyut</th><th>Sağlık</th><th>Sıcaklık</th></tr>
+      <tr><th>Model</th><th>Harf</th><th>Boyut</th><th>Sağlık</th><th>Sıcaklık</th><th>Çalışma Saati</th></tr>
       ${disks
         .map(
           (d) =>
-            `<tr><td>${escapeHtml(d.model)}</td><td>${escapeHtml(d.driveLetters)}</td><td>${escapeHtml(d.sizeGbFormatted)}</td><td class="ok">${d.healthPercent !== null ? `%${d.healthPercent}` : escapeHtml(d.healthLabel)}</td><td>${d.temperatureC !== null ? `${d.temperatureC} °C` : '—'}</td></tr>`
+            `<tr><td>${escapeHtml(d.model)}</td><td>${escapeHtml(d.driveLetters)}</td><td>${escapeHtml(d.sizeGbFormatted)}</td><td class="ok">${d.healthPercent !== null ? `%${d.healthPercent}` : escapeHtml(d.healthLabel)}</td><td>${d.temperatureC !== null ? `${d.temperatureC} °C` : '—'}</td><td class="mono">${d.powerOnHours !== null ? `${d.powerOnHours} sa` : '—'}</td></tr>`
+        )
+        .join('')}
+    </table>
+  </div>
+  <div class="card">
+    <h2>Öne Çıkan Donanım Sürücüleri (İlk ${topDrivers.length} / ${drivers.length})</h2>
+    <table>
+      <tr><th>Cihaz</th><th>Sınıf</th><th>Üretici</th><th>Sürüm</th></tr>
+      ${topDrivers
+        .map(
+          (dr) =>
+            `<tr><td>${escapeHtml(dr.deviceName)}</td><td>${escapeHtml(dr.deviceClass)}</td><td>${escapeHtml(dr.manufacturer)}</td><td class="mono">${escapeHtml(dr.driverVersion)}</td></tr>`
         )
         .join('')}
     </table>
@@ -404,7 +472,7 @@ export async function createFullBackupBundle(
     const privacy = await getPrivacyState();
     const manifest = {
       createdAt: new Date().toISOString(),
-      appVersion: '5.0.0',
+      appVersion: '5.9.0',
       settings,
       installedAppIds,
       privacyToggles: privacy.toggles.map((t) => ({ id: t.id, enabled: t.enabled })),

@@ -646,6 +646,16 @@ export interface ProcessEntry {
   cpuSeconds: number;
   exePath: string;
   description: string;
+  trustLevel?: 'system' | 'signed' | 'unknown' | 'suspicious';
+  publisher?: string;
+}
+
+export interface BiosInfo {
+  manufacturer: string;
+  product: string;
+  biosVersion: string;
+  biosDate: string;
+  supportUrl: string;
 }
 
 export interface RamCleanResult {
@@ -1106,6 +1116,7 @@ declare global {
         setClassicMenu: (enabled: boolean) => Promise<{ success: boolean; error?: string }>;
         toggleContextItem: (regPath: string, enabled: boolean) => Promise<{ success: boolean; error?: string }>;
         exportHtmlReport: () => Promise<{ success: boolean; cancelled?: boolean; filePath?: string; error?: string }>;
+        biosInfo: () => Promise<BiosInfo>;
         createFullBackup: (includeDrivers: boolean, installedAppIds: string[]) => Promise<FullBackupResult & { cancelled?: boolean }>;
         restoreFullBackup: () => Promise<FullRestoreResult & { cancelled?: boolean }>;
         runMaintenance: () => Promise<{ success: boolean; freedBytes: number; ranAt: string }>;

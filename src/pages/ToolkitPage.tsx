@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Sparkles,
   Square,
   Trash2,
   Unlock,
@@ -28,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BiosInfo,
   ContextMenuState,
   DefenderStatus,
   FileLockerEntry,
@@ -53,7 +55,82 @@ export const ToolkitPage: React.FC = () => {
     return `${r} sn`;
   };
   const { pushToast, catalog, isAppInstalled, addManyToQueue, settings, updateSettings, setActivePage } = useApp();
-  const [tab, setTab] = useState<'usb' | 'lock' | 'context' | 'backup'>('usb');
+  const [tab, setTab] = useState<'usb' | 'lock' | 'context' | 'backup' | 'firstSetup'>('usb');
+  const [biosInfo, setBiosInfo] = useState<BiosInfo | null>(null);
+  const [loadingBios, setLoadingBios] = useState(false);
+  const [setupPlan, setSetupPlan] = useState(true);
+  const [setupTweaks, setSetupTweaks] = useState(true);
+  const [setupPrivacy, setSetupPrivacy] = useState(true);
+  const [setupRestorePoint, setSetupRestorePoint] = useState(true);
+  const [setupOpenCatalog, setSetupOpenCatalog] = useState(false);
+  const [runningFirstSetup, setRunningFirstSetup] = useState(false);
+  const [firstSetupLog, setFirstSetupLog] = useState<Array<{ label: string; ok: boolean; detail: string }>>([]);
+
+  useEffect(() => {
+    if (tab !== 'backup' || biosInfo || !window.smp?.toolkit?.biosInfo) return;
+    setLoadingBios(true);
+    window.smp.toolkit
+      .biosInfo()
+      .then(setBiosInfo)
+      .catch(() => {})
+      .finally(() => setLoadingBios(false));
+  }, [tab, biosInfo]);
+
+  const handleRunFirstSetup = async () => {
+    if (!window.smp) return;
+    setRunningFirstSetup(true);
+    const logs: Array<{ label: string; ok: boolean; detail: string }> = [];
+    setFirstSetupLog([]);
+    try {
+      if (setupRestorePoint) {
+        try {
+          const r = await window.smp.network.runRepair('restorePoint');
+          logs.push({ label: 'Sistem Geri Yükleme Noktası', ok: Boolean(r?.success), detail: r?.message || '' });
+        } catch (err) {
+          logs.push({ label: 'Sistem Geri Yükleme Noktası', ok: false, detail: (err as Error).message });
+        }
+        setFirstSetupLog([...logs]);
+      }
+      if (setupPlan) {
+        try {
+          const optState = await window.smp.optimizer.state();
+          const plan = optState?.profile?.recommendedPlan || 'balanced';
+          const r = await window.smp.optimizer.setPowerPlan(plan);
+          logs.push({ label: `Güç Planı (${plan})`, ok: Boolean(r?.success), detail: r?.message || '' });
+        } catch (err) {
+          logs.push({ label: 'Güç Planı', ok: false, detail: (err as Error).message });
+        }
+        setFirstSetupLog([...logs]);
+      }
+      if (setupTweaks) {
+        const tweaks = ['gameMode', 'disableGameDvr', 'disableMouseAccel', 'showFileExtensions', 'disableBingSearch'];
+        let okCount = 0;
+        for (const id of tweaks) {
+          try {
+            const r = await window.smp.optimizer.setTweak(id, true);
+            if (r?.success) okCount++;
+          } catch {}
+        }
+        logs.push({ label: 'Önerilen Performans Ayarları', ok: okCount > 0, detail: `${okCount}/${tweaks.length} ayar uygulandı.` });
+        setFirstSetupLog([...logs]);
+      }
+      if (setupPrivacy) {
+        try {
+          const r = await window.smp.privacy.applyProfile('recommended');
+          logs.push({ label: 'Gizlilik Profili (Önerilen)', ok: r.applied > 0 || r.failed === 0, detail: `${r.applied} uygulandı${r.failed > 0 ? `, ${r.failed} hata` : ''}` });
+        } catch (err) {
+          logs.push({ label: 'Gizlilik Profili', ok: false, detail: (err as Error).message });
+        }
+        setFirstSetupLog([...logs]);
+      }
+      pushToast('İlk kurulum adımları tamamlandı!', 'success', `${logs.filter((l) => l.ok).length}/${logs.length} işlem başarılı.`);
+      if (setupOpenCatalog) {
+        setActivePage('catalog');
+      }
+    } finally {
+      setRunningFirstSetup(false);
+    }
+  };
 
   // USB & Ventoy state
   const [usbDrives, setUsbDrives] = useState<UsbDriveInfo[]>([]);
@@ -920,6 +997,7 @@ export const ToolkitPage: React.FC = () => {
             { id: 'lock', label: 'Kilitli Dosya Çözücü', icon: Lock },
             { id: 'context', label: 'Sağ Tık Menüsü', icon: MenuIcon },
             { id: 'backup', label: 'Rapor & Tam Yedek', icon: Archive },
+            { id: 'firstSetup', label: 'İlk Kurulum', icon: Sparkles },
           ] as const
         ).map((t) => {
           const Icon = t.icon;
@@ -2338,67 +2416,181 @@ export const ToolkitPage: React.FC = () => {
 
       {/* TAB 4: REPORT & FULL BACKUP */}
       {tab === 'backup' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="glass-card rounded-2xl p-5 space-y-3">
-            <div className="text-sm font-bold flex items-center gap-2">
-              <FileText className="w-4 h-4 text-blue-400" />
-              Detaylı Sistem Raporu (HTML / PDF)
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="glass-card rounded-2xl p-5 space-y-3">
+              <div className="text-sm font-bold flex items-center gap-2">
+                <FileText className="w-4 h-4 text-blue-400" />
+                Detaylı Sistem Raporu (HTML / PDF)
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Anakart & BIOS sürümü, CPU/GPU sıcaklık ve güç, RAM modülleri, S.M.A.R.T. disk sağlığı ve çalışma saati, gizlilik skoru, sürücüler ve ağ bilgilerini şık bir HTML raporu olarak kaydeder. Açılan sayfada <strong>Ctrl+P</strong> ile PDF alabilirsiniz.
+              </p>
+              <button
+                onClick={handleExportReport}
+                disabled={busyReport}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-500 to-indigo-600 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
+              >
+                {busyReport ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+                HTML Rapor Oluştur & Aç
+              </button>
             </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              CPU, GPU, RAM, S.M.A.R.T. disk sağlığı, gizlilik skoru, sürücü sayısı ve ağ bilgilerini tek tıkla şık bir HTML raporu olarak kaydeder. Açılan sayfada <strong>Ctrl+P</strong> ile PDF olarak kaydedebilirsiniz.
-            </p>
-            <button
-              onClick={handleExportReport}
-              disabled={busyReport}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-500 to-indigo-600 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
-            >
-              {busyReport ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-              HTML Rapor Oluştur & Aç
-            </button>
+
+            <div className="glass-card rounded-2xl p-5 space-y-3">
+              <div className="text-sm font-bold flex items-center gap-2">
+                <Archive className="w-4 h-4 text-emerald-400" />
+                Format Sonrası Tam Yedekleme Paketi
+              </div>
+              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-3 text-[11px] text-[var(--text-secondary)] space-y-1">
+                <div><strong>1. Format öncesi:</strong> <em>Tam Yedek Al</em> → bir klasör seçin; kurulu uygulama listeniz (<code>winget export</code>), ayarlarınız ve isterseniz sürücüleriniz kaydedilir.</div>
+                <div><strong>2. Format sonrası:</strong> <em>Yedekten Geri Yükle</em> → aynı klasörü seçin; uygulamalarınız kuyruğa eklenir.</div>
+                <div><strong>3. Güncel sürüm:</strong> Eski sürümler değil, WinGet&apos;teki <strong>en güncel sürümler</strong> indirilir.</div>
+              </div>
+              <div
+                role="checkbox"
+                aria-checked={includeDrivers}
+                tabIndex={0}
+                onClick={() => setIncludeDrivers(!includeDrivers)}
+                className="flex items-center gap-2.5 text-xs cursor-pointer select-none"
+              >
+                <CustomCheckbox checked={includeDrivers} tone="emerald" onChange={setIncludeDrivers} />
+                <span>Sürücüleri de yedeğe dahil et (Export-WindowsDriver)</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleFullBackup}
+                  disabled={busyBackup}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
+                >
+                  {busyBackup ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                  Tam Yedek Al
+                </button>
+                <button
+                  onClick={handleFullRestore}
+                  disabled={busyRestore}
+                  className="glass-card px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 hover:border-blue-500/40 disabled:opacity-50"
+                >
+                  {busyRestore ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                  Yedekten Geri Yükle
+                </button>
+              </div>
+              {lastBackupDir && (
+                <div className="text-[10px] font-mono text-emerald-500 truncate">
+                  Son yedek: {lastBackupDir}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="glass-card rounded-2xl p-5 space-y-3">
-            <div className="text-sm font-bold flex items-center gap-2">
-              <Archive className="w-4 h-4 text-emerald-400" />
-              Format Sonrası Tam Yedekleme Paketi
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Kurulu uygulama listenizi (`winget export`), uygulama ayarlarınızı ve gizlilik tercihlerinizi tek klasörde yedekler. İsterseniz sürücüleri de pakete dahil eder.
-            </p>
-            <div
-              role="checkbox"
-              aria-checked={includeDrivers}
-              tabIndex={0}
-              onClick={() => setIncludeDrivers(!includeDrivers)}
-              className="flex items-center gap-2.5 text-xs cursor-pointer select-none"
-            >
-              <CustomCheckbox checked={includeDrivers} tone="emerald" onChange={setIncludeDrivers} />
-              <span>Sürücüleri de yedeğe dahil et (Export-WindowsDriver)</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleFullBackup}
-                disabled={busyBackup}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
-              >
-                {busyBackup ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                Tam Yedek Al
-              </button>
-              <button
-                onClick={handleFullRestore}
-                disabled={busyRestore}
-                className="glass-card px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 hover:border-blue-500/40 disabled:opacity-50"
-              >
-                {busyRestore ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                Yedekten Geri Yükle
-              </button>
-            </div>
-            {lastBackupDir && (
-              <div className="text-[10px] font-mono text-emerald-500 truncate">
-                Son yedek: {lastBackupDir}
+          {/* Motherboard BIOS Helper */}
+          <div className="glass-card rounded-2xl p-5 space-y-3 border border-amber-500/25">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-amber-400" />
+                  Anakart BIOS Güncelleme Yardımcısı
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Anakart modelinizi ve mevcut BIOS sürümünüzü otomatik tespit edip üreticinin resmi indirme sayfasını açar.
+                </p>
               </div>
-            )}
+              {biosInfo?.supportUrl && (
+                <button
+                  type="button"
+                  onClick={() => window.smp?.system.openExternal(biosInfo.supportUrl)}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-amber-500/30 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Resmi BIOS Sayfasını Aç
+                </button>
+              )}
+            </div>
+            {loadingBios ? (
+              <div className="text-xs text-[var(--text-muted)] flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Anakart ve BIOS okunuyor...
+              </div>
+            ) : biosInfo ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-2.5">
+                  <div className="text-[10px] text-[var(--text-muted)]">Anakart Üreticisi</div>
+                  <div className="font-semibold truncate">{biosInfo.manufacturer}</div>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-2.5">
+                  <div className="text-[10px] text-[var(--text-muted)]">Model</div>
+                  <div className="font-semibold truncate">{biosInfo.product}</div>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-2.5">
+                  <div className="text-[10px] text-[var(--text-muted)]">Mevcut BIOS</div>
+                  <div className="font-mono font-semibold truncate">{biosInfo.biosVersion} ({biosInfo.biosDate})</div>
+                </div>
+              </div>
+            ) : null}
+            <p className="text-[10px] text-amber-600 dark:text-amber-300/90 leading-relaxed">
+              Güvenlik notu: Otomatik BIOS dosyası indirip yazdırmak yanlış anakart revizyonu nedeniyle cihazı kullanılamaz hale getirebilir. Her zaman üreticinin resmi sayfasından tam model ve revizyon numaranızı doğrulayarak indirin.
+            </p>
           </div>
+        </div>
+      )}
+
+      {/* TAB 5: FIRST SETUP WIZARD */}
+      {tab === 'firstSetup' && (
+        <div className="glass-card rounded-2xl p-5 space-y-4">
+          <div>
+            <div className="text-sm font-bold flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-cyan-400" />
+              Yeni Bilgisayar / Format Sonrası İlk Kurulum
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] mt-1">
+              Temiz Windows kurulumu sonrası gerekli performans, güç, gizlilik ve güvenlik hazırlıklarını tek tıkla uygulayın.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {([
+              [setupRestorePoint, setSetupRestorePoint, 'Sistem geri yükleme noktası oluştur', 'Herhangi bir değişiklik öncesi güvenli dönüş noktası alır.', 'emerald'],
+              [setupPlan, setSetupPlan, 'Donanıma uygun güç planı uygula', 'Masaüstünde Nihai Performans, laptopta Dengeli planı seçer.', 'cyan'],
+              [setupTweaks, setSetupTweaks, 'Önerilen performans ayarlarını uygula', 'Oyun Modu, Game DVR kapatma, fare ivmesi kapatma ve dosya uzantıları.', 'cyan'],
+              [setupPrivacy, setSetupPrivacy, 'Önerilen gizlilik profilini uygula', 'Telemetri ve gereksiz arka plan takiplerini azaltır.', 'violet'],
+              [setupOpenCatalog, setSetupOpenCatalog, 'Bitince Program Kurucu\'yu aç', 'Güncelleme ve temel uygulama kurulumları için kataloğa geçer.', 'emerald'],
+            ] as const).map(([val, setter, title, desc, tone]) => (
+              <div
+                key={title}
+                role="checkbox"
+                aria-checked={val}
+                tabIndex={0}
+                onClick={() => setter(!val)}
+                className="flex items-center gap-3 text-xs cursor-pointer select-none rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-cyan-500/35 p-3 transition"
+              >
+                <CustomCheckbox checked={val} tone={tone} onChange={setter} />
+                <span className="min-w-0">
+                  <span className="font-semibold block">{title}</span>
+                  <span className="text-[10px] text-[var(--text-muted)]">{desc}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            disabled={runningFirstSetup || (!setupRestorePoint && !setupPlan && !setupTweaks && !setupPrivacy && !setupOpenCatalog)}
+            onClick={handleRunFirstSetup}
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-semibold flex items-center gap-2 shadow-glow disabled:opacity-45"
+          >
+            {runningFirstSetup ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            Tek Tıkla Kurulumu Başlat
+          </button>
+
+          {firstSetupLog.length > 0 && (
+            <div className="rounded-xl bg-black/20 border border-[var(--border-subtle)] p-3 space-y-1.5">
+              {firstSetupLog.map((l, i) => (
+                <div key={i} className="text-xs flex items-center justify-between gap-2">
+                  <span className={l.ok ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
+                    {l.ok ? '✓' : '!'} {l.label}
+                  </span>
+                  <span className="text-[10px] font-mono text-[var(--text-muted)] truncate">{l.detail}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

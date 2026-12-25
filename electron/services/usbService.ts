@@ -699,6 +699,7 @@ export async function installVentoyToDrives(
             ],
           };
           fs.writeFileSync(path.join(ventoyJsonDir, 'ventoy.json'), JSON.stringify(cfg, null, 2), 'utf8');
+          writePortableVentoyEditor(ventoyJsonDir);
         }
       } catch {}
     } else {
@@ -2190,6 +2191,7 @@ export async function saveVentoyConfig(
         payload.menu_alias = cleanAliases;
       }
       fs.writeFileSync(path.join(ventoyDir, 'ventoy.json'), JSON.stringify(payload, null, 2), 'utf8');
+      writePortableVentoyEditor(ventoyDir);
       savedDrives.push(letter);
     }
     return { success: savedDrives.length > 0, savedDrives };
@@ -2200,6 +2202,150 @@ export async function saveVentoyConfig(
       error: (err as Error).message || 'ventoy.json kaydedilemedi.',
     };
   }
+}
+
+export function writePortableVentoyEditor(ventoyDir: string): void {
+  try {
+    fs.mkdirSync(ventoyDir, { recursive: true });
+    const bat = `@echo off\r\nstart "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0Ventoy-Ayar-Duzenleyici.ps1"\r\n`;
+    const ps1 = `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
+$ventoyDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$usbRoot   = Split-Path -Parent $ventoyDir
+$jsonPath  = Join-Path $ventoyDir 'ventoy.json'
+$themeDir  = Join-Path $ventoyDir 'theme'
+$themeTxt  = Join-Path $themeDir 'theme.txt'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+$lang = 'tr_TR'; $gfx = '1920x1080'; $mode = 'GUI'; $title = 'System Manager Pro Boot'
+$sub = 'Multi-Boot Kurulum Menüsü'; $bgCol = '#0f172a'; $titleCol = '#e2e8f0'; $accCol = '#38bdf8'
+$itemCol = '#cbd5e1'; $selCol = '#ffffff'; $bypassChk = $true; $bypassNro = $true; $bgImg = ''
+$aliases = @{}
+
+if (Test-Path $jsonPath) {
+  try {
+    $j = Get-Content $jsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($c in @($j.control)) {
+      if ($c.VTOY_MENU_LANGUAGE) { $lang = [string]$c.VTOY_MENU_LANGUAGE }
+      if ($null -ne $c.VTOY_WIN11_BYPASS_CHECK) { $bypassChk = ([string]$c.VTOY_WIN11_BYPASS_CHECK -eq '1') }
+      if ($null -ne $c.VTOY_WIN11_BYPASS_NRO) { $bypassNro = ([string]$c.VTOY_WIN11_BYPASS_NRO -eq '1') }
+    }
+    if ($j.theme.gfxmode) { $gfx = [string]$j.theme.gfxmode }
+    if ($j.theme.display_mode) { $mode = [string]$j.theme.display_mode }
+    foreach ($a in @($j.menu_alias)) { if ($a.image -and $a.alias) { $aliases[[string]$a.image] = [string]$a.alias } }
+  } catch {}
+}
+if (Test-Path $themeTxt) {
+  $t = Get-Content $themeTxt -Raw -Encoding UTF8
+  if ($t -match 'title-text:\\s*"([^"]*)"') { $title = $Matches[1] }
+  if ($t -match 'title-color:\\s*"(#[0-9a-fA-F]{6})"') { $titleCol = $Matches[1] }
+  if ($t -match 'desktop-color:\\s*"(#[0-9a-fA-F]{6})"') { $bgCol = $Matches[1] }
+  if ($t -match 'item_color\\s*=\\s*"(#[0-9a-fA-F]{6})"') { $itemCol = $Matches[1] }
+  if ($t -match 'selected_item_color\\s*=\\s*"(#[0-9a-fA-F]{6})"') { $selCol = $Matches[1] }
+  if ($t -match 'top\\s*=\\s*8%[\\s\\S]*?color\\s*=\\s*"(#[0-9a-fA-F]{6})"[\\s\\S]*?text\\s*=\\s*"([^"]*)"') { $accCol = $Matches[1]; $sub = $Matches[2] }
+}
+foreach ($e in @('png','jpg','jpeg')) {
+  $cand = Join-Path $themeDir "bg.$e"
+  if (Test-Path $cand) { $bgImg = $cand; break }
+}
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Ventoy Ayar Düzenleyici — System Manager Pro'
+$form.Size = New-Object System.Drawing.Size(560, 560)
+$form.StartPosition = 'CenterScreen'
+$form.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
+$form.ForeColor = [System.Drawing.Color]::FromArgb(226, 232, 240)
+$form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+
+function Add-Lbl($txt, $x, $y) {
+  $l = New-Object System.Windows.Forms.Label; $l.Text = $txt; $l.Location = New-Object System.Drawing.Point($x,$y); $l.AutoSize = $true; $form.Controls.Add($l)
+}
+function Add-Txt($val, $x, $y, $w) {
+  $tb = New-Object System.Windows.Forms.TextBox; $tb.Text = $val; $tb.Location = New-Object System.Drawing.Point($x,$y); $tb.Width = $w; $tb.BackColor = [System.Drawing.Color]::FromArgb(30,41,59); $tb.ForeColor = [System.Drawing.Color]::White; $form.Controls.Add($tb); return $tb
+}
+
+Add-Lbl 'Menü Dili:' 20 20
+$cbLang = New-Object System.Windows.Forms.ComboBox; $cbLang.Location = New-Object System.Drawing.Point(140,17); $cbLang.Width = 140; $cbLang.DropDownStyle = 'DropDownList'; [void]$cbLang.Items.AddRange(@('tr_TR','en_US')); $cbLang.SelectedItem = $lang; $form.Controls.Add($cbLang)
+
+Add-Lbl 'Çözünürlük:' 300 20
+$cbGfx = New-Object System.Windows.Forms.ComboBox; $cbGfx.Location = New-Object System.Drawing.Point(390,17); $cbGfx.Width = 130; $cbGfx.DropDownStyle = 'DropDownList'; [void]$cbGfx.Items.AddRange(@('1920x1080','1280x720','1024x768','max')); $cbGfx.SelectedItem = $gfx; $form.Controls.Add($cbGfx)
+
+Add-Lbl 'Menü Başlığı:' 20 55; $tbTitle = Add-Txt $title 140 52 380
+Add-Lbl 'Alt Yazı:' 20 88; $tbSub = Add-Txt $sub 140 85 380
+
+Add-Lbl 'Arka Plan Rengi:' 20 124; $tbBg = Add-Txt $bgCol 140 121 90
+Add-Lbl 'Başlık Rengi:' 260 124; $tbTitleCol = Add-Txt $titleCol 360 121 90
+Add-Lbl 'Menü Yazı:' 20 156; $tbItemCol = Add-Txt $itemCol 140 153 90
+Add-Lbl 'Seçili Satır:' 260 156; $tbSelCol = Add-Txt $selCol 360 153 90
+Add-Lbl 'Vurgu Rengi:' 20 188; $tbAccCol = Add-Txt $accCol 140 185 90
+
+Add-Lbl 'Arka Plan Resmi:' 20 222; $tbImg = Add-Txt $bgImg 140 219 295
+$btnImg = New-Object System.Windows.Forms.Button; $btnImg.Text = 'Seç...'; $btnImg.Location = New-Object System.Drawing.Point(445,217); $btnImg.Width = 75; $btnImg.FlatStyle = 'Flat'
+$btnImg.Add_Click({
+  $ofd = New-Object System.Windows.Forms.OpenFileDialog; $ofd.Filter = 'Görsel (*.png;*.jpg)|*.png;*.jpg;*.jpeg'
+  if ($ofd.ShowDialog() -eq 'OK') { $tbImg.Text = $ofd.FileName }
+}); $form.Controls.Add($btnImg)
+
+$ckBypass = New-Object System.Windows.Forms.CheckBox; $ckBypass.Text = 'Win 11 TPM / RAM Bypass'; $ckBypass.Checked = $bypassChk; $ckBypass.Location = New-Object System.Drawing.Point(20,255); $ckBypass.AutoSize = $true; $form.Controls.Add($ckBypass)
+$ckNro = New-Object System.Windows.Forms.CheckBox; $ckNro.Text = 'Microsoft Hesabı Atla (Yerel Hesap)'; $ckNro.Checked = $bypassNro; $ckNro.Location = New-Object System.Drawing.Point(240,255); $ckNro.AutoSize = $true; $form.Controls.Add($ckNro)
+
+Add-Lbl 'ISO Görünen Adları (Her satır: /dosya.iso = Yeni Ad):' 20 290
+$tbAlias = New-Object System.Windows.Forms.TextBox; $tbAlias.Multiline = $true; $tbAlias.ScrollBars = 'Vertical'; $tbAlias.Location = New-Object System.Drawing.Point(20,312); $tbAlias.Size = New-Object System.Drawing.Size(500,145); $tbAlias.BackColor = [System.Drawing.Color]::FromArgb(30,41,59); $tbAlias.ForeColor = [System.Drawing.Color]::White
+$isoList = Get-ChildItem -Path $usbRoot -Filter '*.iso' -File -ErrorAction SilentlyContinue
+$lines = @()
+foreach ($iso in $isoList) {
+  $rel = '/' + $iso.Name
+  $al = if ($aliases.ContainsKey($rel)) { $aliases[$rel] } else { '' }
+  $lines += "$rel = $al"
+}
+$tbAlias.Text = $lines -join [Environment]::NewLine
+$form.Controls.Add($tbAlias)
+
+$btnSave = New-Object System.Windows.Forms.Button; $btnSave.Text = 'Ayarları USB Belleğe Kaydet'; $btnSave.Location = New-Object System.Drawing.Point(20,472); $btnSave.Size = New-Object System.Drawing.Size(500,36); $btnSave.BackColor = [System.Drawing.Color]::FromArgb(37,99,235); $btnSave.ForeColor = [System.Drawing.Color]::White; $btnSave.FlatStyle = 'Flat'
+$btnSave.Add_Click({
+  New-Item -ItemType Directory -Force -Path $themeDir | Out-Null
+  $bgFile = ''
+  if ($tbImg.Text -and (Test-Path $tbImg.Text)) {
+    $ext = [System.IO.Path]::GetExtension($tbImg.Text).TrimStart('.').ToLower()
+    $bgFile = if ($ext -eq 'jpg' -or $ext -eq 'jpeg') { 'bg.jpg' } else { 'bg.png' }
+    $dest = Join-Path $themeDir $bgFile
+    if ([System.IO.Path]::GetFullPath($tbImg.Text) -ne [System.IO.Path]::GetFullPath($dest)) { Copy-Item -Force $tbImg.Text $dest }
+  }
+  $tLines = @(
+    "title-text: \`"$($tbTitle.Text -replace '"','')\`"",
+    "title-color: \`"$($tbTitleCol.Text)\`"",
+    $(if ($bgFile) { "desktop-image: \`"$bgFile\`"" } else { "desktop-color: \`"$($tbBg.Text)\`"" }),
+    "+ label { left = 0%; top = 8%; width = 100%; align = \`"center\`"; color = \`"$($tbAccCol.Text)\`"; text = \`"$($tbSub.Text -replace '"','')\`" }",
+    "+ boot_menu { left = 15%; top = 22%; width = 70%; height = 58%; item_color = \`"$($tbItemCol.Text)\`"; selected_item_color = \`"$($tbSelCol.Text)\`"; item_height = 32; item_spacing = 6 }",
+    "+ label { left = 0%; top = 92%; width = 100%; align = \`"center\`"; color = \`"$($tbAccCol.Text)\`"; text = \`"@VTOY_HOTKEY_TIP@\`" }"
+  )
+  [System.IO.File]::WriteAllText($themeTxt, ($tLines -join "\`n"), $utf8NoBom)
+  $aliasArr = @()
+  foreach ($ln in ($tbAlias.Text -split "\\r?\\n")) {
+    if ($ln -match '^([^=]+)=(.+)$') {
+      $im = $Matches[1].Trim(); $al = $Matches[2].Trim()
+      if ($im -and $al) { $aliasArr += @{ image = $im; alias = $al } }
+    }
+  }
+  $obj = @{
+    control = @(
+      @{ VTOY_WIN11_BYPASS_CHECK = $(if ($ckBypass.Checked) {'1'} else {'0'}) },
+      @{ VTOY_WIN11_BYPASS_NRO = $(if ($ckNro.Checked) {'1'} else {'0'}) },
+      @{ VTOY_MENU_LANGUAGE = [string]$cbLang.SelectedItem }
+    )
+    theme = @{ file = '/ventoy/theme/theme.txt'; gfxmode = [string]$cbGfx.SelectedItem; display_mode = $mode }
+  }
+  if ($aliasArr.Count -gt 0) { $obj['menu_alias'] = $aliasArr }
+  [System.IO.File]::WriteAllText($jsonPath, ($obj | ConvertTo-Json -Depth 5), $utf8NoBom)
+  [System.Windows.Forms.MessageBox]::Show('ventoy.json ve theme.txt başarıyla kaydedildi!', 'System Manager Pro', 'OK', 'Information') | Out-Null
+})
+$form.Controls.Add($btnSave)
+[void]$form.ShowDialog()
+`;
+    fs.writeFileSync(path.join(ventoyDir, 'Ventoy-Ayar-Duzenleyici.bat'), bat, 'utf8');
+    fs.writeFileSync(path.join(ventoyDir, 'Ventoy-Ayar-Duzenleyici.ps1'), ps1, 'utf8');
+  } catch {}
 }
 
 export async function openVentoyJson(driveLetter: string): Promise<boolean> {

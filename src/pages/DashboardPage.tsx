@@ -21,55 +21,21 @@ import {
   Trash2,
   Usb,
   Wifi,
+  Zap,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatBytes, formatUptime } from '../data/presets';
-import { DefenderStatus, DiskHealthInfo } from '../types/smp';
+import { DefenderStatus, DiskHealthInfo, SensorSnapshot } from '../types/smp';
 
-const CircularGauge: React.FC<{
-  value: number;
-  label: string;
-  sublabel: string;
-  color: string;
-}> = ({ value, label, sublabel, color }) => {
-  const r = 42;
-  const circ = 2 * Math.PI * r;
-  const clamped = Math.min(100, Math.max(0, value));
-  const offset = circ - (clamped / 100) * circ;
-
+const MiniMeterBar: React.FC<{ percent: number; className: string }> = ({ percent, className }) => {
+  const clamped = Math.max(0, Math.min(100, percent));
   return (
-    <div className="glass-card rounded-2xl p-4 flex flex-col items-center justify-center">
-      <div className="relative w-28 h-28">
-        <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
-          <circle
-            cx="50"
-            cy="50"
-            r={r}
-            fill="none"
-            stroke="rgba(148,163,184,0.16)"
-            strokeWidth="8"
-          />
-          <motion.circle
-            cx="50"
-            cy="50"
-            r={r}
-            fill="none"
-            stroke={color}
-            strokeWidth="8"
-            strokeLinecap="round"
-            strokeDasharray={circ}
-            animate={{ strokeDashoffset: offset }}
-            transition={{ duration: 0.6, ease: 'easeOut' }}
-          />
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-2xl font-display font-bold tabular-nums">{Math.round(clamped)}%</span>
-        </div>
-      </div>
-      <div className="text-sm font-semibold mt-2">{label}</div>
-      <div className="text-[11px] text-[var(--text-muted)] text-center mt-0.5 truncate max-w-full">
-        {sublabel}
-      </div>
+    <div className="h-1.5 w-full rounded-full bg-slate-500/20 dark:bg-white/10 overflow-hidden">
+      <motion.div
+        className={`h-full rounded-full ${className}`}
+        animate={{ width: `${clamped}%` }}
+        transition={{ duration: 0.4, ease: 'easeOut' }}
+      />
     </div>
   );
 };
@@ -78,6 +44,7 @@ export const DashboardPage: React.FC = () => {
   const { telemetry, catalog, setActivePage, isAppInstalled, isAppUpgradable } = useApp();
   const [defender, setDefender] = useState<DefenderStatus | null>(null);
   const [diskHealth, setDiskHealth] = useState<DiskHealthInfo | null>(null);
+  const [sensors, setSensors] = useState<SensorSnapshot | null>(null);
 
   useEffect(() => {
     window.smp?.defender.status().then(setDefender).catch(() => {});
@@ -87,12 +54,29 @@ export const DashboardPage: React.FC = () => {
         if (Array.isArray(list) && list.length > 0) setDiskHealth(list[0]);
       })
       .catch(() => {});
+    const fetchSensors = () => {
+      window.smp?.monitor?.sensors?.().then(setSensors).catch(() => {});
+    };
+    fetchSensors();
+    const timer = setInterval(fetchSensors, 3000);
+    return () => clearInterval(timer);
   }, []);
 
   const disks = Array.isArray(telemetry?.disks) ? telemetry.disks : [];
   const primaryDisk = disks[0];
   const installedCount = catalog.filter(isAppInstalled).length;
   const upgradableCount = catalog.filter(isAppUpgradable).length;
+  const cpuPct = sensors?.cpuUsagePercent ?? telemetry?.cpuUsagePercent ?? 0;
+  const ramPct = sensors?.ramUsedPercent ?? telemetry?.ramUsedPercent ?? 0;
+  const gpuUtil = sensors?.gpu?.utilPercent ?? 0;
+  const gpuPowerPct =
+    sensors?.gpu && sensors.gpu.powerLimitWatts > 0
+      ? (sensors.gpu.powerWatts / sensors.gpu.powerLimitWatts) * 100
+      : 0;
+  const cpuPowerPct =
+    sensors && sensors.cpuMaxTdpWatts > 0
+      ? (sensors.cpuPowerWatts / sensors.cpuMaxTdpWatts) * 100
+      : 0;
 
   return (
     <div className="space-y-5">
@@ -111,34 +95,160 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Live Gauges */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <CircularGauge
-          value={telemetry?.cpuUsagePercent ?? 0}
-          label="CPU Kullanımı"
-          sublabel={telemetry ? `${telemetry.cpuCores} mantıksal çekirdek` : '...'}
-          color="#3b82f6"
-        />
-        <CircularGauge
-          value={telemetry?.ramUsedPercent ?? 0}
-          label="RAM Belleği"
-          sublabel={
-            telemetry
-              ? `${formatBytes(telemetry.ramUsedBytes)} / ${formatBytes(telemetry.ramTotalBytes)}`
-              : '...'
-          }
-          color="#8b5cf6"
-        />
-        <CircularGauge
-          value={primaryDisk?.usedPercent ?? 0}
-          label={primaryDisk ? `Disk (${primaryDisk.drive})` : 'Ana Disk'}
-          sublabel={
-            primaryDisk
-              ? `${formatBytes(primaryDisk.freeBytes)} boş alan`
-              : '...'
-          }
-          color="#06b6d4"
-        />
+      {/* Live System Monitor Cards (CPU / GPU / RAM) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <button
+          onClick={() => setActivePage('monitor')}
+          className="glass-card rounded-2xl p-4 space-y-3 text-left hover:border-blue-500/40 transition"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center shrink-0">
+                <Cpu className="w-4 h-4 text-blue-500" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold">İşlemci (CPU)</div>
+                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                  {sensors?.cpuModel || telemetry?.cpuModel || '...'}
+                </div>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-xl font-display font-bold text-blue-600 dark:text-blue-400 tabular-nums leading-none">
+                %{Math.round(cpuPct)}
+              </div>
+              {sensors?.cpuTempC !== null && sensors?.cpuTempC !== undefined && (
+                <div className="text-[10px] text-[var(--text-muted)] mt-0.5 tabular-nums">
+                  {sensors.cpuTempC} °C
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-secondary)]">Kullanım</span>
+              <span className="font-mono font-semibold tabular-nums">
+                {sensors ? `${(sensors.cpuClockMhz / 1000).toFixed(2)} GHz` : telemetry ? `${telemetry.cpuCores} çekirdek` : '—'}
+              </span>
+            </div>
+            <MiniMeterBar percent={cpuPct} className="bg-gradient-to-r from-blue-500 to-cyan-400" />
+          </div>
+          {sensors && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-secondary)]">Güç ({sensors.cpuPowerEstimated ? 'Tahmini' : 'Sensör'})</span>
+                <span className="font-mono font-semibold tabular-nums">
+                  {sensors.cpuPowerWatts.toFixed(1)} W / {sensors.cpuMaxTdpWatts} W
+                </span>
+              </div>
+              <MiniMeterBar percent={cpuPowerPct} className="bg-gradient-to-r from-amber-500 to-orange-400" />
+            </div>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActivePage('monitor')}
+          className="glass-card rounded-2xl p-4 space-y-3 text-left hover:border-emerald-500/40 transition"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4 text-emerald-500" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold">Ekran Kartı (GPU)</div>
+                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                  {sensors?.gpu?.name || telemetry?.gpuName || 'NVIDIA GPU algılanmadı'}
+                </div>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-xl font-display font-bold text-emerald-600 dark:text-emerald-400 tabular-nums leading-none">
+                {sensors?.gpu ? `${sensors.gpu.tempC} °C` : '—'}
+              </div>
+              {sensors?.gpu && (
+                <div className="text-[10px] text-[var(--text-muted)] mt-0.5 tabular-nums">
+                  Yük %{gpuUtil}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-secondary)]">GPU Yükü / VRAM</span>
+              <span className="font-mono font-semibold tabular-nums">
+                {sensors?.gpu
+                  ? `${(sensors.gpu.vramUsedMb / 1024).toFixed(1)} / ${(sensors.gpu.vramTotalMb / 1024).toFixed(0)} GB`
+                  : primaryDisk
+                    ? `${primaryDisk.drive} ${formatBytes(primaryDisk.freeBytes)} boş`
+                    : '—'}
+              </span>
+            </div>
+            <MiniMeterBar percent={sensors?.gpu ? gpuUtil : (primaryDisk?.usedPercent ?? 0)} className="bg-gradient-to-r from-emerald-500 to-teal-400" />
+          </div>
+          {sensors?.gpu && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-secondary)]">Güç / Limit</span>
+                <span className="font-mono font-semibold tabular-nums">
+                  {sensors.gpu.powerWatts.toFixed(1)} W / {sensors.gpu.powerLimitWatts.toFixed(0)} W
+                </span>
+              </div>
+              <MiniMeterBar percent={gpuPowerPct} className="bg-gradient-to-r from-amber-500 to-rose-400" />
+            </div>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActivePage('monitor')}
+          className="glass-card rounded-2xl p-4 space-y-3 text-left hover:border-violet-500/40 transition"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
+                <MemoryStick className="w-4 h-4 text-violet-500" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold">Bellek (RAM)</div>
+                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                  {telemetry
+                    ? `${formatBytes(telemetry.ramUsedBytes)} / ${formatBytes(telemetry.ramTotalBytes)}`
+                    : '...'}
+                </div>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-xl font-display font-bold text-violet-600 dark:text-violet-400 tabular-nums leading-none">
+                %{Math.round(ramPct)}
+              </div>
+              {primaryDisk && (
+                <div className="text-[10px] text-[var(--text-muted)] mt-0.5 tabular-nums">
+                  {primaryDisk.drive} %{Math.round(primaryDisk.usedPercent)}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-secondary)]">Aktif Kullanım</span>
+              <span className="font-mono font-semibold tabular-nums">
+                {sensors ? `${(sensors.ramStandbyBytes / 1048576).toFixed(0)} MB Önbellek` : 'Canlı'}
+              </span>
+            </div>
+            <MiniMeterBar percent={ramPct} className="bg-gradient-to-r from-violet-500 to-fuchsia-400" />
+          </div>
+          {primaryDisk && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-secondary)]">Ana Disk ({primaryDisk.drive})</span>
+                <span className="font-mono font-semibold tabular-nums">
+                  {formatBytes(primaryDisk.freeBytes)} boş
+                </span>
+              </div>
+              <MiniMeterBar percent={primaryDisk.usedPercent} className="bg-gradient-to-r from-cyan-500 to-blue-400" />
+            </div>
+          )}
+        </button>
       </div>
 
       {/* Summary Cards */}

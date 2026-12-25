@@ -122,6 +122,7 @@ import {
   createFullBackupBundle,
   findFileLockers,
   generateHtmlSystemReport,
+  getBiosInfo,
   getContextMenuState,
   restoreFullBackupBundle,
   runAutoMaintenanceNow,
@@ -864,6 +865,7 @@ function registerIpcHandlers(): void {
     if (res.canceled || !res.filePath) return { success: false, cancelled: true };
     return generateHtmlSystemReport(res.filePath);
   });
+  ipcMain.handle('toolkit:biosInfo', () => getBiosInfo());
   ipcMain.handle(
     'toolkit:createFullBackup',
     async (_e, includeDrivers: boolean, installedAppIds: string[]) => {

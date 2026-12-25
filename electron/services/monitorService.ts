@@ -59,6 +59,8 @@ export interface ProcessEntry {
   cpuSeconds: number;
   exePath: string;
   description: string;
+  trustLevel?: 'system' | 'signed' | 'unknown' | 'suspicious';
+  publisher?: string;
 }
 
 export interface RamCleanResult {
@@ -294,11 +296,41 @@ export async function getSensorSnapshot(): Promise<SensorSnapshot> {
 export async function getProcessList(): Promise<ProcessEntry[]> {
   const script = `
     $ErrorActionPreference = 'SilentlyContinue'
+    $sigCache = @{}
     $list = Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 80 | ForEach-Object {
       $p = ''
       $desc = ''
       try { $p = $_.Path } catch {}
       try { $desc = $_.Description } catch {}
+      $trust = 'unknown'
+      $pub = ''
+      if (-not $p -and ($_.Id -le 4 -or $_.ProcessName -in @('System','Idle','Registry','Memory Compression','smss','csrss','wininit','services','lsass','svchost','dwm'))) {
+        $trust = 'system'
+        $pub = 'Microsoft Windows'
+      } elseif ($p) {
+        $key = $p.ToLower()
+        if ($sigCache.ContainsKey($key)) {
+          $trust = $sigCache[$key].trust
+          $pub = $sigCache[$key].pub
+        } else {
+          $isWinDir = $key.StartsWith('c:\\windows\\')
+          try {
+            $sig = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction Stop
+            if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate) {
+              $subj = [string]$sig.SignerCertificate.Subject
+              if ($subj -match 'CN=([^,]+)') { $pub = $Matches[1].Trim('"') }
+              if ($isWinDir -or $pub -match 'Microsoft') { $trust = 'system' } else { $trust = 'signed' }
+            } else {
+              if ($isWinDir) { $trust = 'system'; $pub = 'Windows' }
+              elseif ($key -match '\\\\temp\\\\|\\\\appdata\\\\local\\\\temp\\\\|\\\\downloads\\\\') { $trust = 'suspicious' }
+              else { $trust = 'unknown' }
+            }
+          } catch {
+            if ($isWinDir) { $trust = 'system'; $pub = 'Windows' } else { $trust = 'unknown' }
+          }
+          $sigCache[$key] = @{ trust = $trust; pub = $pub }
+        }
+      }
       [PSCustomObject]@{
         pid = [int]$_.Id
         name = [string]$_.ProcessName
@@ -306,11 +338,13 @@ export async function getProcessList(): Promise<ProcessEntry[]> {
         cpuSeconds = if ($null -ne $_.CPU) { [math]::Round([double]$_.CPU, 1) } else { 0 }
         exePath = if ($p) { [string]$p } else { '' }
         description = if ($desc) { [string]$desc } else { '' }
+        trustLevel = $trust
+        publisher = $pub
       }
     }
     @($list) | ConvertTo-Json -Compress
   `;
-  const res = await runPowerShell(script, { timeoutMs: 12000 });
+  const res = await runPowerShell(script, { timeoutMs: 18000 });
   const parsed = parsePsJson<ProcessEntry[] | ProcessEntry | null>(res.stdout, []);
   const arr = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
   return arr.filter((p) => p && typeof p.pid === 'number');
