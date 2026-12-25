@@ -9,9 +9,12 @@ import {
   History,
   Loader2,
   Moon,
+  Pause,
+  Play,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Square,
   Store,
   Sun,
 } from 'lucide-react';
@@ -19,19 +22,44 @@ import {
   ReleaseAssetInfo,
   ReleaseEntry,
   ReleasesReport,
-  UpdateDownloadProgress,
 } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 
+function fmtDuration(sec?: number): string {
+  if (sec === undefined || !Number.isFinite(sec) || sec < 0) return '--:--';
+  const s = Math.floor(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(rem)}` : `${pad(m)}:${pad(rem)}`;
+}
+
+function fmtSpeed(bps?: number): string {
+  if (!bps || bps <= 0) return '';
+  return bps >= 1024 * 1024
+    ? `${(bps / (1024 * 1024)).toFixed(1)} MB/sn`
+    : `${Math.round(bps / 1024)} KB/sn`;
+}
+
 export const SettingsPage: React.FC = () => {
-  const { settings, updateSettings, telemetry, pushToast } = useApp();
+  const {
+    settings,
+    updateSettings,
+    telemetry,
+    pushToast,
+    updateDownloadProgress,
+    downloadingUpdate,
+    startInAppUpdate,
+    pauseUpdateDownload,
+    resumeUpdateDownload,
+    cancelUpdateDownload,
+  } = useApp();
   const [releasesReport, setReleasesReport] = useState<ReleasesReport | null>(null);
   const [loadingReleases, setLoadingReleases] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [expandedTag, setExpandedTag] = useState<string | null>(null);
-  const [downloadProgress, setDownloadProgress] = useState<UpdateDownloadProgress | null>(null);
-  const [downloadingUrl, setDownloadingUrl] = useState<string | null>(null);
 
   const loadReleases = useCallback(
     async (notify = false) => {
@@ -66,45 +94,8 @@ export const SettingsPage: React.FC = () => {
     loadReleases(false);
   }, [loadReleases]);
 
-  useEffect(() => {
-    if (!window.smp?.app?.onDownloadProgress) return;
-    return window.smp.app.onDownloadProgress((ev) => {
-      setDownloadProgress(ev);
-      if (ev.status === 'done' || ev.status === 'error') {
-        setDownloadingUrl(null);
-      }
-    });
-  }, []);
-
   const handleDownloadAsset = async (asset: ReleaseAssetInfo) => {
-    if (!window.smp?.app?.downloadRelease) return;
-    setDownloadingUrl(asset.downloadUrl);
-    setDownloadProgress({
-      fileName: asset.name,
-      percent: 0,
-      downloadedBytes: 0,
-      totalBytes: asset.size,
-      status: 'downloading',
-    });
-    try {
-      const res = await window.smp.app.downloadRelease(asset.downloadUrl, asset.name);
-      if (res.success) {
-        if (res.launched) {
-          pushToast('Kurulum başlatıldı', 'success', `${asset.name} açılıyor...`);
-          if (res.isInstaller) {
-            setTimeout(() => {
-              window.smp?.app?.quitForUpdate?.();
-            }, 1200);
-          }
-        } else {
-          pushToast('İndirme tamamlandı', 'success', `${asset.name} klasörde gösterildi.`);
-        }
-      } else {
-        pushToast('İndirme başarısız', 'error', res.error);
-      }
-    } finally {
-      setDownloadingUrl(null);
-    }
+    await startInAppUpdate(asset);
   };
 
   const pickBestSetupAsset = (release?: ReleaseEntry): ReleaseAssetInfo | undefined => {
@@ -141,7 +132,7 @@ export const SettingsPage: React.FC = () => {
               <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                 <span>Sürüm & Güncelleme Merkezi</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
-                  v{releasesReport?.currentVersion || '5.8.1'} · {releasesReport?.currentArch || 'x64'}
+                  v{releasesReport?.currentVersion || '5.8.2'} · {releasesReport?.currentArch || 'x64'}
                 </span>
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -197,10 +188,10 @@ export const SettingsPage: React.FC = () => {
               (bestLatestAsset ? (
                 <button
                   onClick={() => handleDownloadAsset(bestLatestAsset)}
-                  disabled={Boolean(downloadingUrl)}
+                  disabled={downloadingUpdate}
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
                 >
-                  {downloadingUrl === bestLatestAsset.downloadUrl ? (
+                  {downloadingUpdate && updateDownloadProgress?.downloadUrl === bestLatestAsset.downloadUrl ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Download className="w-3.5 h-3.5" />
@@ -219,36 +210,108 @@ export const SettingsPage: React.FC = () => {
         )}
 
         {/* Download Progress */}
-        {downloadProgress && (
-          <div className="rounded-xl bg-blue-500/10 border border-blue-500/30 p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs gap-2">
-              <span className="font-mono font-semibold truncate">{downloadProgress.fileName}</span>
-              <span className="font-mono font-bold tabular-nums shrink-0">
-                {downloadProgress.status === 'launching'
-                  ? 'Başlatılıyor...'
-                  : downloadProgress.status === 'done'
-                    ? 'Tamamlandı'
-                    : downloadProgress.status === 'error'
-                      ? 'Hata'
-                      : `%${downloadProgress.percent}`}
-              </span>
+        {updateDownloadProgress && (
+          <div className="rounded-xl bg-blue-500/10 border border-blue-500/30 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-mono font-semibold truncate">{updateDownloadProgress.fileName}</span>
+                <span
+                  className={`font-mono font-bold tabular-nums text-[11px] px-2 py-0.5 rounded-full border shrink-0 ${
+                    updateDownloadProgress.status === 'error'
+                      ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
+                      : updateDownloadProgress.status === 'paused'
+                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-400'
+                        : updateDownloadProgress.status === 'done'
+                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                          : 'bg-blue-500/15 border-blue-500/30 text-blue-400'
+                  }`}
+                >
+                  {updateDownloadProgress.status === 'launching'
+                    ? 'Başlatılıyor...'
+                    : updateDownloadProgress.status === 'done'
+                      ? 'Tamamlandı'
+                      : updateDownloadProgress.status === 'paused'
+                        ? `Duraklatıldı · %${updateDownloadProgress.percent}`
+                        : updateDownloadProgress.status === 'error'
+                          ? 'Hata'
+                          : `%${updateDownloadProgress.percent}`}
+                </span>
+              </div>
+
+              {(updateDownloadProgress.status === 'downloading' ||
+                updateDownloadProgress.status === 'paused') && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {updateDownloadProgress.status === 'paused' ? (
+                    <button
+                      onClick={() => resumeUpdateDownload()}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-600 dark:text-emerald-300 text-[11px] font-semibold flex items-center gap-1 hover:bg-emerald-500/30 transition"
+                    >
+                      <Play className="w-3 h-3" />
+                      Devam Et
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => pauseUpdateDownload()}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1 hover:bg-amber-500/30 transition"
+                    >
+                      <Pause className="w-3 h-3" />
+                      Duraklat
+                    </button>
+                  )}
+                  <button
+                    onClick={() => cancelUpdateDownload()}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-600 dark:text-rose-300 text-[11px] font-semibold flex items-center gap-1 hover:bg-rose-500/25 transition"
+                  >
+                    <Square className="w-3 h-3" />
+                    İptal
+                  </button>
+                </div>
+              )}
             </div>
+
             <div className="h-2 rounded-full bg-white/10 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-200 ${
-                  downloadProgress.status === 'error'
+                  updateDownloadProgress.status === 'error'
                     ? 'bg-rose-500'
-                    : 'bg-gradient-to-r from-cyan-400 via-blue-500 to-emerald-400'
+                    : updateDownloadProgress.status === 'paused'
+                      ? 'bg-amber-400'
+                      : 'bg-gradient-to-r from-cyan-400 via-blue-500 to-emerald-400'
                 }`}
                 style={{
-                  width: `${downloadProgress.status === 'done' || downloadProgress.status === 'launching' ? 100 : downloadProgress.percent}%`,
+                  width: `${
+                    updateDownloadProgress.status === 'done' || updateDownloadProgress.status === 'launching'
+                      ? 100
+                      : updateDownloadProgress.percent
+                  }%`,
                 }}
               />
             </div>
-            <div className="text-[10px] text-[var(--text-muted)] font-mono">
-              {downloadProgress.status === 'error'
-                ? downloadProgress.error
-                : `${formatBytes(downloadProgress.downloadedBytes)}${downloadProgress.totalBytes > 0 ? ` / ${formatBytes(downloadProgress.totalBytes)}` : ''}`}
+
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10px] text-[var(--text-muted)] font-mono">
+              {updateDownloadProgress.status === 'error' ? (
+                <span className="text-rose-400">{updateDownloadProgress.error}</span>
+              ) : (
+                <>
+                  <span>
+                    {formatBytes(updateDownloadProgress.downloadedBytes)}
+                    {updateDownloadProgress.totalBytes > 0
+                      ? ` / ${formatBytes(updateDownloadProgress.totalBytes)}`
+                      : ''}
+                  </span>
+                  {updateDownloadProgress.status === 'downloading' &&
+                    fmtSpeed(updateDownloadProgress.speedBytesPerSec) && (
+                      <span className="text-cyan-400 font-semibold">
+                        {fmtSpeed(updateDownloadProgress.speedBytesPerSec)}
+                      </span>
+                    )}
+                  <span>Geçen: {fmtDuration(updateDownloadProgress.elapsedSec)}</span>
+                  {updateDownloadProgress.status === 'downloading' &&
+                    updateDownloadProgress.etaSec !== undefined && (
+                      <span>Kalan: ~{fmtDuration(updateDownloadProgress.etaSec)}</span>
+                    )}
+                </>
+              )}
             </div>
           </div>
         )}
@@ -339,7 +402,7 @@ export const SettingsPage: React.FC = () => {
                           <button
                             key={a.name}
                             onClick={() => handleDownloadAsset(a)}
-                            disabled={Boolean(downloadingUrl)}
+                            disabled={downloadingUpdate}
                             className="glass-card px-2 py-1 rounded-lg text-[10px] font-medium flex items-center gap-1 hover:border-cyan-500/40 disabled:opacity-50"
                           >
                             <Download className="w-3 h-3 text-cyan-400" />
@@ -651,7 +714,7 @@ export const SettingsPage: React.FC = () => {
       {/* About */}
       <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">System Manager Pro v5.8.1</div>
+          <div className="text-sm font-semibold">System Manager Pro v5.8.2</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
             Electron + React + TypeScript + Tailwind + Framer Motion
           </div>

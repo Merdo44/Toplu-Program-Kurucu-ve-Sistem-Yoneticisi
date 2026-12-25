@@ -65,6 +65,8 @@ const api = {
     releases: () => ipcRenderer.invoke('app:releases'),
     downloadRelease: (downloadUrl: string, fileName: string) =>
       ipcRenderer.invoke('app:downloadRelease', downloadUrl, fileName),
+    pauseUpdateDownload: () => ipcRenderer.invoke('app:pauseUpdateDownload'),
+    cancelUpdateDownload: () => ipcRenderer.invoke('app:cancelUpdateDownload'),
     onDownloadProgress: (cb: (ev: unknown) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, ev: unknown) => cb(ev);
       ipcRenderer.on('app:downloadProgress', handler);

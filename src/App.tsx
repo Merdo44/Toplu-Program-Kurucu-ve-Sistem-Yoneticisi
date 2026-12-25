@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp, Download, Loader2, X } from 'lucide-react';
+import { ArrowUp, Download, Loader2, Pause, Play, Square, X } from 'lucide-react';
+import { formatBytes } from './data/presets';
 import { AppProvider, useApp } from './context/AppContext';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
@@ -37,9 +38,28 @@ const Shell: React.FC = () => {
     showUpdateBanner,
     dismissUpdateBanner,
     startInAppUpdate,
+    pauseUpdateDownload,
+    resumeUpdateDownload,
+    cancelUpdateDownload,
     downloadingUpdate,
     updateDownloadProgress,
   } = useApp();
+
+  const fmtDuration = (sec?: number) => {
+    if (sec === undefined || !Number.isFinite(sec) || sec < 0) return '--:--';
+    const s = Math.floor(sec);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${pad(m)}:${pad(rem)}` : `${pad(m)}:${pad(rem)}`;
+  };
+  const fmtSpeed = (bps?: number) => {
+    if (!bps || bps <= 0) return '';
+    return bps >= 1024 * 1024
+      ? `${(bps / (1024 * 1024)).toFixed(1)} MB/sn`
+      : `${Math.round(bps / 1024)} KB/sn`;
+  };
   const [collapsed, setCollapsed] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -141,15 +161,15 @@ const Shell: React.FC = () => {
       <AnimatePresence>
         {showUpdateBanner && releasesReport?.hasUpdate && (
           <motion.div
-            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.96 }}
-            className="fixed bottom-6 left-[244px] z-50 w-[340px] glass-card rounded-2xl border border-emerald-500/40 bg-[var(--bg-panel)] p-3.5 shadow-2xl space-y-2.5"
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            className="fixed bottom-[96px] left-2.5 z-50 w-[300px] glass-card rounded-2xl border border-emerald-500/40 bg-[var(--bg-panel)] p-3.5 shadow-2xl space-y-2.5"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-xs font-bold text-emerald-600 dark:text-emerald-300 flex items-center gap-1.5">
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 shrink-0" />
                   Yeni Sürüm Mevcut: v{releasesReport.latestVersion}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
@@ -158,50 +178,119 @@ const Shell: React.FC = () => {
               </div>
               <button
                 onClick={dismissUpdateBanner}
-                className="p-1 rounded-lg hover:bg-white/10 text-[var(--text-muted)]"
+                className="p-1 rounded-lg hover:bg-white/10 text-[var(--text-muted)] shrink-0"
                 aria-label="Kapat"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            {updateDownloadProgress && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-[10px] font-mono">
-                  <span className="truncate">{updateDownloadProgress.fileName}</span>
-                  <span>
-                    {updateDownloadProgress.status === 'launching'
-                      ? 'Başlatılıyor...'
-                      : `%${updateDownloadProgress.percent}`}
-                  </span>
+            {updateDownloadProgress &&
+              (updateDownloadProgress.status === 'downloading' ||
+                updateDownloadProgress.status === 'paused' ||
+                updateDownloadProgress.status === 'launching') && (
+                <div className="space-y-1.5">
+                  <div className="flex justify-between gap-2 text-[10px] font-mono">
+                    <span className="truncate">{updateDownloadProgress.fileName}</span>
+                    <span
+                      className={`font-bold shrink-0 ${
+                        updateDownloadProgress.status === 'paused'
+                          ? 'text-amber-500'
+                          : 'text-emerald-500'
+                      }`}
+                    >
+                      {updateDownloadProgress.status === 'launching'
+                        ? 'Başlatılıyor...'
+                        : updateDownloadProgress.status === 'paused'
+                          ? `Duraklatıldı · %${updateDownloadProgress.percent}`
+                          : `%${updateDownloadProgress.percent}`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        updateDownloadProgress.status === 'paused'
+                          ? 'bg-amber-400'
+                          : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                      }`}
+                      style={{
+                        width: `${updateDownloadProgress.status === 'launching' ? 100 : updateDownloadProgress.percent}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono text-[var(--text-muted)]">
+                    <span>
+                      {formatBytes(updateDownloadProgress.downloadedBytes)}
+                      {updateDownloadProgress.totalBytes > 0
+                        ? ` / ${formatBytes(updateDownloadProgress.totalBytes)}`
+                        : ''}
+                    </span>
+                    {updateDownloadProgress.status === 'downloading' &&
+                      fmtSpeed(updateDownloadProgress.speedBytesPerSec) && (
+                        <span className="text-cyan-400 font-semibold">
+                          {fmtSpeed(updateDownloadProgress.speedBytesPerSec)}
+                        </span>
+                      )}
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)]">
+                    <span>Geçen: {fmtDuration(updateDownloadProgress.elapsedSec)}</span>
+                    {updateDownloadProgress.status === 'downloading' &&
+                      updateDownloadProgress.etaSec !== undefined && (
+                        <span>Kalan: ~{fmtDuration(updateDownloadProgress.etaSec)}</span>
+                      )}
+                  </div>
                 </div>
-                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all"
-                    style={{ width: `${updateDownloadProgress.percent}%` }}
-                  />
-                </div>
+              )}
+            {updateDownloadProgress &&
+            (updateDownloadProgress.status === 'downloading' ||
+              updateDownloadProgress.status === 'paused') ? (
+              <div className="flex items-center gap-2">
+                {updateDownloadProgress.status === 'paused' ? (
+                  <button
+                    onClick={() => resumeUpdateDownload()}
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    Devam Et
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => pauseUpdateDownload()}
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-amber-500/30 transition"
+                  >
+                    <Pause className="w-3.5 h-3.5" />
+                    Duraklat
+                  </button>
+                )}
+                <button
+                  onClick={() => cancelUpdateDownload()}
+                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-600 dark:text-rose-300 text-xs font-semibold flex items-center justify-center gap-1 hover:bg-rose-500/25 transition"
+                >
+                  <Square className="w-3 h-3" />
+                  İptal
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => startInAppUpdate()}
+                  disabled={downloadingUpdate}
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {downloadingUpdate ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  Şimdi Güncelle
+                </button>
+                <button
+                  onClick={dismissUpdateBanner}
+                  className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium"
+                >
+                  Sonra
+                </button>
               </div>
             )}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => startInAppUpdate()}
-                disabled={downloadingUpdate}
-                className="flex-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                {downloadingUpdate ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                Şimdi Güncelle
-              </button>
-              <button
-                onClick={dismissUpdateBanner}
-                className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium"
-              >
-                Sonra
-              </button>
-            </div>
           </motion.div>
         )}
       </AnimatePresence>

@@ -580,10 +580,14 @@ export interface ReleasesReport {
 
 export interface UpdateDownloadProgress {
   fileName: string;
+  downloadUrl?: string;
   percent: number;
   downloadedBytes: number;
   totalBytes: number;
-  status: 'downloading' | 'launching' | 'done' | 'error';
+  speedBytesPerSec?: number;
+  elapsedSec?: number;
+  etaSec?: number;
+  status: 'downloading' | 'paused' | 'cancelled' | 'launching' | 'done' | 'error';
   error?: string;
 }
 
@@ -929,8 +933,12 @@ declare global {
           filePath?: string;
           launched?: boolean;
           isInstaller?: boolean;
+          paused?: boolean;
+          cancelled?: boolean;
           error?: string;
         }>;
+        pauseUpdateDownload: () => Promise<{ paused: boolean }>;
+        cancelUpdateDownload: () => Promise<{ cancelled: boolean }>;
         onDownloadProgress: (cb: (ev: UpdateDownloadProgress) => void) => () => void;
         quitForUpdate: () => Promise<void>;
       };

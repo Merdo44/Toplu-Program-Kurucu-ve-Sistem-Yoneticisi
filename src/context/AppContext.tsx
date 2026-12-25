@@ -87,6 +87,9 @@ interface AppContextValue {
   updateDownloadProgress: UpdateDownloadProgress | null;
   downloadingUpdate: boolean;
   startInAppUpdate: (asset?: ReleaseAssetInfo) => Promise<void>;
+  pauseUpdateDownload: () => Promise<void>;
+  resumeUpdateDownload: () => Promise<void>;
+  cancelUpdateDownload: () => Promise<void>;
   showUpdateBanner: boolean;
   dismissUpdateBanner: () => void;
   pageActivity: Partial<Record<PageId, PageActivity>>;
@@ -224,10 +227,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPageActivity('settings', { status: 'done', percent: 100 });
     } else if (updateDownloadProgress.status === 'error') {
       setPageActivity('settings', { status: 'error' });
+    } else if (updateDownloadProgress.status === 'paused' || updateDownloadProgress.status === 'cancelled') {
+      setPageActivity('settings', null);
     }
   }, [updateDownloadProgress, setPageActivity]);
   const lastReleaseCheckRef = useRef(0);
   const notifiedVersionRef = useRef<string | null>(null);
+  const activeUpdateAssetRef = useRef<ReleaseAssetInfo | null>(null);
   const queueRef = useRef<QueueItem[]>([]);
   const activeBatchItemsRef = useRef<QueueItem[]>([]);
   const itemProgressMapRef = useRef<Record<string, ItemProgressEntry>>({});
@@ -317,18 +323,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('Uygun kurulum dosyası bulunamadı', 'warning', 'Lütfen sürüm merkezinden manuel seçin.');
         return;
       }
+      activeUpdateAssetRef.current = targetAsset;
       setDownloadingUpdate(true);
-      setShowUpdateBanner(true);
-      setUpdateDownloadProgress({
-        fileName: targetAsset.name,
-        percent: 0,
-        downloadedBytes: 0,
-        totalBytes: targetAsset.size,
-        status: 'downloading',
-      });
+      if (!explicitAsset) {
+        setShowUpdateBanner(true);
+      }
+      setUpdateDownloadProgress((prev) =>
+        prev && prev.status === 'paused' && prev.downloadUrl === targetAsset.downloadUrl
+          ? { ...prev, status: 'downloading', speedBytesPerSec: 0 }
+          : {
+              fileName: targetAsset.name,
+              downloadUrl: targetAsset.downloadUrl,
+              percent: 0,
+              downloadedBytes: 0,
+              totalBytes: targetAsset.size,
+              speedBytesPerSec: 0,
+              elapsedSec: 0,
+              status: 'downloading',
+            }
+      );
       try {
         const res = await window.smp.app.downloadRelease(targetAsset.downloadUrl, targetAsset.name);
-        if (res.success) {
+        if (res.paused) {
+          pushToast('Güncelleme duraklatıldı', 'warning', 'İstediğiniz zaman devam edebilirsiniz.');
+        } else if (res.cancelled) {
+          setUpdateDownloadProgress(null);
+          pushToast('Güncelleme iptal edildi', 'info');
+        } else if (res.success) {
           if (res.launched) {
             pushToast('Otomatik güncelleme başlatıldı', 'success', `${targetAsset.name} üzerine kuruluyor...`);
             if (res.isInstaller) {
@@ -349,6 +370,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [releasesReport, pushToast]
   );
 
+  const pauseUpdateDownload = useCallback(async () => {
+    await window.smp?.app?.pauseUpdateDownload?.();
+  }, []);
+
+  const resumeUpdateDownload = useCallback(async () => {
+    await startInAppUpdate(activeUpdateAssetRef.current || undefined);
+  }, [startInAppUpdate]);
+
+  const cancelUpdateDownload = useCallback(async () => {
+    const res = await window.smp?.app?.cancelUpdateDownload?.();
+    if (!res?.cancelled) {
+      setUpdateDownloadProgress(null);
+      setDownloadingUpdate(false);
+      setPageActivity('settings', null);
+    }
+  }, [setPageActivity]);
+
   useEffect(() => {
     const timer = setTimeout(() => refreshReleases(false), 2000);
     const interval = setInterval(() => refreshReleases(false), 300_000);
@@ -368,8 +406,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!window.smp?.app?.onDownloadProgress) return;
     return window.smp.app.onDownloadProgress((ev) => {
+      if (ev.status === 'cancelled') {
+        setUpdateDownloadProgress(null);
+        setDownloadingUpdate(false);
+        return;
+      }
       setUpdateDownloadProgress(ev);
-      if (ev.status === 'done' || ev.status === 'error') {
+      if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
         setDownloadingUpdate(false);
       }
     });
@@ -910,6 +953,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateDownloadProgress,
         downloadingUpdate,
         startInAppUpdate,
+        pauseUpdateDownload,
+        resumeUpdateDownload,
+        cancelUpdateDownload,
         showUpdateBanner,
         dismissUpdateBanner,
       }}

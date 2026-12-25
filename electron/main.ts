@@ -86,7 +86,12 @@ import {
 } from './services/driverService';
 import { getStartupItems, StartupItem, toggleStartupItem } from './services/startupService';
 import { getDiskHealthList } from './services/diskHealthService';
-import { downloadAndInstallRelease, getReleasesHistory } from './services/updaterService';
+import {
+  cancelUpdateDownload,
+  downloadAndInstallRelease,
+  getReleasesHistory,
+  pauseUpdateDownload,
+} from './services/updaterService';
 import {
   copyIsoToMultipleUsbs,
   copyIsoToUsb,
@@ -533,6 +538,8 @@ function registerIpcHandlers(): void {
       mainWindow?.webContents.send('app:downloadProgress', ev);
     })
   );
+  ipcMain.handle('app:pauseUpdateDownload', () => pauseUpdateDownload());
+  ipcMain.handle('app:cancelUpdateDownload', () => cancelUpdateDownload());
   ipcMain.handle('app:quitForUpdate', () => {
     setTimeout(() => app.quit(), 300);
   });

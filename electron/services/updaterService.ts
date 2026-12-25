@@ -36,11 +36,36 @@ export interface ReleasesReport {
 
 export interface UpdateDownloadProgress {
   fileName: string;
+  downloadUrl?: string;
   percent: number;
   downloadedBytes: number;
   totalBytes: number;
-  status: 'downloading' | 'launching' | 'done' | 'error';
+  speedBytesPerSec?: number;
+  elapsedSec?: number;
+  etaSec?: number;
+  status: 'downloading' | 'paused' | 'cancelled' | 'launching' | 'done' | 'error';
   error?: string;
+}
+
+let activeUpdateAbort: AbortController | null = null;
+let activeUpdateAbortMode: 'pause' | 'cancel' | null = null;
+
+function getActiveUpdateAbortMode(): 'pause' | 'cancel' | null {
+  return activeUpdateAbortMode;
+}
+
+export function pauseUpdateDownload(): { paused: boolean } {
+  if (!activeUpdateAbort) return { paused: false };
+  activeUpdateAbortMode = 'pause';
+  activeUpdateAbort.abort();
+  return { paused: true };
+}
+
+export function cancelUpdateDownload(): { cancelled: boolean } {
+  if (!activeUpdateAbort) return { cancelled: false };
+  activeUpdateAbortMode = 'cancel';
+  activeUpdateAbort.abort();
+  return { cancelled: true };
 }
 
 const REPO_SLUG = 'Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi';
@@ -205,6 +230,8 @@ export async function downloadAndInstallRelease(
   filePath?: string;
   launched?: boolean;
   isInstaller?: boolean;
+  paused?: boolean;
+  cancelled?: boolean;
   error?: string;
 }> {
   if (!isAllowedDownloadUrl(downloadUrl)) {
@@ -214,30 +241,78 @@ export async function downloadAndInstallRelease(
   const safeName = path.basename(String(fileName || 'SystemManagerPro-update.exe')).replace(/[<>:"/\\|?*]+/g, '_');
   const destDir = path.join(os.tmpdir(), 'SystemManagerPro-Updates');
   const destPath = path.join(destDir, safeName);
+  const partPath = `${destPath}.part`;
+
+  let existingBytes = 0;
+  try {
+    if (fs.existsSync(partPath)) {
+      const st = fs.statSync(partPath);
+      if (st.size > 0) existingBytes = st.size;
+    }
+  } catch {
+    existingBytes = 0;
+  }
+
+  const ctrl = new AbortController();
+  activeUpdateAbort = ctrl;
+  activeUpdateAbortMode = null;
+
+  let downloadedBytes = existingBytes;
+  let totalBytes = 0;
+  const startedAt = Date.now();
 
   try {
     fs.mkdirSync(destDir, { recursive: true });
     onProgress({
       fileName: safeName,
+      downloadUrl,
       percent: 0,
-      downloadedBytes: 0,
+      downloadedBytes: existingBytes,
       totalBytes: 0,
+      speedBytesPerSec: 0,
+      elapsedSec: 0,
       status: 'downloading',
     });
 
+    const reqHeaders: Record<string, string> = {
+      'User-Agent': 'System-Manager-Pro',
+    };
+    if (existingBytes > 0) {
+      reqHeaders.Range = `bytes=${existingBytes}-`;
+    }
+
     const res = await fetch(downloadUrl, {
       redirect: 'follow',
-      headers: { 'User-Agent': 'System-Manager-Pro' },
+      signal: ctrl.signal,
+      headers: reqHeaders,
     });
     if (!res.ok || !res.body) {
+      if (res.status === 416 && existingBytes > 0) {
+        try {
+          fs.unlinkSync(partPath);
+        } catch {}
+      }
       throw new Error(`İndirme hatası: HTTP ${res.status}`);
     }
 
-    const totalBytes = Number(res.headers.get('content-length')) || 0;
+    const isResume = res.status === 206 && existingBytes > 0;
+    if (isResume) {
+      const cr = res.headers.get('content-range') || '';
+      const crMatch = cr.match(/\/(\d+)$/);
+      const cl = Number(res.headers.get('content-length')) || 0;
+      totalBytes = crMatch ? Number(crMatch[1]) : existingBytes + cl;
+      downloadedBytes = existingBytes;
+    } else {
+      totalBytes = Number(res.headers.get('content-length')) || 0;
+      downloadedBytes = 0;
+    }
+
     const reader = res.body.getReader();
-    const out = fs.createWriteStream(destPath);
-    let downloadedBytes = 0;
+    const out = fs.createWriteStream(partPath, { flags: isResume ? 'a' : 'w' });
     let lastEmit = 0;
+    let lastSampleTime = Date.now();
+    let lastSampleBytes = downloadedBytes;
+    let smoothedSpeed = 0;
 
     try {
       while (true) {
@@ -247,14 +322,28 @@ export async function downloadAndInstallRelease(
           out.write(Buffer.from(value));
           downloadedBytes += value.byteLength;
           const now = Date.now();
-          if (now - lastEmit >= 120) {
+          if (now - lastEmit >= 200) {
+            const dt = (now - lastSampleTime) / 1000;
+            if (dt > 0.05) {
+              const instant = (downloadedBytes - lastSampleBytes) / dt;
+              smoothedSpeed = smoothedSpeed > 0 ? smoothedSpeed * 0.65 + instant * 0.35 : instant;
+              lastSampleTime = now;
+              lastSampleBytes = downloadedBytes;
+            }
             lastEmit = now;
+            const elapsedSec = Math.max(0, (now - startedAt) / 1000);
+            const remaining = totalBytes > downloadedBytes ? totalBytes - downloadedBytes : 0;
+            const etaSec = smoothedSpeed > 0 && remaining > 0 ? remaining / smoothedSpeed : undefined;
             const percent = totalBytes > 0 ? Math.min(99, Math.round((downloadedBytes / totalBytes) * 100)) : 0;
             onProgress({
               fileName: safeName,
+              downloadUrl,
               percent,
               downloadedBytes,
               totalBytes,
+              speedBytesPerSec: smoothedSpeed,
+              elapsedSec,
+              etaSec,
               status: 'downloading',
             });
           }
@@ -267,14 +356,28 @@ export async function downloadAndInstallRelease(
       });
     }
 
+    activeUpdateAbort = null;
+    activeUpdateAbortMode = null;
+
+    if (fs.existsSync(destPath)) {
+      try {
+        fs.unlinkSync(destPath);
+      } catch {}
+    }
+    fs.renameSync(partPath, destPath);
+
+    const elapsedFinal = Math.max(0, (Date.now() - startedAt) / 1000);
     const isExe = safeName.toLowerCase().endsWith('.exe');
     const isInstaller = /setup/i.test(safeName);
     if (isExe) {
       onProgress({
         fileName: safeName,
+        downloadUrl,
         percent: 100,
         downloadedBytes,
         totalBytes: totalBytes || downloadedBytes,
+        speedBytesPerSec: 0,
+        elapsedSec: elapsedFinal,
         status: 'launching',
       });
 
@@ -327,9 +430,11 @@ Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContin
           child.unref();
           onProgress({
             fileName: safeName,
+            downloadUrl,
             percent: 100,
             downloadedBytes,
             totalBytes: totalBytes || downloadedBytes,
+            elapsedSec: elapsedFinal,
             status: 'done',
           });
           return {
@@ -348,9 +453,11 @@ Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContin
         shell.showItemInFolder(destPath);
         onProgress({
           fileName: safeName,
+          downloadUrl,
           percent: 100,
           downloadedBytes,
           totalBytes: totalBytes || downloadedBytes,
+          elapsedSec: elapsedFinal,
           status: 'done',
         });
         return {
@@ -362,9 +469,11 @@ Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContin
       }
       onProgress({
         fileName: safeName,
+        downloadUrl,
         percent: 100,
         downloadedBytes,
         totalBytes: totalBytes || downloadedBytes,
+        elapsedSec: elapsedFinal,
         status: 'done',
       });
       return {
@@ -378,9 +487,11 @@ Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContin
     shell.showItemInFolder(destPath);
     onProgress({
       fileName: safeName,
+      downloadUrl,
       percent: 100,
       downloadedBytes,
       totalBytes: totalBytes || downloadedBytes,
+      elapsedSec: elapsedFinal,
       status: 'done',
     });
     return {
@@ -390,12 +501,50 @@ Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContin
       isInstaller: false,
     };
   } catch (err) {
+    activeUpdateAbort = null;
+    const mode = getActiveUpdateAbortMode();
+    activeUpdateAbortMode = null;
+    const elapsedSec = Math.max(0, (Date.now() - startedAt) / 1000);
+    const percent = totalBytes > 0 ? Math.min(99, Math.round((downloadedBytes / totalBytes) * 100)) : 0;
+
+    if (mode === 'pause') {
+      onProgress({
+        fileName: safeName,
+        downloadUrl,
+        percent,
+        downloadedBytes,
+        totalBytes,
+        speedBytesPerSec: 0,
+        elapsedSec,
+        status: 'paused',
+      });
+      return { success: false, paused: true };
+    }
+    if (mode === 'cancel') {
+      try {
+        if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+      } catch {}
+      onProgress({
+        fileName: safeName,
+        downloadUrl,
+        percent: 0,
+        downloadedBytes: 0,
+        totalBytes,
+        speedBytesPerSec: 0,
+        elapsedSec,
+        status: 'cancelled',
+      });
+      return { success: false, cancelled: true };
+    }
+
     const msg = (err as Error).message || 'İndirme başarısız.';
     onProgress({
       fileName: safeName,
+      downloadUrl,
       percent: 0,
       downloadedBytes: 0,
       totalBytes: 0,
+      elapsedSec,
       status: 'error',
       error: msg,
     });
