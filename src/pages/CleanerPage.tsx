@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   CheckCircle2,
   CheckSquare,
+  ChevronRight,
   FolderOpen,
   HardDrive,
   Info,
@@ -833,10 +835,50 @@ export const CleanerPage: React.FC = () => {
             <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
               Diskinizde en çok yer kaplayan klasörleri orantılı renkli bloklar halinde gösterir. Alt klasörlere inmek için herhangi bir kutuya tıklayın, sağdaki klasör simgesiyle Gezgin&apos;de açın.
             </p>
-            <p className="text-[11px] text-[var(--text-muted)] font-mono truncate">
-              Konum: {treemapPath}
-              {totalTreemapBytes > 0 ? ` · Toplam taranan: ${formatBytes(totalTreemapBytes)}` : ''}
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {treemapUpPath && (
+                <button
+                  onClick={() => handleScanTreemap(treemapUpPath)}
+                  disabled={scanningTreemap}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold glass-card hover:border-cyan-500/45 text-cyan-600 dark:text-cyan-300 transition disabled:opacity-50"
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                  Geri
+                </button>
+              )}
+              <div className="inline-flex flex-wrap items-center gap-0.5 px-2 py-1 rounded-lg bg-white/[0.04] border border-[var(--border-subtle)] text-[11px] font-mono">
+                {(() => {
+                  const parts = treemapPath.replace(/[\\/]+$/, '').split(/[\\/]+/).filter(Boolean);
+                  return parts.map((seg, idx) => {
+                    const target =
+                      idx === 0 ? `${seg}\\` : `${parts[0]}\\${parts.slice(1, idx + 1).join('\\')}`;
+                    const isLast = idx === parts.length - 1;
+                    return (
+                      <React.Fragment key={`${target}-${idx}`}>
+                        {idx > 0 && <ChevronRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />}
+                        <button
+                          type="button"
+                          disabled={scanningTreemap || isLast}
+                          onClick={() => handleScanTreemap(target)}
+                          className={`px-1 rounded transition ${
+                            isLast
+                              ? 'text-[var(--text-primary)] font-semibold cursor-default'
+                              : 'text-[var(--text-secondary)] hover:text-cyan-400 hover:bg-white/5'
+                          }`}
+                        >
+                          {seg}
+                        </button>
+                      </React.Fragment>
+                    );
+                  });
+                })()}
+              </div>
+              {totalTreemapBytes > 0 && (
+                <span className="text-[10px] font-mono px-2 py-1 rounded-lg bg-white/[0.03] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                  Toplam: {formatBytes(totalTreemapBytes)}
+                </span>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {availableDrives.map((drv) => (
@@ -853,15 +895,6 @@ export const CleanerPage: React.FC = () => {
                 {drv.slice(0, 2)}
               </button>
             ))}
-            {treemapUpPath && (
-              <button
-                onClick={() => handleScanTreemap(treemapUpPath)}
-                disabled={scanningTreemap}
-                className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:border-cyan-500/40"
-              >
-                ↑ Yukarı
-              </button>
-            )}
             <button
               onClick={() => handleScanTreemap()}
               disabled={scanningTreemap}

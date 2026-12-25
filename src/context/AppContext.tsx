@@ -89,6 +89,13 @@ interface AppContextValue {
   startInAppUpdate: (asset?: ReleaseAssetInfo) => Promise<void>;
   showUpdateBanner: boolean;
   dismissUpdateBanner: () => void;
+  pageActivity: Partial<Record<PageId, PageActivity>>;
+  setPageActivity: (page: PageId, activity: PageActivity | null) => void;
+}
+
+export interface PageActivity {
+  status: 'running' | 'done' | 'error';
+  percent?: number;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -117,7 +124,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [updateDownloadProgress, setUpdateDownloadProgress] = useState<UpdateDownloadProgress | null>(null);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
   const [showUpdateBanner, setShowUpdateBanner] = useState(false);
+  const [pageActivity, setPageActivityState] = useState<Partial<Record<PageId, PageActivity>>>({});
   const toastCounter = useRef(0);
+
+  const setPageActivity = useCallback((page: PageId, activity: PageActivity | null) => {
+    setPageActivityState((prev) => {
+      if (!activity) {
+        if (!(page in prev)) return prev;
+        const next = { ...prev };
+        delete next[page];
+        return next;
+      }
+      return { ...prev, [page]: activity };
+    });
+  }, []);
+
+  const navigateToPage = useCallback((page: PageId) => {
+    setActivePage(page);
+    setPageActivityState((prev) => {
+      const cur = prev[page];
+      if (!cur || cur.status === 'running') return prev;
+      const next = { ...prev };
+      delete next[page];
+      return next;
+    });
+  }, []);
+
+  // Auto-sync catalog activity from batchRunning / lastBatchSummary
+  useEffect(() => {
+    if (batchRunning) {
+      setPageActivity('catalog', { status: 'running', percent: batchProgress?.percent });
+    } else if (lastBatchSummary) {
+      setPageActivity('catalog', {
+        status: lastBatchSummary.failed.length > 0 ? 'error' : 'done',
+        percent: 100,
+      });
+    }
+  }, [batchRunning, batchProgress?.percent, lastBatchSummary, setPageActivity]);
+
+  // Global background listeners for Toolkit (ISO download / USB write / Ventoy install)
+  useEffect(() => {
+    const uIso = window.smp?.usb?.onIsoProgress?.((ev) => {
+      if (!ev) return;
+      if (ev.status === 'copying') {
+        setPageActivity('toolkit', { status: 'running', percent: ev.percent });
+      } else if (ev.status === 'done') {
+        setPageActivity('toolkit', { status: 'done', percent: 100 });
+      } else if (ev.status === 'error') {
+        setPageActivity('toolkit', { status: 'error' });
+      } else if (ev.status === 'cancelled' || ev.status === 'paused') {
+        setPageActivity('toolkit', null);
+      }
+    });
+    const uVentoy = window.smp?.usb?.onVentoyProgress?.((ev) => {
+      if (!ev) return;
+      if (ev.status?.startsWith('Hata:')) {
+        setPageActivity('toolkit', { status: 'error' });
+      } else if (ev.percent >= 100) {
+        setPageActivity('toolkit', { status: 'done', percent: 100 });
+      } else {
+        setPageActivity('toolkit', { status: 'running', percent: ev.percent });
+      }
+    });
+    return () => {
+      uIso?.();
+      uVentoy?.();
+    };
+  }, [setPageActivity]);
   const lastReleaseCheckRef = useRef(0);
   const notifiedVersionRef = useRef<string | null>(null);
   const queueRef = useRef<QueueItem[]>([]);
@@ -752,7 +825,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider
       value={{
         activePage,
-        setActivePage,
+        setActivePage: navigateToPage,
+        pageActivity,
+        setPageActivity,
         settings,
         updateSettings,
         catalog,

@@ -972,8 +972,8 @@ export const ToolkitPage: React.FC = () => {
 
             {/* OS-Aware Smart Presets + Custom USB Volume Label */}
             <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-3">
-              <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                <div className="space-y-2 flex-1">
+              <div className="flex flex-col md:flex-row md:items-start justify-start gap-6">
+                <div className="space-y-2">
                   <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
                     Hedef İşletim Sistemi (Önerilen Ayarları Otomatik Seçer)
                   </div>
@@ -1330,7 +1330,7 @@ export const ToolkitPage: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="flex flex-wrap items-end justify-start gap-6">
                   <div className="space-y-2">
                     <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Mimari</div>
                     <div className="flex flex-wrap gap-1.5">
@@ -1449,58 +1449,58 @@ export const ToolkitPage: React.FC = () => {
                     </label>
                   )}
                 </div>
-              </div>
 
-              <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
-                <button
-                  onClick={handleDownloadOtherIso}
-                  disabled={downloadingOs || loadingOtherIsos || otherIsoOptions.length === 0}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
-                >
-                  {downloadingOs ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={handleDownloadOtherIso}
+                    disabled={downloadingOs || loadingOtherIsos || otherIsoOptions.length === 0}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
+                  >
+                    {downloadingOs ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    Doğrudan .ISO İndir
+                  </button>
+
+                  {osChoice === 'win11' || osChoice === 'win10' ? (
+                    <>
+                      <button
+                        onClick={handleDownloadMsTool}
+                        disabled={downloadingMsTool}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {downloadingMsTool ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                        Resmi Microsoft Aracı ile İndir
+                      </button>
+                      <button
+                        onClick={() => window.smp?.usb.openOsPage(isoWinVer === '10' ? 'win10' : 'win11')}
+                        className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
+                      >
+                        Resmi Microsoft Sayfasından İndir <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => window.smp?.system.openExternal('https://uupdump.net/')}
+                        title="Microsoft Update paketlerinden eski Windows 11 (23H2 / 24H2) ISO dosyalarını güvenle oluşturur"
+                        className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 text-blue-500 dark:text-blue-300"
+                      >
+                        Eski Sürümler (UUP dump) <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    </>
                   ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )}
-                  Doğrudan .ISO İndir
-                </button>
-
-                {osChoice === 'win11' || osChoice === 'win10' ? (
-                  <>
                     <button
-                      onClick={handleDownloadMsTool}
-                      disabled={downloadingMsTool}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {downloadingMsTool ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                      Resmi Microsoft Aracı ile İndir
-                    </button>
-                    <button
-                      onClick={() => window.smp?.usb.openOsPage(isoWinVer === '10' ? 'win10' : 'win11')}
+                      onClick={() => {
+                        const meta = OS_DOWNLOAD_META[osChoice];
+                        if (meta.openViaUsb) window.smp?.usb.openOsPage(meta.openViaUsb);
+                        else window.smp?.system.openExternal(meta.url);
+                      }}
                       className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
                     >
-                      Resmi Microsoft Sayfasından İndir <ExternalLink className="w-3.5 h-3.5" />
+                      Resmi / Arşiv Sayfasını Tarayıcıda Aç <ExternalLink className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      onClick={() => window.smp?.system.openExternal('https://uupdump.net/')}
-                      title="Microsoft Update paketlerinden eski Windows 11 (23H2 / 24H2) ISO dosyalarını güvenle oluşturur"
-                      className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 text-blue-500 dark:text-blue-300"
-                    >
-                      Eski Sürümler (UUP dump) <ExternalLink className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    onClick={() => {
-                      const meta = OS_DOWNLOAD_META[osChoice];
-                      if (meta.openViaUsb) window.smp?.usb.openOsPage(meta.openViaUsb);
-                      else window.smp?.system.openExternal(meta.url);
-                    }}
-                    className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
-                  >
-                    Resmi / Arşiv Sayfasını Tarayıcıda Aç <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
             </div>
 

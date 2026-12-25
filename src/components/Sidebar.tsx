@@ -2,8 +2,10 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
+  AlertCircle,
   CheckCircle2,
   LayoutDashboard,
+  Loader2,
   Package,
   Trash2,
   Sparkles,
@@ -51,10 +53,10 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   collapsed,
   onToggle,
 }) => {
-  const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport } = useApp();
+  const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport, pageActivity } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
-  const curVer = releasesReport?.currentVersion || '5.6.4';
+  const curVer = releasesReport?.currentVersion || '5.7.0';
   const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
 
   return (
@@ -91,11 +93,46 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
                   {translate(lang, `nav.${item.id}`)}
                 </span>
               )}
-              {!collapsed && item.id === 'catalog' && (queue.length > 0 || upgradeCount > 0) && (
+              {!collapsed && item.id === 'catalog' && !pageActivity[item.id] && (queue.length > 0 || upgradeCount > 0) && (
                 <span className="relative z-10 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/25">
                   {queue.length > 0 ? queue.length : upgradeCount}
                 </span>
               )}
+              {(() => {
+                const act = pageActivity[item.id];
+                if (!act) return null;
+                if (collapsed) {
+                  const dotCls =
+                    act.status === 'running'
+                      ? 'bg-blue-400 animate-pulse'
+                      : act.status === 'done'
+                        ? 'bg-emerald-400'
+                        : 'bg-rose-400';
+                  return (
+                    <span className={`absolute top-1.5 right-1.5 z-10 w-2 h-2 rounded-full ${dotCls}`} />
+                  );
+                }
+                if (act.status === 'running') {
+                  return (
+                    <span className="relative z-10 inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-600 dark:text-blue-300 border border-blue-500/35 shrink-0">
+                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                      {act.percent !== undefined ? `%${act.percent}` : ''}
+                    </span>
+                  );
+                }
+                if (act.status === 'done') {
+                  return (
+                    <span className="relative z-10 inline-flex items-center px-1 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shrink-0">
+                      <CheckCircle2 className="w-3 h-3" />
+                    </span>
+                  );
+                }
+                return (
+                  <span className="relative z-10 inline-flex items-center px-1 py-0.5 rounded-full bg-rose-500/15 text-rose-500 border border-rose-500/30 shrink-0">
+                    <AlertCircle className="w-3 h-3" />
+                  </span>
+                );
+              })()}
             </button>
           );
         })}
