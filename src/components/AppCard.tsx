@@ -79,7 +79,7 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
       <div className="flex items-center justify-between gap-2 pt-1 mt-auto border-t border-[var(--border-subtle)]">
         <div className="flex items-center gap-1.5 flex-wrap">
           {recommended && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/35">
               <Star className="w-2.5 h-2.5 fill-current" /> Önerilen
             </span>
           )}

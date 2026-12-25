@@ -118,6 +118,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
   const [showUpdateBanner, setShowUpdateBanner] = useState(false);
   const toastCounter = useRef(0);
+  const lastReleaseCheckRef = useRef(0);
+  const notifiedVersionRef = useRef<string | null>(null);
   const queueRef = useRef<QueueItem[]>([]);
   const activeBatchItemsRef = useRef<QueueItem[]>([]);
   const itemProgressMapRef = useRef<Record<string, ItemProgressEntry>>({});
@@ -154,10 +156,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!window.smp?.app?.releases) return;
       setLoadingReleases(true);
       try {
+        lastReleaseCheckRef.current = Date.now();
         const rep = await window.smp.app.releases();
         setReleasesReport(rep);
         if (rep.hasUpdate) {
           setShowUpdateBanner(true);
+          if (rep.latestVersion && rep.latestVersion !== notifiedVersionRef.current) {
+            notifiedVersionRef.current = rep.latestVersion;
+            pushToast(
+              `Yeni sürüm mevcut: v${rep.latestVersion}`,
+              'info',
+              'Sol alttaki güncelleme butonundan tek tıkla güncelleyebilirsiniz.'
+            );
+          }
         }
         if (rep.error && notify) {
           pushToast('Sürüm kontrolü uyarısı', 'warning', rep.error);
@@ -232,7 +243,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     const timer = setTimeout(() => refreshReleases(false), 2000);
-    return () => clearTimeout(timer);
+    const interval = setInterval(() => refreshReleases(false), 300_000);
+    const onFocus = () => {
+      if (Date.now() - lastReleaseCheckRef.current >= 60_000) {
+        refreshReleases(false);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [refreshReleases]);
 
   useEffect(() => {

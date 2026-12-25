@@ -1441,6 +1441,8 @@ export async function runBatchOperation(
     }
     if (isStore) {
       args.push('--source', 'msstore');
+    } else if (operation === 'install' || operation === 'upgrade') {
+      args.push('--source', 'winget');
     }
     if (item.version && isValidVersion(item.version) && operation === 'install') {
       args.push('--version', item.version);
@@ -1749,6 +1751,8 @@ export async function runBatchOperation(
       ];
       if (isStore) {
         retryArgs.push('--source', 'msstore');
+      } else {
+        retryArgs.push('--source', 'winget');
       }
 
       lastMeaningfulLine = '';
@@ -1946,6 +1950,82 @@ export async function runBatchOperation(
       }
 
       classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+    }
+
+    // Retry once automatically on transient network timeouts (0x80072EE2 / 0x80072EFD / 0x80072EE7)
+    const combinedOut = `${res.stdout || ''}\n${res.stderr || ''}`;
+    const isNetworkTimeout =
+      classification.signedCode === -2147012894 ||
+      classification.signedCode === -2147012867 ||
+      classification.signedCode === -2147012889 ||
+      /0x80072ee2|0x80072efd|0x80072ee7|timed out|zamanı aşıldı/i.test(combinedOut);
+
+    if (
+      !classification.pushToSucceeded &&
+      isNetworkTimeout &&
+      !batchCancelled
+    ) {
+      const retryMsg = '↻ Ağ zaman aşımı (0x80072EE2) algılandı, otomatik tekrar deneniyor...';
+      onProgress({
+        operation,
+        status: 'item-log',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: targetId,
+        itemState: 'downloading',
+        itemPercent: 15,
+        percent: Math.min(99, Math.round(((i + 0.15) / Math.max(total, 1)) * 100)),
+        line: retryMsg,
+        lineTr: retryMsg,
+      });
+      await new Promise((r) => setTimeout(r, 2000));
+      lastMeaningfulLine = '';
+      itemPercent = 15;
+      itemState = 'downloading';
+      try {
+        res = await runCommand(winget, args, {
+          timeoutMs: 600000,
+          onProcess: (p) => {
+            activeBatchProcess = p;
+          },
+          onStdoutLine: (line) => {
+            if (isSpinnerLine(line)) return;
+            lastMeaningfulLine = line.trim();
+            const next = parseWingetLineProgress(line, itemPercent, itemState);
+            itemPercent = next.itemPercent;
+            itemState = next.itemState;
+            const overallPercent = Math.min(
+              99,
+              Math.round(((i + itemPercent / 100) / Math.max(total, 1)) * 100)
+            );
+            onProgress({
+              operation,
+              status: 'item-log',
+              currentIndex: i + 1,
+              total,
+              itemName: item.name,
+              itemId: targetId,
+              itemState,
+              itemPercent,
+              percent: overallPercent,
+              line,
+              lineTr: translateWingetLine(line),
+            });
+          },
+          onStderrLine: (line) => {
+            if (isSpinnerLine(line)) return;
+            lastMeaningfulLine = line.trim();
+          },
+        });
+      } finally {
+        activeBatchProcess = null;
+      }
+      classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+      if (!classification.pushToSucceeded && classification.signedCode === -2147012894) {
+        classification.reason =
+          'İndirme sunucusu zaman aşımına uğradı (0x80072EE2). Bağlantıyı kontrol edip tekrar deneyin.';
+      }
     }
 
     if (shortcutSnapshot || iconPositions.length > 0) {
