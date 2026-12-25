@@ -67,8 +67,8 @@ export function compareSemver(a: string, b: string): number {
 function detectAssetArch(name: string): ReleaseAssetInfo['arch'] {
   const lower = name.toLowerCase();
   if (lower.includes('arm64')) return 'arm64';
-  if (lower.includes('32-bit') || lower.includes('x86') || lower.includes('ia32')) return 'x86';
-  if (lower.includes('x64') || lower.endsWith('.exe') || lower.endsWith('.zip')) return 'x64';
+  if (lower.includes('x64')) return 'x64';
+  if (lower.includes('x86') || lower.includes('ia32') || lower.includes('32-bit')) return 'x86';
   return 'other';
 }
 

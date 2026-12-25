@@ -56,7 +56,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport, pageActivity } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
-  const curVer = releasesReport?.currentVersion || '5.8.0';
+  const curVer = releasesReport?.currentVersion || '5.8.1';
   const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
 
   return (
