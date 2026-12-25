@@ -1,5 +1,5 @@
 import { spawn } from 'child_process';
-import { app, shell } from 'electron';
+import { app, powerSaveBlocker, shell } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -260,6 +260,13 @@ export async function downloadAndInstallRelease(
   let downloadedBytes = existingBytes;
   let totalBytes = 0;
   const startedAt = Date.now();
+  let blockerId: number | null = null;
+  try {
+    blockerId = powerSaveBlocker.start('prevent-app-suspension');
+  } catch {}
+  try {
+    os.setPriority(process.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL);
+  } catch {}
 
   try {
     fs.mkdirSync(destDir, { recursive: true });
@@ -389,8 +396,13 @@ export async function downloadAndInstallRelease(
           const oldAppDataDir = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'System Manager Pro');
           const programFilesExe = 'C:\\Program Files\\System Manager Pro\\System Manager Pro.exe';
           const psFile = path.join(destDir, 'apply-update.ps1');
+          const logFile = path.join(destDir, 'apply-update.log');
           const psContent = `
 $ErrorActionPreference = 'SilentlyContinue'
+function Log($m) {
+  Add-Content -LiteralPath '${escPath(logFile)}' -Value ("$(Get-Date -Format 'HH:mm:ss') $m") -ErrorAction SilentlyContinue
+}
+Log 'START apply-update'
 $saved = @()
 try {
   Add-Type -TypeDefinition @'
@@ -400,7 +412,9 @@ ${DESKTOP_ICON_CSHARP}
   if ($allIcons) {
     $saved = @($allIcons | Where-Object { $_.name -like '*System Manager Pro*' })
   }
-} catch {}
+} catch {
+  Log ('ICON_SAVE_ERR ' + $_.Exception.Message)
+}
 
 # Wait for running instance to exit (force stop after ~5s so NSIS never silently fails)
 for ($w = 0; $w -lt 10; $w++) {
@@ -409,9 +423,22 @@ for ($w = 0; $w -lt 10; $w++) {
 }
 Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
+Log 'PROC_STOPPED'
 
-# Run installer elevated (required for perMachine Program Files install)
-Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S' -Verb RunAs -Wait -PassThru | Out-Null
+# Run installer silently (skip redundant Verb RunAs when already elevated)
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+Log ('LAUNCH_INSTALLER admin=' + $isAdmin)
+try {
+  if ($isAdmin) {
+    $proc = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S','--updated' -WorkingDirectory '${escPath(destDir)}' -Wait -PassThru
+  } else {
+    $proc = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S','--updated' -WorkingDirectory '${escPath(destDir)}' -Verb RunAs -Wait -PassThru
+  }
+  Log ('INSTALLER_EXIT code=' + $proc.ExitCode)
+} catch {
+  Log ('INSTALLER_ERR ' + $_.Exception.Message)
+}
+Start-Sleep -Milliseconds 800
 
 # Pick newly installed Program Files executable when available
 $targetExe = '${escPath(currentExe)}'
@@ -432,22 +459,32 @@ if ($saved.Count -gt 0) {
     Start-Sleep -Milliseconds 1000
     try {
       $restored = [DesktopIconHelper]::SetPositions($names, $xs, $ys)
-      if ($restored -gt 0) { break }
+      if ($restored -gt 0) {
+        Log ('ICONS_RESTORED count=' + $restored)
+        break
+      }
     } catch {}
   }
 }
 
 if (Test-Path -LiteralPath $targetExe) {
-  Start-Process -FilePath $targetExe -Verb RunAs
+  Log ('RELAUNCH ' + $targetExe)
+  Start-Process -FilePath $targetExe -WorkingDirectory (Split-Path -Parent $targetExe)
+} else {
+  Log ('TARGET_MISSING ' + $targetExe)
 }
 Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContinue
 `;
           fs.writeFileSync(psFile, psContent, 'utf8');
+          const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+          const psExe = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+          const cmdExe = path.join(sysRoot, 'System32', 'cmd.exe');
           const child = spawn(
-            'powershell.exe',
-            ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psFile],
-            { detached: true, stdio: 'ignore' }
+            cmdExe,
+            ['/d', '/c', 'start', '""', '/b', psExe, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psFile],
+            { cwd: destDir, detached: true, windowsHide: true, stdio: 'ignore' }
           );
+          child.on('error', () => {});
           child.unref();
           onProgress({
             fileName: safeName,
@@ -570,5 +607,14 @@ Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContin
       error: msg,
     });
     return { success: false, error: msg };
+  } finally {
+    try {
+      os.setPriority(process.pid, os.constants.priority.PRIORITY_NORMAL);
+    } catch {}
+    if (blockerId !== null) {
+      try {
+        powerSaveBlocker.stop(blockerId);
+      } catch {}
+    }
   }
 }

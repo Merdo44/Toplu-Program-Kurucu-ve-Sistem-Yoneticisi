@@ -8,6 +8,7 @@ import { Sidebar } from './components/Sidebar';
 import { QueueDrawer } from './components/QueueDrawer';
 import { AppDetailModal } from './components/AppDetailModal';
 import { AdminPromptModal } from './components/AdminPromptModal';
+import { AdminRequiredBanner } from './components/AdminRequiredBanner';
 import { BatchSummaryModal } from './components/BatchSummaryModal';
 import { DeepUninstallWizardModal } from './components/DeepUninstallWizardModal';
 import { ToastStack } from './components/ToastStack';
@@ -109,8 +110,10 @@ const Shell: React.FC = () => {
         return <DriversPage />;
       case 'startup':
         return <StartupPage />;
+      case 'usb':
+        return <ToolkitPage mode="usb" />;
       case 'toolkit':
-        return <ToolkitPage />;
+        return <ToolkitPage mode="toolkit" />;
       case 'settings':
         return <SettingsPage />;
     }
@@ -140,6 +143,7 @@ const Shell: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.14, ease: 'easeOut' }}
             >
+              <AdminRequiredBanner />
               <ErrorBoundary resetKey={activePage}>
                 {renderPage()}
               </ErrorBoundary>

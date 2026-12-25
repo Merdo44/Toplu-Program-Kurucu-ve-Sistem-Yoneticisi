@@ -105,7 +105,7 @@ export const SettingsPage: React.FC = () => {
               <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                 <span>Sürüm & Güncelleme Merkezi</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
-                  v{releasesReport?.currentVersion || '5.9.0'} · {releasesReport?.currentArch || 'x64'}
+                  v{releasesReport?.currentVersion || '5.9.2'} · {releasesReport?.currentArch || 'x64'}
                 </span>
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -461,26 +461,31 @@ export const SettingsPage: React.FC = () => {
       {/* Architecture */}
       <div className="glass-card rounded-2xl p-4 space-y-3">
         <div className="text-sm font-semibold">Varsayılan Mimari</div>
-        <div className="grid grid-cols-4 gap-2">
-          {([
-            ['x64', 'x64 (Önerilen)'],
-            ['x86', 'x86 (32-bit)'],
-            ['arm64', 'ARM64'],
-            ['', 'Otomatik'],
-          ] as const).map(([val, label]) => (
-            <button
-              key={val || 'auto'}
-              onClick={() => updateSettings({ defaultArch: val })}
-              className={`py-2 px-2 rounded-xl border text-[11px] font-medium transition ${
-                settings.defaultArch === val
-                  ? 'bg-blue-500/20 border-blue-500/50 text-blue-300'
-                  : 'border-[var(--border-subtle)] hover:bg-white/5'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {(() => {
+          const recommendedArch: string = releasesReport?.currentArch || 'x64';
+          return (
+            <div className="grid grid-cols-4 gap-2">
+              {([
+                ['x64', recommendedArch === 'x64' ? 'x64 (Önerilen)' : 'x64'],
+                ['x86', recommendedArch === 'x86' ? 'x86 (32-bit · Önerilen)' : 'x86 (32-bit)'],
+                ['arm64', recommendedArch === 'arm64' ? 'ARM64 (Önerilen)' : 'ARM64'],
+                ['', 'Otomatik'],
+              ] as const).map(([val, label]) => (
+                <button
+                  key={val || 'auto'}
+                  onClick={() => updateSettings({ defaultArch: val })}
+                  className={`py-2 px-2 rounded-xl border text-[11px] font-medium transition ${
+                    settings.defaultArch === val
+                      ? 'bg-blue-500/20 border-blue-500/50 text-blue-300'
+                      : 'border-[var(--border-subtle)] hover:bg-white/5'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Always Run As Admin */}
@@ -687,7 +692,7 @@ export const SettingsPage: React.FC = () => {
       {/* About */}
       <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">System Manager Pro v5.9.0</div>
+          <div className="text-sm font-semibold">System Manager Pro v{releasesReport?.currentVersion || '5.9.2'}</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">
             Electron + React + TypeScript + Tailwind + Framer Motion
           </div>

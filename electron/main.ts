@@ -11,6 +11,7 @@ import {
   shell,
   Tray,
 } from 'electron';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { escapePsString, runPowerShell, sanitizeIconFilePath } from './services/psRunner';
@@ -104,6 +105,7 @@ import {
   downloadWindowsOfficialTool,
   getLatestVentoy,
   installVentoyToDrives,
+  isUsbOperationActive,
   listOtherOsIsos,
   listUsbDrives,
   listWindowsIsoReleases,
@@ -115,6 +117,7 @@ import {
   readVentoyConfig,
   repairUsbDrive,
   saveVentoyConfig,
+  uninstallVentoyFromDrives,
   VentoyConfigOptions,
   VentoyInstallOptions,
 } from './services/usbService';
@@ -137,6 +140,14 @@ import {
   runProgramUninstall,
   scanProgramLeftovers,
 } from './services/uninstallerService';
+
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-features', 'UseEcoQoSForBackgroundProcess,CalculateNativeWinOcclusion');
+
+const RUNNING_ARCH: 'x64' | 'x86' | 'arm64' =
+  process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'x64' : 'x86';
 
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException:', err);
@@ -180,7 +191,7 @@ interface UserSettings {
 const DEFAULT_SETTINGS: UserSettings = {
   theme: 'dark',
   defaultSource: 'winget',
-  defaultArch: 'x64',
+  defaultArch: RUNNING_ARCH,
   createDesktopShortcut: true,
   alwaysRunAsAdmin: false,
   adminPromptDismissed: false,
@@ -268,6 +279,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: false,
     },
   });
 
@@ -544,6 +556,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('app:pauseUpdateDownload', () => pauseUpdateDownload());
   ipcMain.handle('app:cancelUpdateDownload', () => cancelUpdateDownload());
   ipcMain.handle('app:quitForUpdate', () => {
+    isQuitting = true;
     setTimeout(() => app.quit(), 300);
   });
 
@@ -795,6 +808,11 @@ function registerIpcHandlers(): void {
     listWindowsIsoReleases(winVer === '10' ? '10' : '11')
   );
   ipcMain.handle('usb:repairDrive', (_e, diskNumber: number) => repairUsbDrive(diskNumber));
+  ipcMain.handle('usb:uninstallVentoy', (_e, diskNumbers: number[], backupAndRestore = true) =>
+    uninstallVentoyFromDrives(diskNumbers, backupAndRestore !== false, (ev) =>
+      mainWindow?.webContents.send('usb:ventoyProgress', ev)
+    )
+  );
   ipcMain.handle('usb:downloadWinIso', (_e, opts: DirectWinIsoOptions) =>
     downloadWindowsDirectIso(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
@@ -803,7 +821,17 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle(
     'usb:downloadDirectIsoUrl',
-    (_e, opts: { url: string; fileName?: string; copyToUsbLetters?: string[]; directToUsb?: boolean; maxSpeedMBps?: number }) =>
+    (
+      _e,
+      opts: {
+        url: string;
+        fileName?: string;
+        copyToUsbLetters?: string[];
+        directToUsb?: boolean;
+        customDownloadDir?: string;
+        maxSpeedMBps?: number;
+      }
+    ) =>
       downloadDirectIsoUrl(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
   ipcMain.handle('usb:pickIso', async () => {
@@ -973,6 +1001,101 @@ async function relaunchAsAdmin(): Promise<boolean> {
   return false;
 }
 
+function setupLocalBuildAutoReload(): void {
+  if (app.isPackaged || process.env.VITE_DEV_SERVER_URL) return;
+  const appRoot = app.getAppPath();
+  const frontendFile = path.join(appRoot, 'dist', 'index.html');
+  const backendDir = path.join(appRoot, 'dist-electron');
+
+  const hashFile = (p: string): string => {
+    try {
+      if (fs.existsSync(p)) {
+        return crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex');
+      }
+    } catch {}
+    return '';
+  };
+
+  const snapshotBackend = (): string => {
+    const parts: string[] = [];
+    const check = (p: string) => {
+      const h = hashFile(p);
+      if (h) parts.push(`${path.basename(p)}:${h}`);
+    };
+    check(path.join(backendDir, 'main.js'));
+    check(path.join(backendDir, 'preload.js'));
+    const servicesDir = path.join(backendDir, 'services');
+    try {
+      if (fs.existsSync(servicesDir)) {
+        for (const f of fs.readdirSync(servicesDir).sort()) {
+          if (f.endsWith('.js')) check(path.join(servicesDir, f));
+        }
+      }
+    } catch {}
+    return parts.join('|');
+  };
+
+  const getFrontendSig = (): string => {
+    const parts: string[] = [];
+    const idxHash = hashFile(frontendFile);
+    if (idxHash) parts.push(`index.html:${idxHash}`);
+    const assetsDir = path.join(appRoot, 'dist', 'assets');
+    try {
+      if (fs.existsSync(assetsDir)) {
+        for (const f of fs.readdirSync(assetsDir).sort()) {
+          const h = hashFile(path.join(assetsDir, f));
+          if (h) parts.push(`${f}:${h}`);
+        }
+      }
+    } catch {}
+    return parts.join('|');
+  };
+
+  let lastBackendSig = snapshotBackend();
+  let lastFrontendSig = getFrontendSig();
+  let relaunchTimer: NodeJS.Timeout | null = null;
+  let reloadTimer: NodeJS.Timeout | null = null;
+
+  const scheduleRelaunch = () => {
+    if (relaunchTimer) clearTimeout(relaunchTimer);
+    relaunchTimer = setTimeout(() => {
+      if (isUsbOperationActive()) {
+        scheduleRelaunch();
+        return;
+      }
+      app.relaunch({ execPath: process.execPath, args: [app.getAppPath()] });
+      isQuitting = true;
+      app.exit(0);
+    }, 1500);
+  };
+
+  const timer = setInterval(() => {
+    const nextBackend = snapshotBackend();
+    if (nextBackend && nextBackend !== lastBackendSig) {
+      lastBackendSig = nextBackend;
+      scheduleRelaunch();
+      return;
+    }
+
+    const nextFrontend = getFrontendSig();
+    if (nextFrontend && nextFrontend !== lastFrontendSig) {
+      lastFrontendSig = nextFrontend;
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.reloadIgnoringCache();
+        }
+      }, 800);
+    }
+  }, 1800);
+
+  app.on('before-quit', () => {
+    clearInterval(timer);
+    if (relaunchTimer) clearTimeout(relaunchTimer);
+    if (reloadTimer) clearTimeout(reloadTimer);
+  });
+}
+
 app.whenReady().then(async () => {
   const settings = loadSettings();
   const hasRemoteDebug = process.argv.some((arg) => arg.startsWith('--remote-debugging-port'));
@@ -1019,6 +1142,20 @@ app.whenReady().then(async () => {
   registerIpcHandlers();
   createWindow();
   setupSystemTray();
+  setupLocalBuildAutoReload();
+  if (process.platform === 'win32') {
+    isRunningAsAdmin()
+      .then((admin) => {
+        if (admin) {
+          return runPowerShell(
+            "Start-Service -Name 'ShellHWDetection' -ErrorAction SilentlyContinue",
+            { timeoutMs: 5000 }
+          );
+        }
+        return undefined;
+      })
+      .catch(() => {});
+  }
 
   app.on('before-quit', () => {
     isQuitting = true;

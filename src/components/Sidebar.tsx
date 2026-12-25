@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
   Cpu,
   Power,
+  Usb,
   Wrench,
   Settings,
   ChevronLeft,
@@ -45,6 +46,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'privacy', label: 'Gizlilik & Servisler', icon: SlidersHorizontal },
   { id: 'drivers', label: 'Sürücüler', icon: Cpu },
   { id: 'startup', label: 'Başlangıç', icon: Power },
+  { id: 'usb', label: 'USB & Ventoy', icon: Usb },
   { id: 'toolkit', label: 'Araç Kutusu', icon: Wrench },
   { id: 'settings', label: 'Ayarlar', icon: Settings },
 ];
@@ -56,7 +58,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport, pageActivity } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
-  const curVer = releasesReport?.currentVersion || '5.9.0';
+  const curVer = releasesReport?.currentVersion || '5.9.2';
   const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
 
   return (

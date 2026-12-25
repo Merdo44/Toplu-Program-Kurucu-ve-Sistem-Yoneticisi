@@ -725,11 +725,15 @@ export interface DriverRestoreResult {
 export interface UsbDriveInfo {
   diskNumber: number;
   model: string;
+  volumeLabel?: string;
   sizeBytes: number;
   partitionStyle: string;
   driveLetters: string[];
   hasVentoy: boolean;
   freeBytes: number;
+  fileSystem?: string;
+  partitionCount?: number;
+  canNonDestructive?: boolean;
 }
 
 export interface VentoyReleaseInfo {
@@ -770,6 +774,7 @@ export interface VentoyConfigOptions {
   menuLanguage: 'tr_TR' | 'en_US';
   bypassWin11Check: boolean;
   bypassWin11Nro: boolean;
+  win11LocalAccountName?: string;
   secondaryBootMenu: boolean;
   menuTimeoutSec: number;
   defaultSearchRoot: string;
@@ -794,8 +799,10 @@ export interface VentoyInstallOptions {
   fileSystem: 'EXFAT' | 'NTFS' | 'FAT32';
   secureBoot: boolean;
   nonDestructive: boolean;
+  backupAndRestore?: boolean;
   bypassWin11Check: boolean;
   bypassWin11Nro: boolean;
+  win11LocalAccountName?: string;
   menuLanguage?: 'tr_TR' | 'en_US';
   volumeLabel?: string;
 }
@@ -866,6 +873,7 @@ export type PageId =
   | 'privacy'
   | 'drivers'
   | 'startup'
+  | 'usb'
   | 'toolkit'
   | 'settings';
 
@@ -1077,6 +1085,15 @@ declare global {
           driveLetter?: string;
           error?: string;
         }>;
+        uninstallVentoy: (
+          diskNumbers: number[],
+          backupAndRestore?: boolean
+        ) => Promise<{
+          success: boolean;
+          succeeded: number[];
+          failed: Array<{ diskNumber: number; error: string }>;
+          restoredFiles: number;
+        }>;
         downloadWinIso: (opts: DirectWinIsoOptions) => Promise<{
           success: boolean;
           filePath?: string;
@@ -1088,6 +1105,7 @@ declare global {
           fileName?: string;
           copyToUsbLetters?: string[];
           directToUsb?: boolean;
+          customDownloadDir?: string;
           maxSpeedMBps?: number;
         }) => Promise<{
           success: boolean;

@@ -179,28 +179,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [batchRunning, batchProgress?.percent, lastBatchSummary, setPageActivity]);
 
-  // Global background listeners for Toolkit (ISO download / USB write / Ventoy install)
+  // Global background listeners for USB & Ventoy (ISO download / USB write / Ventoy install)
   useEffect(() => {
     const uIso = window.smp?.usb?.onIsoProgress?.((ev) => {
       if (!ev) return;
       if (ev.status === 'copying') {
-        setPageActivity('toolkit', { status: 'running', percent: ev.percent });
+        setPageActivity('usb', { status: 'running', percent: ev.percent });
       } else if (ev.status === 'done') {
-        setPageActivity('toolkit', { status: 'done', percent: 100 });
+        setPageActivity('usb', { status: 'done', percent: 100 });
       } else if (ev.status === 'error') {
-        setPageActivity('toolkit', { status: 'error' });
+        setPageActivity('usb', { status: 'error' });
       } else if (ev.status === 'cancelled' || ev.status === 'paused') {
-        setPageActivity('toolkit', null);
+        setPageActivity('usb', null);
       }
     });
     const uVentoy = window.smp?.usb?.onVentoyProgress?.((ev) => {
       if (!ev) return;
       if (ev.status?.startsWith('Hata:')) {
-        setPageActivity('toolkit', { status: 'error' });
+        setPageActivity('usb', { status: 'error' });
       } else if (ev.percent >= 100) {
-        setPageActivity('toolkit', { status: 'done', percent: 100 });
+        setPageActivity('usb', { status: 'done', percent: 100 });
       } else {
-        setPageActivity('toolkit', { status: 'running', percent: ev.percent });
+        setPageActivity('usb', { status: 'running', percent: ev.percent });
       }
     });
     const uSpeed = window.smp?.network?.onSpeedProgress?.((ev) => {

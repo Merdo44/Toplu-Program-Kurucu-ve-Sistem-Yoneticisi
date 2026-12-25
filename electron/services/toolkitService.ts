@@ -364,7 +364,7 @@ export async function generateHtmlSystemReport(
 <html lang="tr">
 <head>
 <meta charset="UTF-8" />
-<title>System Manager Pro v5.9.0 — Detaylı Sistem Raporu</title>
+<title>System Manager Pro v5.9.2 — Detaylı Sistem Raporu</title>
 <style>
   body { font-family: 'Segoe UI', system-ui, sans-serif; background:#0b0f1a; color:#e2e8f0; margin:0; padding:32px; }
   .wrap { max-width:1040px; margin:0 auto; }
@@ -384,7 +384,7 @@ export async function generateHtmlSystemReport(
 </head>
 <body>
 <div class="wrap">
-  <h1>System Manager Pro v5.9.0 — Detaylı Sistem Raporu</h1>
+  <h1>System Manager Pro v5.9.2 — Detaylı Sistem Raporu</h1>
   <div class="sub">Bilgisayar: <strong>${escapeHtml(tel.hostname)}</strong> · Oluşturulma: ${escapeHtml(nowStr)} · PDF için <strong>Ctrl + P → PDF olarak kaydet</strong></div>
   <div class="grid">
     <div class="card">
@@ -472,7 +472,7 @@ export async function createFullBackupBundle(
     const privacy = await getPrivacyState();
     const manifest = {
       createdAt: new Date().toISOString(),
-      appVersion: '5.9.0',
+      appVersion: '5.9.2',
       settings,
       installedAppIds,
       privacyToggles: privacy.toggles.map((t) => ({ id: t.id, enabled: t.enabled })),

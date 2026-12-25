@@ -38,6 +38,7 @@ const PAGES: PageId[] = [
   'privacy',
   'drivers',
   'startup',
+  'usb',
   'toolkit',
   'settings',
 ];
@@ -114,7 +115,7 @@ export const CommandPalette: React.FC<{
         label: 'USB & Ventoy / Windows 10-11 ISO',
         icon: <Usb className="w-4 h-4 text-amber-400" />,
         onSelect: () => {
-          setActivePage('toolkit');
+          setActivePage('usb');
           onClose();
         },
       },

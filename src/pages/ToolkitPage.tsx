@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   FileText,
   FolderOpen,
   HardDrive,
+  HelpCircle,
   Image as ImageIcon,
   Loader2,
   Lock,
@@ -43,7 +46,7 @@ import { CustomCheckbox } from '../components/CustomCheckbox';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 
-export const ToolkitPage: React.FC = () => {
+export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'toolkit' }) => {
   const formatDuration = (sec?: number) => {
     if (sec === undefined || !Number.isFinite(sec) || sec < 0) return '';
     const s = Math.floor(sec);
@@ -54,8 +57,18 @@ export const ToolkitPage: React.FC = () => {
     if (m > 0) return `${m} dk ${String(r).padStart(2, '0')} sn`;
     return `${r} sn`;
   };
-  const { pushToast, catalog, isAppInstalled, addManyToQueue, settings, updateSettings, setActivePage } = useApp();
-  const [tab, setTab] = useState<'usb' | 'lock' | 'context' | 'backup' | 'firstSetup'>('usb');
+  const { pushToast, catalog, isAppInstalled, addManyToQueue, settings, updateSettings, setActivePage, releasesReport } = useApp();
+  const [toolkitTab, setTab] = useState<'lock' | 'context' | 'backup' | 'firstSetup'>('lock');
+  const tab: 'usb' | 'lock' | 'context' | 'backup' | 'firstSetup' = mode === 'usb' ? 'usb' : toolkitTab;
+  const [dismissedHints, setDismissedHints] = useState<Set<number>>(() => new Set());
+  const dismissHint = (n: number) =>
+    setDismissedHints((prev) => {
+      const next = new Set(prev);
+      next.add(n);
+      return next;
+    });
+  const formatDriveDisplay = (d: UsbDriveInfo) =>
+    d.volumeLabel ? `${d.volumeLabel} (${d.model})` : d.model;
   const [biosInfo, setBiosInfo] = useState<BiosInfo | null>(null);
   const [loadingBios, setLoadingBios] = useState(false);
   const [setupPlan, setSetupPlan] = useState(true);
@@ -140,6 +153,7 @@ export const ToolkitPage: React.FC = () => {
   const [ventoyProgress, setVentoyProgress] = useState<{ percent: number; status: string } | null>(null);
   const [installingVentoy, setInstallingVentoy] = useState(false);
   const [repairingDisk, setRepairingDisk] = useState<number | null>(null);
+  const [uninstallingVentoy, setUninstallingVentoy] = useState(false);
   const [launchingVentoy, setLaunchingVentoy] = useState(false);
   const [isoProgress, setIsoProgress] = useState<IsoCopyProgress | null>(null);
 
@@ -147,14 +161,19 @@ export const ToolkitPage: React.FC = () => {
   type TargetOsPreset = 'multi' | 'legacy';
   type UnifiedOsChoice = 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint';
   const [targetOsPreset, setTargetOsPreset] = useState<TargetOsPreset>('multi');
-  const [ventoyMode, setVentoyMode] = useState<'install' | 'update'>('update');
+  const [ventoyMode, setVentoyMode] = useState<'install' | 'update'>('install');
   const [volumeLabel, setVolumeLabel] = useState<string>('Ventoy');
+  const [volumeLabelDirty, setVolumeLabelDirty] = useState(false);
+  const [showUsbGuide, setShowUsbGuide] = useState(false);
   const [partitionStyle, setPartitionStyle] = useState<'GPT' | 'MBR'>('GPT');
   const fileSystem = 'NTFS' as const;
   const [secureBoot, setSecureBoot] = useState(true);
   const [nonDestructive, setNonDestructive] = useState(false);
+  const [backupAndRestore, setBackupAndRestore] = useState(true);
+  const [showAdvancedVentoy, setShowAdvancedVentoy] = useState(false);
   const [bypassWin11Check, setBypassWin11Check] = useState(true);
-  const [bypassWin11Nro, setBypassWin11Nro] = useState(true);
+  const [bypassWin11Nro, setBypassWin11Nro] = useState(false);
+  const [win11LocalAccountName, setWin11LocalAccountName] = useState('');
   const [ventoyInstallLang, setVentoyInstallLang] = useState<'tr_TR' | 'en_US'>('tr_TR');
 
   // Live Windows Defender check (Step 2)
@@ -162,6 +181,24 @@ export const ToolkitPage: React.FC = () => {
   const [busyDefender, setBusyDefender] = useState(false);
   const [lastInstallSuccess, setLastInstallSuccess] = useState(false);
   const [ventoyErrorDetail, setVentoyErrorDetail] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tab !== 'usb' || selectedDisks.size === 0 || lastInstallSuccess || dismissedHints.has(1)) return;
+    const t = window.setTimeout(() => dismissHint(1), 6000);
+    return () => window.clearTimeout(t);
+  }, [tab, selectedDisks.size, lastInstallSuccess, dismissedHints]);
+
+  useEffect(() => {
+    if (tab !== 'usb' || !lastInstallSuccess || dismissedHints.has(2)) return;
+    const t = window.setTimeout(() => dismissHint(2), 6000);
+    return () => window.clearTimeout(t);
+  }, [tab, lastInstallSuccess, dismissedHints]);
+
+  useEffect(() => {
+    if (tab !== 'usb' || isoProgress?.status !== 'done' || dismissedHints.has(3)) return;
+    const t = window.setTimeout(() => dismissHint(3), 6000);
+    return () => window.clearTimeout(t);
+  }, [tab, isoProgress?.status, dismissedHints]);
 
   // Fluent 2 confirmation modal (replaces ugly native window.confirm)
   const [confirmModal, setConfirmModal] = useState<{
@@ -189,7 +226,7 @@ export const ToolkitPage: React.FC = () => {
       partitionStyle: 'GPT',
       secureBoot: true,
       bypassCheck: true,
-      bypassNro: true,
+      bypassNro: false,
       note: "Tek USB'de sıfırlamadan Windows 11, 10, 7, XP ve Linux ISO'larını birlikte kullanır. Modern UEFI bilgisayarlarla %100 uyumludur, koruyucu MBR ile çoğu eski BIOS PC'de de çalışır.",
     },
     legacy: {
@@ -197,7 +234,7 @@ export const ToolkitPage: React.FC = () => {
       partitionStyle: 'MBR',
       secureBoot: false,
       bypassCheck: true,
-      bypassNro: true,
+      bypassNro: false,
       note: "2012 öncesi UEFI olmayan çok eski BIOS anakartlar dahil en geniş uyumluluğu sağlar; modern UEFI bilgisayarların çoğunu da başlatır (2 TB altı USB'ler için).",
     },
   };
@@ -217,7 +254,12 @@ export const ToolkitPage: React.FC = () => {
   const [isoReleases, setIsoReleases] = useState<string[]>([]);
   const [isoRelease, setIsoRelease] = useState<string>('Latest');
   const [isoLang, setIsoLang] = useState<string>('Turkish');
-  const [isoArch, setIsoArch] = useState<'x64' | 'ARM64'>('x64');
+  const preferredArch = (settings.defaultArch || releasesReport?.currentArch || 'x64') as 'x64' | 'x86' | 'arm64';
+  const preferredIsoFilter: 'x64' | 'x86' | 'ARM64' =
+    preferredArch === 'x86' ? 'x86' : preferredArch === 'arm64' ? 'ARM64' : 'x64';
+  const [isoArch, setIsoArch] = useState<'x64' | 'ARM64'>(
+    preferredArch === 'arm64' ? 'ARM64' : 'x64'
+  );
   const [autoCopyToUsb, setAutoCopyToUsb] = useState<boolean>(true);
   const [loadingReleases, setLoadingReleases] = useState<boolean>(false);
   const [downloadingOs, setDownloadingOs] = useState(false);
@@ -226,14 +268,69 @@ export const ToolkitPage: React.FC = () => {
   const [selectedOtherIsoId, setSelectedOtherIsoId] = useState<string>('');
   const [loadingOtherIsos, setLoadingOtherIsos] = useState(false);
   const [downloadingMsTool, setDownloadingMsTool] = useState(false);
-  const [isoArchFilter, setIsoArchFilter] = useState<'x64' | 'x86' | 'ARM64' | 'all'>('x64');
+  const [isoArchFilter, setIsoArchFilter] = useState<'x64' | 'x86' | 'ARM64' | 'all'>(preferredIsoFilter);
   const [directToUsb, setDirectToUsb] = useState(true);
+  const [customIsoDir, setCustomIsoDir] = useState<string>('');
+
+  const selectedDriveList = useMemo(
+    () => usbDrives.filter((d) => selectedDisks.has(d.diskNumber)),
+    [usbDrives, selectedDisks]
+  );
+  const primaryUsb = selectedDriveList[0] || null;
+  const allSelectedHaveVentoy =
+    selectedDriveList.length > 0 && selectedDriveList.every((d) => d.hasVentoy);
+  const allSelectedCanNonDest =
+    selectedDriveList.length > 0 && selectedDriveList.every((d) => Boolean(d.canNonDestructive));
+  const selectedUsbLetters = useMemo(
+    () => selectedDriveList.flatMap((d) => d.driveLetters),
+    [selectedDriveList]
+  );
+  const hasSelectedUsb = selectedUsbLetters.length > 0;
+  const canWriteIsoToUsb = hasSelectedUsb && allSelectedHaveVentoy;
+  const effectiveDirectToUsb = canWriteIsoToUsb && directToUsb;
+
+  const selectedDriveKey = selectedDriveList
+    .map((d) => `${d.diskNumber}:${d.hasVentoy ? 1 : 0}:${d.canNonDestructive ? 1 : 0}:${d.fileSystem || ''}`)
+    .join(',');
+
+  useEffect(() => {
+    if (selectedDriveList.length === 0) return;
+    if (allSelectedHaveVentoy) {
+      setVentoyMode('update');
+      setNonDestructive(false);
+      setBackupAndRestore(false);
+    } else {
+      setVentoyMode('install');
+      setNonDestructive(false);
+      setBackupAndRestore(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDriveKey]);
+
+  useEffect(() => {
+    if (!primaryUsb) return;
+    setVolumeLabelDirty(false);
+    setVolumeLabel(primaryUsb.volumeLabel || 'Ventoy');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primaryUsb?.diskNumber]);
+
+  useEffect(() => {
+    if (!primaryUsb || volumeLabelDirty) return;
+    const live = primaryUsb.volumeLabel || 'Ventoy';
+    setVolumeLabel((prev) => (prev === live ? prev : live));
+  }, [primaryUsb, primaryUsb?.volumeLabel, volumeLabelDirty]);
+
+  useEffect(() => {
+    setIsoArchFilter(preferredIsoFilter);
+    setIsoArch(preferredArch === 'arm64' ? 'ARM64' : 'x64');
+  }, [preferredIsoFilter, preferredArch]);
 
   // Visual Ventoy Theme & ventoy.json Editor (Step 4)
   const [ventoyCfg, setVentoyCfg] = useState<VentoyConfigOptions>({
     menuLanguage: 'tr_TR',
     bypassWin11Check: true,
-    bypassWin11Nro: true,
+    bypassWin11Nro: false,
+    win11LocalAccountName: '',
     secondaryBootMenu: false,
     menuTimeoutSec: 0,
     defaultSearchRoot: '',
@@ -404,6 +501,55 @@ export const ToolkitPage: React.FC = () => {
     }
   }, []);
 
+  // Silently auto-detect USB plug/unplug, label rename, and format changes every 3s while on USB tab
+  useEffect(() => {
+    if (tab !== 'usb' || installingVentoy || uninstallingVentoy || repairingDisk !== null) return;
+    let active = true;
+    const poll = async () => {
+      if (!window.smp?.usb?.list) return;
+      try {
+        const drives = await window.smp.usb.list();
+        if (!active || !Array.isArray(drives)) return;
+        const sig = (list: UsbDriveInfo[]) =>
+          list
+            .map(
+              (d) =>
+                `${d.diskNumber}|${d.volumeLabel || ''}|${d.hasVentoy ? 1 : 0}|${d.fileSystem || ''}|${d.partitionStyle}|${d.partitionCount || 0}|${d.driveLetters.join(',')}|${d.freeBytes}`
+            )
+            .join(';');
+        setUsbDrives((prev) => (sig(prev) === sig(drives) ? prev : drives));
+        setSelectedDisks((prev) => {
+          const valid = new Set(Array.from(prev).filter((n) => drives.some((d) => d.diskNumber === n)));
+          if (valid.size === 0 && drives.length > 0) {
+            valid.add(drives[0].diskNumber);
+          }
+          if (valid.size === prev.size && Array.from(valid).every((n) => prev.has(n))) {
+            return prev;
+          }
+          return valid;
+        });
+      } catch {}
+    };
+    const id = window.setInterval(() => {
+      void poll();
+    }, 3000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, [tab, installingVentoy, uninstallingVentoy, repairingDisk]);
+
+  // Automatically keep USB ISO list in sync whenever selected USB changes or while viewing the USB tab
+  const activeIsoDriveLetter = selectedUsbLetters[0] || '';
+  useEffect(() => {
+    if (tab !== 'usb' || !activeIsoDriveLetter) return;
+    void loadUsbIsos(activeIsoDriveLetter);
+    const id = window.setInterval(() => {
+      void loadUsbIsos(activeIsoDriveLetter);
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [tab, activeIsoDriveLetter, loadUsbIsos]);
+
   const loadContextMenu = useCallback(async () => {
     if (!window.smp?.toolkit) return;
     setLoadingCtx(true);
@@ -474,11 +620,14 @@ export const ToolkitPage: React.FC = () => {
       pushToast('Sürüm seçin', 'warning', 'Önce indirilecek bir ISO sürümü seçin.');
       return;
     }
-    const selectedLetters = usbDrives
-      .filter((d) => selectedDisks.has(d.diskNumber))
-      .flatMap((d) => d.driveLetters);
-    const useDirect = directToUsb && selectedLetters.length > 0;
-    const copyLetters = useDirect || autoCopyToUsb ? selectedLetters : [];
+    const useDirect = effectiveDirectToUsb;
+    const copyLetters = canWriteIsoToUsb && (useDirect || autoCopyToUsb) ? selectedUsbLetters : [];
+    const customDir = !useDirect && customIsoDir.trim() ? customIsoDir.trim() : undefined;
+    const targetLabel = useDirect
+      ? selectedUsbLetters[0]
+      : customDir
+        ? customDir.split(/[\\/]/).filter(Boolean).pop() || customDir
+        : 'İndirilenler';
     setDownloadingOs(true);
     setIsoProgress({
       fileName: picked.label,
@@ -487,13 +636,14 @@ export const ToolkitPage: React.FC = () => {
       totalBytes: 0,
       status: 'copying',
       phase: 'download',
-      targetLabel: useDirect ? selectedLetters[0] : 'İndirilenler',
+      targetLabel,
     });
     try {
       const res = await window.smp.usb.downloadDirectIsoUrl({
         url: picked.downloadUrl,
         copyToUsbLetters: copyLetters,
         directToUsb: useDirect,
+        customDownloadDir: customDir,
         maxSpeedMBps: settings.isoSpeedLimitMBps || 0,
       });
       if (res.success) {
@@ -601,6 +751,59 @@ export const ToolkitPage: React.FC = () => {
     });
   };
 
+  const handleUninstallVentoy = () => {
+    if (!window.smp?.usb?.uninstallVentoy) return;
+    const diskNumbers = Array.from(selectedDisks);
+    if (diskNumbers.length === 0) {
+      pushToast('USB bellek seçin', 'warning', 'Önce Ventoy kaldırılacak bir USB bellek seçin.');
+      return;
+    }
+    const bullets = usbDrives
+      .filter((d) => diskNumbers.includes(d.diskNumber))
+      .map((d) => `Disk #${d.diskNumber} · ${formatDriveDisplay(d)} · ${d.driveLetters.join(', ') || '—'} (${formatBytes(d.sizeBytes)})`);
+    setConfirmModal({
+      title: "Ventoy'u Kaldır (Verileriniz Korunur)",
+      description:
+        "Seçili USB belleklerdeki kişisel dosyalarınız (ventoy klasörü hariç) önce geçici olarak yedeklenir, ardından gizli VTOYEFI bölümü kaldırılıp disk tek parça olarak orijinal dosya sistemi ve etiketiyle temizlenir ve dosyalarınız otomatik geri yüklenir. Hata olursa yedeğiniz silinmez.",
+      bullets,
+      confirmLabel: "Evet, Verileri Koruyarak Kaldır",
+      tone: 'warning',
+      onConfirm: () => {
+        setConfirmModal(null);
+        void (async () => {
+          setUninstallingVentoy(true);
+          setVentoyErrorDetail(null);
+          setVentoyProgress({ percent: 0, status: 'Kaldırma hazırlanıyor...' });
+          try {
+            const res = await window.smp?.usb.uninstallVentoy(diskNumbers, true);
+            if (res?.success) {
+              const restoredNote =
+                res.restoredFiles > 0 ? ` · ${res.restoredFiles} dosya geri yüklendi` : '';
+              pushToast(
+                "Ventoy kaldırıldı!",
+                'success',
+                `${res.succeeded.length} USB tek parça NTFS yapıldı${restoredNote}.`
+              );
+            } else {
+              const errMsg =
+                res?.failed.map((f) => `USB #${f.diskNumber}: ${f.error}`).join(' · ') ||
+                'Bilinmeyen hata';
+              setVentoyErrorDetail(errMsg);
+              pushToast(
+                res && res.succeeded.length > 0 ? 'Kısmi kaldırma' : 'Ventoy kaldırılamadı',
+                res && res.succeeded.length > 0 ? 'warning' : 'error',
+                errMsg
+              );
+            }
+            await loadUsb();
+          } finally {
+            setUninstallingVentoy(false);
+          }
+        })();
+      },
+    });
+  };
+
   const executeInstallVentoy = async (diskNumbers: number[], modeOverride?: 'install' | 'update') => {
     if (!window.smp?.usb) return;
     const effectiveMode = modeOverride ?? ventoyMode;
@@ -615,14 +818,17 @@ export const ToolkitPage: React.FC = () => {
         partitionStyle,
         fileSystem,
         secureBoot,
-        nonDestructive,
+        nonDestructive: effectiveMode === 'install' && !backupAndRestore && nonDestructive,
+        backupAndRestore: effectiveMode === 'install' && backupAndRestore,
         bypassWin11Check,
         bypassWin11Nro,
+        win11LocalAccountName: win11LocalAccountName.trim() || undefined,
         menuLanguage: ventoyInstallLang,
-        volumeLabel: volumeLabel.trim() || 'Ventoy',
+        volumeLabel: volumeLabel.trim(),
       });
       if (res.success) {
         setLastInstallSuccess(true);
+        setVolumeLabelDirty(false);
         setVentoyErrorDetail(null);
         pushToast(
           'Ventoy kurulumu tamamlandı!',
@@ -656,10 +862,10 @@ export const ToolkitPage: React.FC = () => {
     const missingVentoyDrives = usbDrives.filter(
       (d) => diskNumbers.includes(d.diskNumber) && !d.hasVentoy
     );
+    const fmtBullet = (d: UsbDriveInfo) =>
+      `Disk #${d.diskNumber} · ${formatDriveDisplay(d)} · ${d.driveLetters.join(', ') || '—'} (${formatBytes(d.sizeBytes)})`;
     if (ventoyMode === 'update' && missingVentoyDrives.length > 0) {
-      const bullets = missingVentoyDrives.map(
-        (d) => `Disk #${d.diskNumber} · ${d.model} (${formatBytes(d.sizeBytes)})`
-      );
+      const bullets = missingVentoyDrives.map(fmtBullet);
       setConfirmModal({
         title: "Seçili USB'de Henüz Ventoy Yok",
         description: nonDestructive
@@ -676,10 +882,44 @@ export const ToolkitPage: React.FC = () => {
       });
       return;
     }
+    if (ventoyMode === 'update') {
+      const bullets = usbDrives
+        .filter((d) => diskNumbers.includes(d.diskNumber))
+        .map(fmtBullet);
+      setConfirmModal({
+        title: 'Ventoy Güncelleme Onayı',
+        description: `Seçili USB bellek üzerindeki Ventoy önyükleme dosyaları ${ventoyInfo?.tagName || 'en güncel sürüme'} yükseltilecek. Mevcut ISO'larınız, belgeleriniz ve diskin dosya sistemi/etiketi korunur.`,
+        bullets,
+        confirmLabel: 'Evet, Güncelle',
+        tone: 'warning',
+        onConfirm: () => {
+          setConfirmModal(null);
+          void executeInstallVentoy(diskNumbers, 'update');
+        },
+      });
+      return;
+    }
+    if (ventoyMode === 'install' && backupAndRestore) {
+      const bullets = usbDrives
+        .filter((d) => diskNumbers.includes(d.diskNumber))
+        .map(fmtBullet);
+      setConfirmModal({
+        title: 'Yedekle ve Temiz Ventoy Kur',
+        description: `USB'deki dosyalar önce geçici olarak bilgisayarınıza yedeklenecek, USB sıfırdan NTFS + Ventoy olarak kurulacak ve dosyalarınız otomatik geri yüklenecek. Bilgisayarda yeterli boş alan yoksa işlem durur ve USB'ye dokunulmaz.`,
+        bullets,
+        confirmLabel: 'Yedekle ve Ventoy Kur',
+        tone: 'warning',
+        onConfirm: () => {
+          setConfirmModal(null);
+          void executeInstallVentoy(diskNumbers, 'install');
+        },
+      });
+      return;
+    }
     if (ventoyMode === 'install' && !nonDestructive) {
       const bullets = usbDrives
         .filter((d) => diskNumbers.includes(d.diskNumber))
-        .map((d) => `Disk #${d.diskNumber} · ${d.model} (${formatBytes(d.sizeBytes)})`);
+        .map(fmtBullet);
       setConfirmModal({
         title: 'Seçili USB Bellekler Silinecek',
         description: `Seçili ${diskNumbers.length} USB bellekteki tüm veriler kalıcı olarak silinecek ve Ventoy (${partitionStyle} · ${fileSystem}) kurulacak.`,
@@ -698,9 +938,10 @@ export const ToolkitPage: React.FC = () => {
 
   const handleDownloadDirectIso = async () => {
     if (!window.smp?.usb?.downloadWinIso) return;
-    const copyLetters = autoCopyToUsb
-      ? usbDrives.filter((d) => selectedDisks.has(d.diskNumber)).flatMap((d) => d.driveLetters)
-      : [];
+    const copyLetters =
+      canWriteIsoToUsb && autoCopyToUsb
+        ? usbDrives.filter((d) => selectedDisks.has(d.diskNumber)).flatMap((d) => d.driveLetters)
+        : [];
     setDownloadingOs(true);
     setSentinelError(null);
     setIsoProgress({
@@ -757,6 +998,14 @@ export const ToolkitPage: React.FC = () => {
 
   const handleCopyIso = async () => {
     if (!window.smp?.usb) return;
+    if (!canWriteIsoToUsb) {
+      pushToast(
+        "Önce 2. Adım'dan Ventoy kurun",
+        'warning',
+        'Ventoy kurulu olmayan USB belleğe atılan .ISO dosyası boot etmez.'
+      );
+      return;
+    }
     const targetLetters = usbDrives
       .filter((d) => selectedDisks.has(d.diskNumber))
       .flatMap((d) => d.driveLetters);
@@ -971,45 +1220,112 @@ export const ToolkitPage: React.FC = () => {
 
   const usbLetters = useMemo(() => usbDrives.flatMap((d) => d.driveLetters), [usbDrives]);
 
+  const selectedPrimaryLabel = useMemo(() => {
+    if (selectedDriveList.length === 0) return '';
+    if (selectedDriveList.length === 1) {
+      const d = selectedDriveList[0];
+      const raw = d.volumeLabel || d.model;
+      return raw.length > 22 ? `${raw.slice(0, 21)}…` : raw;
+    }
+    return `${selectedDriveList.length} USB`;
+  }, [selectedDriveList]);
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2.5">
-          <Wrench className="w-6 h-6 text-amber-500" />
-          Araç Kutusu
-        </h1>
-        <p className="text-xs text-[var(--text-secondary)] mt-1">
-          USB & Ventoy / Windows 10-11 ISO, kilitli dosya çözücü, sağ tık menüsü yöneticisi, HTML rapor ve format sonrası tam yedek.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2.5">
+            {mode === 'usb' ? (
+              <>
+                <Usb className="w-6 h-6 text-cyan-400" />
+                USB &amp; Ventoy
+              </>
+            ) : (
+              <>
+                <Wrench className="w-6 h-6 text-amber-500" />
+                Araç Kutusu
+              </>
+            )}
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
+            {mode === 'usb'
+              ? 'Çoklu önyüklenebilir USB (Ventoy) kurulumu, güncelleme, veri korumalı kaldırma ve doğrudan Windows / Linux .ISO indirme merkezi.'
+              : 'Kilitli dosya çözücü, sağ tık menüsü yöneticisi, HTML rapor, format sonrası tam yedek ve ilk kurulum yardımcısı.'}
+          </p>
+        </div>
+        {mode === 'usb' && (
+          <button
+            type="button"
+            onClick={() => setShowUsbGuide((v) => !v)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 shrink-0 transition ${
+              showUsbGuide
+                ? 'bg-cyan-500/20 border-cyan-500/45 text-cyan-700 dark:text-cyan-300'
+                : 'glass-card text-[var(--text-secondary)] hover:border-cyan-500/35'
+            }`}
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            Nasıl Çalışır?
+          </button>
+        )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            { id: 'usb', label: 'USB & Ventoy / Win ISO', icon: Usb },
-            { id: 'lock', label: 'Kilitli Dosya Çözücü', icon: Lock },
-            { id: 'context', label: 'Sağ Tık Menüsü', icon: MenuIcon },
-            { id: 'backup', label: 'Rapor & Tam Yedek', icon: Archive },
-            { id: 'firstSetup', label: 'İlk Kurulum', icon: Sparkles },
-          ] as const
-        ).map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border transition ${
-                tab === t.id
-                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-700 dark:text-amber-300'
-                  : 'glass-card text-[var(--text-secondary)] hover:border-amber-500/30'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {mode === 'usb' && showUsbGuide && (
+        <div className="glass-card rounded-2xl border border-cyan-500/25 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-1">
+            <div className="font-bold text-emerald-600 dark:text-emerald-300">1. Adım · USB Seç</div>
+            <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+              Flash belleğini tak; liste ve isim değişiklikleri yenilemeye basmadan otomatik algılanır.
+            </p>
+          </div>
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-1">
+            <div className="font-bold text-cyan-600 dark:text-cyan-300">2. Adım · Ventoy İşlemleri</div>
+            <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+              Kurulum ve kaldırmada dosyaların otomatik yedeklenip geri yüklenir; bir kez kurunca tekrar sıfırlaman gerekmez.
+            </p>
+          </div>
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-1">
+            <div className="font-bold text-blue-600 dark:text-blue-300">3. Adım · ISO İndir / Kopyala</div>
+            <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+              Windows 11/10/7/XP veya Linux ISO&apos;larını doğrudan USB&apos;ye indir; birden fazla sistemi tek flash&apos;ta tut.
+            </p>
+          </div>
+          <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-1">
+            <div className="font-bold text-violet-600 dark:text-violet-300">4. Adım · Özelleştir &amp; Başlat</div>
+            <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+              Menü temasını, ISO isimlerini ve Win 11 ayarlarını düzenle. Açılışta F8 / F11 / F12 / ESC ile USB&apos;den başlat.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {mode !== 'usb' && (
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { id: 'lock', label: 'Kilitli Dosya Çözücü', icon: Lock },
+              { id: 'context', label: 'Sağ Tık Menüsü', icon: MenuIcon },
+              { id: 'backup', label: 'Rapor & Tam Yedek', icon: Archive },
+              { id: 'firstSetup', label: 'İlk Kurulum', icon: Sparkles },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border transition ${
+                  tab === t.id
+                    ? 'bg-amber-500/20 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                    : 'glass-card text-[var(--text-secondary)] hover:border-amber-500/30'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* TAB 1: USB & VENTOY / WIN ISO */}
       {tab === 'usb' && (
@@ -1086,7 +1402,12 @@ export const ToolkitPage: React.FC = () => {
                       />
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-bold truncate flex items-center gap-2">
-                          <span>Disk #{d.diskNumber} · {d.model}</span>
+                          <span className="truncate">
+                            Disk #{d.diskNumber} · {d.volumeLabel ? d.volumeLabel : d.model}
+                            {d.volumeLabel && (
+                              <span className="font-normal text-[var(--text-muted)]"> ({d.model})</span>
+                            )}
+                          </span>
                           {d.hasVentoy && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 shrink-0">
                               Ventoy Kurulu
@@ -1094,7 +1415,7 @@ export const ToolkitPage: React.FC = () => {
                           )}
                         </div>
                         <div className="text-[10px] font-mono text-[var(--text-muted)] mt-0.5">
-                          {formatBytes(d.sizeBytes)} · {d.partitionStyle} · Harf: {d.driveLetters.join(', ') || '—'} · Boş: {formatBytes(d.freeBytes)}
+                          {formatBytes(d.sizeBytes)} · {d.partitionStyle}{d.fileSystem ? ` · ${d.fileSystem}` : ''} · Harf: {d.driveLetters.join(', ') || '—'} · Boş: {formatBytes(d.freeBytes)}
                         </div>
                       </div>
                       <button
@@ -1119,15 +1440,30 @@ export const ToolkitPage: React.FC = () => {
                 })}
               </div>
             )}
+            {selectedDisks.size > 0 && !lastInstallSuccess && !dismissedHints.has(1) && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-amber-700 dark:text-amber-300 font-medium">
+                  <strong>{selectedPrimaryLabel}</strong> seçildi — şimdi <strong>2. Adım: Ventoy Kurulumu</strong>&apos;na geçin.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => dismissHint(1)}
+                  className="p-1 rounded-lg hover:bg-amber-500/15 text-amber-600/80 dark:text-amber-300/80 shrink-0"
+                  aria-label="Kapat"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Step 2: Native Ventoy Installer + Rufus Options */}
+          {/* Step 2: Smart Adaptive Ventoy Installer */}
           <div className="glass-card rounded-2xl p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-semibold flex items-center gap-2">
                   <Usb className="w-4 h-4 text-cyan-400" />
-                  <span>2. Adım: Ventoy Kurulumu &amp; Rufus Seçenekleri</span>
+                  <span>2. Adım: Ventoy Kurulumu</span>
                   {ventoyInfo && (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300">
                       {ventoyInfo.tagName}
@@ -1135,7 +1471,7 @@ export const ToolkitPage: React.FC = () => {
                   )}
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Bu adım seçili USB belleğe çoklu önyükleme (Ventoy) sistemini kurar. Bir kez kurduktan sonra içine istediğiniz kadar Windows 11, 10, 7, XP veya Linux .ISO dosyası kopyalayıp bilgisayarı USB&apos;den başlatabilirsiniz.
+                  Seçili USB belleğin durumuna göre en doğru kurulum otomatik hazırlanır. Bir kez kurulduktan sonra sıfırlamadan istediğiniz kadar Windows/Linux ISO&apos;su ve belge ekleyebilirsiniz.
                 </p>
               </div>
               <button
@@ -1147,197 +1483,119 @@ export const ToolkitPage: React.FC = () => {
               </button>
             </div>
 
-            {/* OS-Aware Smart Presets + Custom USB Volume Label */}
-            <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-3">
-              <div className="flex flex-col md:flex-row md:items-start justify-start gap-6">
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                    Çoklu Sistem Kurulum Profili (Tek USB&apos;de Tüm İşletim Sistemleri)
+            {/* Smart USB Status Banner */}
+            {!primaryUsb ? (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] p-3 text-xs text-[var(--text-secondary)]">
+                1. Adım&apos;dan bir USB bellek takıp seçin; sistem belleğin biçimini ve Ventoy durumunu otomatik algılayıp en doğru kurulumu hazırlar.
+              </div>
+            ) : allSelectedHaveVentoy ? (
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-200 leading-relaxed">
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-semibold">Ventoy Zaten Kurulu ({primaryUsb.model})</div>
+                  <p className="text-[11px] opacity-90 mt-0.5">
+                    Bellek: <strong>{primaryUsb.fileSystem || 'NTFS'} · {primaryUsb.partitionStyle}</strong>. Verilerinizi silmeden tek tıkla Ventoy&apos;u güncelleyebilir veya doğrudan <strong>3. Adım</strong>&apos;dan yeni Windows/Linux ISO ekleyebilirsiniz.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-cyan-500/35 bg-cyan-500/10 p-3 flex items-start gap-2.5 text-xs text-cyan-800 dark:text-cyan-200 leading-relaxed">
+                <Sparkles className="w-4 h-4 text-cyan-500 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-semibold">
+                    Yeni USB Algılandı ({primaryUsb.model} · {primaryUsb.fileSystem || 'Ham'} · {primaryUsb.partitionStyle})
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(['multi', 'legacy'] as const).map((k) => (
-                      <button
-                        key={k}
-                        onClick={() => applyOsPreset(k)}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                          targetOsPreset === k
-                            ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
-                            : 'glass-card text-[var(--text-secondary)] hover:border-emerald-500/30'
-                        }`}
-                      >
-                        {OS_PRESETS[k].label}
-                      </button>
-                    ))}
+                  <p className="text-[11px] opacity-90 mt-0.5">
+                    FAT32 / exFAT / NTFS fark etmez; aşağıdan dosyalarınızı otomatik yedekleyip sıfırdan temiz <strong>NTFS Ventoy</strong> kurabilirsiniz.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Simple Mode Cards (for any non-Ventoy USB) */}
+            {primaryUsb && !allSelectedHaveVentoy && ventoyMode === 'install' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBackupAndRestore(true);
+                    setNonDestructive(false);
+                  }}
+                  className={`text-left rounded-xl border p-3 transition ${
+                    backupAndRestore
+                      ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-white/[0.02] border-[var(--border-subtle)] hover:border-emerald-500/30'
+                  }`}
+                >
+                  <div className="text-xs font-semibold flex items-center gap-2">
+                    <span>Verileri Yedekle + Temiz Kur</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+                      Önerilen
+                    </span>
                   </div>
-                  <p className="text-[10px] text-[var(--text-muted)]">
-                    ★ {OS_PRESETS[targetOsPreset].note}
+                  <p className="text-[10px] text-[var(--text-muted)] mt-1 leading-snug">
+                    USB&apos;deki dosyaları geçici olarak bilgisayara yedekler, diski GPT + NTFS Ventoy olarak kurar ve dosyalarınızı otomatik geri yükler.
                   </p>
-                </div>
-
-                <div className="space-y-2 w-full md:w-56 shrink-0">
-                  <label htmlFor="usb-volume-label" className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-                    USB Bellek Adı (Etiket)
-                  </label>
-                  <input
-                    id="usb-volume-label"
-                    type="text"
-                    value={volumeLabel}
-                    maxLength={32}
-                    disabled={ventoyMode === 'update'}
-                    onChange={(e) => setVolumeLabel(e.target.value)}
-                    placeholder="Örn: Windows_USB"
-                    className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none focus:border-cyan-500/50 disabled:opacity-45"
-                  />
-                  <span className="text-[10px] text-[var(--text-muted)] block">
-                    En fazla 32 karakter (NTFS)
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">İşlem Türü</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {([
-                    ['update', 'Güncelle (Önerilen)'],
-                    ['install', 'Yeni Kur'],
-                  ] as const).map(([m, label]) => (
-                    <button
-                      key={m}
-                      onClick={() => setVentoyMode(m)}
-                      className={`py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                        ventoyMode === m
-                          ? m === 'update'
-                            ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
-                          : 'glass-card text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="space-y-1 text-[10px] leading-snug text-[var(--text-muted)]">
-                  <p className={ventoyMode === 'update' ? 'text-emerald-700 dark:text-emerald-300/90' : ''}>
-                    <strong>Güncelle (Önerilen · Veri Silmez):</strong> USB&apos;de Ventoy zaten kuruluysa kullanılır. ISO&apos;lar ve kişisel belgeler silinmeden yalnızca önyükleme dosyaları güncellenir.
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBackupAndRestore(false);
+                    setNonDestructive(false);
+                  }}
+                  className={`text-left rounded-xl border p-3 transition ${
+                    !backupAndRestore
+                      ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-800 dark:text-cyan-200'
+                      : 'bg-white/[0.02] border-[var(--border-subtle)] hover:border-cyan-500/30'
+                  }`}
+                >
+                  <div className="text-xs font-semibold flex items-center gap-2">
+                    <span>Hızlı Sıfırdan Kur (Verileri Sil)</span>
+                  </div>
+                  <p className="text-[10px] text-[var(--text-muted)] mt-1 leading-snug">
+                    Yedekleme yapmadan doğrudan diski sıfırlayıp Ventoy kurar; içindeki mevcut veriler kalıcı olarak silinir.
                   </p>
-                  <p className={ventoyMode === 'install' ? 'text-cyan-700 dark:text-cyan-300/90' : ''}>
-                    <strong>Yeni Kur (İlk Kurulum · Diski Sıfırlar):</strong> Ventoy olmayan USB&apos;ye ilk kez kurar; <em>Tahribatsız kurulum</em> kapalıysa tüm veriler silinir. Bir kez kurulduktan sonra sıfırlamadan istediğiniz kadar Windows/Linux ISO&apos;su ekleyebilirsiniz.
-                  </p>
-                  {ventoyMode === 'update' &&
-                    selectedDisks.size > 0 &&
-                    usbDrives.some((d) => selectedDisks.has(d.diskNumber) && !d.hasVentoy) && (
-                      <p className="text-amber-600 dark:text-amber-400 font-medium">
-                        Seçili USB&apos;de Ventoy algılanmadı; ilk kurulum için sağdaki &quot;Yeni Kur&quot; gerekir.
-                      </p>
-                    )}
-                </div>
+                </button>
               </div>
+            )}
 
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Bölümleme Stili</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {([
-                    ['GPT', OS_PRESETS[targetOsPreset].partitionStyle === 'GPT' ? 'GPT (UEFI + Legacy) ★' : 'GPT (UEFI + Legacy)'],
-                    ['MBR', OS_PRESETS[targetOsPreset].partitionStyle === 'MBR' ? 'MBR (Eski BIOS + UEFI) ★' : 'MBR (Eski BIOS + UEFI)'],
-                  ] as const).map(([ps, label]) => (
-                    <button
-                      key={ps}
-                      disabled={ventoyMode === 'update'}
-                      onClick={() => setPartitionStyle(ps)}
-                      className={`py-1.5 rounded-lg text-[11px] font-semibold border transition disabled:opacity-40 ${
-                        partitionStyle === ps
-                          ? 'bg-blue-500/20 border-blue-500/40 text-blue-700 dark:text-blue-300'
-                          : 'glass-card text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                  Her iki stil de aynı USB&apos;de Windows 11, 10, 7, XP ve Linux ISO&apos;larını birlikte çalıştırır; yeni ISO eklerken sıfırlamanız gerekmez.
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Dosya Sistemi</div>
-                <div className="py-1.5 px-3 rounded-lg text-[11px] font-semibold border bg-indigo-500/20 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 text-center">
-                  NTFS · Otomatik (Önerilen)
-                </div>
-                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                  Otomatik NTFS kullanılır. 4 GB&apos;den büyük tüm Windows/Linux ISO&apos;larını ve kişisel belgelerinizi aynı USB&apos;de sorunsuz saklar.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
-              <div
-                role="checkbox"
-                aria-checked={secureBoot}
-                tabIndex={0}
-                onClick={() => setSecureBoot(!secureBoot)}
-                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-cyan-500/35 transition p-3"
-              >
-                <CustomCheckbox checked={secureBoot} tone="cyan" onChange={setSecureBoot} />
-                <span className="min-w-0">
-                  <span className="font-semibold block">Secure Boot desteği (UEFI önerilen)</span>
-                  <span className="text-[10px] text-[var(--text-muted)]">Modern Windows 10/11 bilgisayarlarda BIOS kapatmadan USB&apos;den başlatma sağlar.</span>
-                </span>
-              </div>
-              <div
-                role="checkbox"
-                aria-checked={nonDestructive}
-                tabIndex={0}
-                onClick={() => setNonDestructive(!nonDestructive)}
-                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-cyan-500/35 transition p-3"
-              >
-                <CustomCheckbox checked={nonDestructive} tone="cyan" onChange={setNonDestructive} />
-                <span className="min-w-0">
-                  <span className="font-semibold block">Verileri korumaya çalış (Tahribatsız kurulum)</span>
-                  <span className="text-[10px] text-[var(--text-muted)]">Mümkünse USB içindeki mevcut dosyaları silmeden Ventoy bölümünü ekler.</span>
-                </span>
-              </div>
-              <div
-                role="checkbox"
-                aria-checked={bypassWin11Check}
-                tabIndex={0}
-                onClick={() => setBypassWin11Check(!bypassWin11Check)}
-                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-emerald-500/35 transition p-3"
-              >
-                <CustomCheckbox checked={bypassWin11Check} tone="emerald" onChange={setBypassWin11Check} />
-                <span className="min-w-0">
-                  <span className="font-semibold block">Win 11 TPM 2.0 / Secure Boot / 4 GB RAM kontrolünü atla</span>
-                  <span className="text-[10px] text-[var(--text-muted)]">Desteklenmeyen eski bilgisayarlara da Windows 11 kurulumuna izin verir.</span>
-                </span>
-              </div>
-              <div
-                role="checkbox"
-                aria-checked={bypassWin11Nro}
-                tabIndex={0}
-                onClick={() => setBypassWin11Nro(!bypassWin11Nro)}
-                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-emerald-500/35 transition p-3"
-              >
-                <CustomCheckbox checked={bypassWin11Nro} tone="emerald" onChange={setBypassWin11Nro} />
-                <span className="min-w-0">
-                  <span className="font-semibold block">Win 11 Microsoft hesabı zorunluluğunu atla (Yerel hesap)</span>
-                  <span className="text-[10px] text-[var(--text-muted)]">Kurulumda internet veya Microsoft hesabı girmeden yerel hesap açabilirsiniz.</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
+            {/* Compact Primary Action Row */}
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={handleInstallVentoy}
                 disabled={installingVentoy || selectedDisks.size === 0}
-                className="px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-semibold flex items-center gap-2 shadow-glow disabled:opacity-45"
+                className={`px-3.5 py-2 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-glow disabled:opacity-45 transition ${
+                  ventoyMode === 'update'
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500'
+                    : backupAndRestore
+                      ? 'bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500'
+                      : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500'
+                }`}
               >
-                {installingVentoy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Usb className="w-4 h-4" />}
-                {ventoyMode === 'update' ? "Seçili USB'leri Güncelle" : "Seçili USB'lere Ventoy Kur"}
+                {installingVentoy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Usb className="w-3.5 h-3.5" />}
+                {selectedDisks.size === 0
+                  ? 'Önce USB Seçin'
+                  : ventoyMode === 'update'
+                    ? "Ventoy'u Güncelle"
+                    : backupAndRestore
+                      ? 'Yedekle & Ventoy Kur'
+                      : 'Sıfırla & Ventoy Kur'}
               </button>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Ventoy Menü Dili:</span>
+
+              {allSelectedHaveVentoy && (
+                <button
+                  type="button"
+                  onClick={handleUninstallVentoy}
+                  disabled={installingVentoy || uninstallingVentoy || repairingDisk !== null}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border border-rose-500/45 bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-200 flex items-center gap-1.5 disabled:opacity-45 transition"
+                >
+                  {uninstallingVentoy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  Ventoy&apos;u Kaldır
+                </button>
+              )}
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Dil:</span>
                 <select
                   value={ventoyInstallLang}
                   onChange={(e) => {
@@ -1345,13 +1603,204 @@ export const ToolkitPage: React.FC = () => {
                     setVentoyInstallLang(nextLang);
                     setVentoyCfg((c) => ({ ...c, menuLanguage: nextLang }));
                   }}
-                  className="glass-card px-2.5 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
+                  className="glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
                 >
-                  <option value="tr_TR" className="bg-slate-900 text-white">Türkçe (tr_TR)</option>
-                  <option value="en_US" className="bg-slate-900 text-white">English (en_US)</option>
+                  <option value="tr_TR" className="bg-slate-900 text-white">Türkçe</option>
+                  <option value="en_US" className="bg-slate-900 text-white">English</option>
                 </select>
               </div>
+
+              {selectedDisks.size > 0 && (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <label htmlFor="usb-volume-label" className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Etiket:
+                  </label>
+                  <input
+                    id="usb-volume-label"
+                    type="text"
+                    value={volumeLabel}
+                    maxLength={32}
+                    onChange={(e) => {
+                      setVolumeLabelDirty(true);
+                      setVolumeLabel(e.target.value);
+                    }}
+                    placeholder="Örn: Windows_USB"
+                    className="w-28 glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none focus:border-cyan-500/50"
+                  />
+                </div>
+              )}
+
+              <button
+                type="button"
+                title="GPT/MBR, Win 11, Sıfırdan Kur"
+                onClick={() => setShowAdvancedVentoy((v) => !v)}
+                className="ml-auto glass-card px-2.5 py-2 rounded-lg text-[11px] font-semibold whitespace-nowrap text-[var(--text-secondary)] hover:border-cyan-500/40 flex items-center gap-1 transition"
+              >
+                <span>Gelişmiş Seçenekler</span>
+                {showAdvancedVentoy ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
             </div>
+
+            {/* Collapsible Advanced Options */}
+            {showAdvancedVentoy && (
+              <div className="rounded-xl bg-white/[0.025] border border-[var(--border-subtle)] p-3.5 space-y-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">İşlem Türü (Manuel)</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([
+                        ['install', 'Yeni Kur (Sıfırla)'],
+                        ['update', 'Güncelle (Veri Silmez)'],
+                      ] as const).map(([m, label]) => (
+                        <button
+                          key={m}
+                          onClick={() => {
+                            setVentoyMode(m);
+                            if (m === 'update') setNonDestructive(false);
+                          }}
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${
+                            ventoyMode === m
+                              ? m === 'update'
+                                ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                              : 'glass-card text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Kurulum Profili (GPT / MBR)</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(['multi', 'legacy'] as const).map((k) => (
+                        <button
+                          key={k}
+                          disabled={ventoyMode === 'update'}
+                          onClick={() => applyOsPreset(k)}
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition disabled:opacity-40 ${
+                            targetOsPreset === k
+                              ? 'bg-blue-500/20 border-blue-500/40 text-blue-700 dark:text-blue-300'
+                              : 'glass-card text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {k === 'multi' ? 'GPT (UEFI · Önerilen)' : 'MBR (Eski BIOS)'}
+                        </button>
+                      ))}
+                    </div>
+                    <p
+                      className={`text-[10px] leading-snug ${
+                        ventoyMode === 'update'
+                          ? 'text-amber-600 dark:text-amber-300'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {ventoyMode === 'update'
+                        ? "Güncelleme modunda mevcut bölüm tablosu (GPT/MBR) değişmez; değiştirmek için soldan 'Yeni Kur (Sıfırla)' seçin."
+                        : OS_PRESETS[targetOsPreset].note}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Dosya Sistemi</div>
+                    <div className="py-1.5 px-3 rounded-lg text-[11px] font-semibold border bg-indigo-500/20 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 text-center">
+                      NTFS · Otomatik (Önerilen)
+                    </div>
+                    <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                      4 GB&apos;den büyük tüm Windows/Linux ISO&apos;larını ve kişisel belgelerinizi destekler.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div
+                    role="checkbox"
+                    aria-checked={secureBoot}
+                    tabIndex={0}
+                    onClick={() => setSecureBoot(!secureBoot)}
+                    className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-cyan-500/35 transition p-3"
+                  >
+                    <CustomCheckbox checked={secureBoot} tone="cyan" onChange={setSecureBoot} />
+                    <span className="min-w-0">
+                      <span className="font-semibold block">Secure Boot desteği (UEFI önerilen)</span>
+                      <span className="text-[10px] text-[var(--text-muted)]">Modern Windows 10/11 bilgisayarlarda BIOS kapatmadan USB&apos;den başlatma sağlar.</span>
+                    </span>
+                  </div>
+
+                  <div
+                    role="checkbox"
+                    aria-checked={bypassWin11Check}
+                    tabIndex={0}
+                    onClick={() => {
+                      const next = !bypassWin11Check;
+                      setBypassWin11Check(next);
+                      setVentoyCfg((c) => ({ ...c, bypassWin11Check: next }));
+                    }}
+                    className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-emerald-500/35 transition p-3"
+                  >
+                    <CustomCheckbox
+                      checked={bypassWin11Check}
+                      tone="emerald"
+                      onChange={(next) => {
+                        setBypassWin11Check(next);
+                        setVentoyCfg((c) => ({ ...c, bypassWin11Check: next }));
+                      }}
+                    />
+                    <span className="min-w-0">
+                      <span className="font-semibold block">Win 11 TPM 2.0 / Secure Boot / 4 GB RAM kontrolünü atla</span>
+                      <span className="text-[10px] text-[var(--text-muted)]">Yalnızca Windows 11 kurulumunda geçerlidir; eski PC&apos;lere kurulumu açar.</span>
+                    </span>
+                  </div>
+
+                  <div
+                    role="checkbox"
+                    aria-checked={bypassWin11Nro}
+                    tabIndex={0}
+                    onClick={() => {
+                      const next = !bypassWin11Nro;
+                      setBypassWin11Nro(next);
+                      setVentoyCfg((c) => ({ ...c, bypassWin11Nro: next }));
+                    }}
+                    className="flex flex-col gap-2 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-emerald-500/35 transition p-3 md:col-span-2"
+                  >
+                    <div className="flex items-center gap-3">
+                      <CustomCheckbox
+                        checked={bypassWin11Nro}
+                        tone="emerald"
+                        onChange={(next) => {
+                          setBypassWin11Nro(next);
+                          setVentoyCfg((c) => ({ ...c, bypassWin11Nro: next }));
+                        }}
+                      />
+                      <span className="min-w-0">
+                        <span className="font-semibold block">Win 11 Microsoft hesabı zorunluluğunu atla (Yerel hesap)</span>
+                        <span className="text-[10px] text-[var(--text-muted)]">Yalnızca Windows 11 kurulumunda geçerlidir; internet veya Microsoft hesabı girmeden yerel hesap açabilirsiniz.</span>
+                      </span>
+                    </div>
+                    <div className="pl-7 space-y-1 cursor-default" onClick={(e) => e.stopPropagation()}>
+                      <label htmlFor="win11-local-account-step2" className="text-[10px] font-semibold text-[var(--text-secondary)] block">
+                        Yerel Hesap Adı (Opsiyonel · Önceden Belirle)
+                      </label>
+                      <input
+                        id="win11-local-account-step2"
+                        type="text"
+                        value={win11LocalAccountName}
+                        maxLength={20}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWin11LocalAccountName(val);
+                          setVentoyCfg((c) => ({ ...c, win11LocalAccountName: val }));
+                        }}
+                        placeholder="Örn: Kullanici (boş bırakılırsa kurulumda sorulur)"
+                        className="w-full max-w-sm glass-card px-2.5 py-1.5 rounded-lg text-[11px] outline-none focus:border-emerald-500/50"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {ventoyProgress && (
               <div className="space-y-1">
@@ -1469,6 +1918,21 @@ export const ToolkitPage: React.FC = () => {
                 </button>
               </div>
             )}
+            {lastInstallSuccess && !dismissedHints.has(2) && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-amber-700 dark:text-amber-300 font-medium">
+                  Ventoy hazır! Şimdi <strong>3. Adım: İşletim Sistemi .ISO</strong>&apos;ya geçin.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => dismissHint(2)}
+                  className="p-1 rounded-lg hover:bg-amber-500/15 text-amber-600/80 dark:text-amber-300/80 shrink-0"
+                  aria-label="Kapat"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Step 3: Unified OS Selector & Direct ISO Download / Multi-USB Copy */}
@@ -1536,9 +2000,9 @@ export const ToolkitPage: React.FC = () => {
                     <div className="flex flex-wrap gap-1.5">
                       {(
                         [
-                          { id: 'x64', label: 'x64 (64-bit) ★', count: archCounts.x64 },
-                          { id: 'x86', label: 'x86 (32-bit)', count: archCounts.x86 },
-                          { id: 'ARM64', label: 'ARM64', count: archCounts.arm64 },
+                          { id: 'x64', label: preferredIsoFilter === 'x64' ? 'x64 (64-bit) ★' : 'x64 (64-bit)', count: archCounts.x64 },
+                          { id: 'x86', label: preferredIsoFilter === 'x86' ? 'x86 (32-bit) ★' : 'x86 (32-bit)', count: archCounts.x86 },
+                          { id: 'ARM64', label: preferredIsoFilter === 'ARM64' ? 'ARM64 ★' : 'ARM64', count: archCounts.arm64 },
                           { id: 'all', label: 'Tümü', count: otherIsoOptions.length },
                         ] as const
                       ).map(({ id, label, count }) => {
@@ -1622,26 +2086,93 @@ export const ToolkitPage: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <div
                     role="checkbox"
-                    aria-checked={directToUsb}
-                    tabIndex={0}
-                    onClick={() => setDirectToUsb(!directToUsb)}
-                    className="flex items-center gap-2.5 text-xs cursor-pointer select-none"
+                    aria-checked={effectiveDirectToUsb}
+                    aria-disabled={!canWriteIsoToUsb}
+                    tabIndex={canWriteIsoToUsb ? 0 : -1}
+                    onClick={() => {
+                      if (canWriteIsoToUsb) setDirectToUsb(!directToUsb);
+                    }}
+                    className={`flex items-center gap-2.5 text-xs select-none ${
+                      canWriteIsoToUsb ? 'cursor-pointer' : 'opacity-55 cursor-not-allowed'
+                    }`}
                   >
-                    <CustomCheckbox checked={directToUsb} tone="cyan" onChange={setDirectToUsb} />
+                    <CustomCheckbox
+                      checked={effectiveDirectToUsb}
+                      disabled={!canWriteIsoToUsb}
+                      tone="cyan"
+                      onChange={(v) => {
+                        if (canWriteIsoToUsb) setDirectToUsb(v);
+                      }}
+                    />
                     <span className="flex flex-wrap items-center gap-1.5">
                       <span>Doğrudan seçili USB belleğe indir</span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-600 dark:text-emerald-300">
-                        Önerilen
-                      </span>
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        (İndirilenler&apos;de yer kaplamaz, tekrar kopyalama yapmaz)
-                      </span>
+                      {canWriteIsoToUsb ? (
+                        <>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-600 dark:text-emerald-300">
+                            Önerilen
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            ({selectedUsbLetters[0]} · İndirilenler&apos;de yer kaplamaz, tekrar kopyalama yapmaz)
+                          </span>
+                        </>
+                      ) : hasSelectedUsb && !allSelectedHaveVentoy ? (
+                        <>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-600 dark:text-amber-300">
+                            Önce 2. Adım&apos;dan Ventoy kurun
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            (Ventoy kurulu olmayan USB&apos;ye atılan ISO boot etmez; şimdilik bilgisayara iner)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-600 dark:text-amber-300">
+                            USB takılı/seçili değil
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            (USB bellek takıp seçtiğinizde aktif olur)
+                          </span>
+                        </>
+                      )}
                     </span>
                   </div>
-                  {!directToUsb && (
+
+                  {!effectiveDirectToUsb && (
+                    <div className="rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="min-w-0 flex-1">
+                        <span className="font-semibold text-[var(--text-secondary)]">İndirme Konumu: </span>
+                        <span className="font-mono text-[var(--text-muted)] break-all">
+                          {customIsoDir || 'İndirilenler (Varsayılan)'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const pickedDir = await window.smp?.system?.selectFolder?.();
+                            if (pickedDir) setCustomIsoDir(pickedDir);
+                          }}
+                          className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:border-cyan-500/40"
+                        >
+                          Klasör Seç
+                        </button>
+                        {customIsoDir && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomIsoDir('')}
+                            className="glass-card px-2.5 py-1 rounded-lg text-[11px] text-[var(--text-muted)] hover:border-white/30"
+                          >
+                            İndirilenler&apos;e Dön
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {canWriteIsoToUsb && !effectiveDirectToUsb && (
                     <div
                       role="checkbox"
                       aria-checked={autoCopyToUsb}
@@ -1717,11 +2248,17 @@ export const ToolkitPage: React.FC = () => {
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)]">
                   İnternetten tekrar indirmeden bilgisayarınızdaki mevcut bir .ISO dosyasını seçili USB belleklere kopyalayın.
+                  {hasSelectedUsb && !allSelectedHaveVentoy && (
+                    <span className="text-amber-600 dark:text-amber-300 font-semibold">
+                      {' '}Önce 2. Adım&apos;dan Ventoy kurun.
+                    </span>
+                  )}
                 </p>
               </div>
               <button
                 onClick={handleCopyIso}
-                disabled={selectedDisks.size === 0}
+                disabled={!canWriteIsoToUsb}
+                title={!canWriteIsoToUsb ? "Önce 2. Adım'dan Ventoy kurun" : undefined}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -1896,6 +2433,21 @@ export const ToolkitPage: React.FC = () => {
               </div>
               );
             })()}
+            {isoProgress?.status === 'done' && !dismissedHints.has(3) && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-amber-700 dark:text-amber-300 font-medium">
+                  ISO tamamlandı! İsterseniz alttaki <strong>4. Adım</strong>&apos;dan tema, görünen isim ve Windows 11 ayarlarını değiştirebilirsiniz.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => dismissHint(3)}
+                  className="p-1 rounded-lg hover:bg-amber-500/15 text-amber-600/80 dark:text-amber-300/80 shrink-0"
+                  aria-label="Kapat"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Step 4: Visual Ventoy Theme & Config (ventoy.json) Editor */}
@@ -1916,7 +2468,7 @@ export const ToolkitPage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  disabled={selectedDisks.size === 0}
+                  disabled={!allSelectedHaveVentoy}
                   onClick={() => {
                     const firstLetter = usbDrives
                       .filter((d) => selectedDisks.has(d.diskNumber))
@@ -1930,7 +2482,7 @@ export const ToolkitPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={selectedDisks.size === 0}
+                  disabled={!allSelectedHaveVentoy}
                   onClick={async () => {
                     const firstLetter = usbDrives
                       .filter((d) => selectedDisks.has(d.diskNumber))
@@ -1947,6 +2499,14 @@ export const ToolkitPage: React.FC = () => {
               </div>
             </div>
 
+            {!allSelectedHaveVentoy && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                <span>Bu bölüm yalnızca Ventoy kurulu USB belleklerde çalışır — önce 2. Adım&apos;dan Ventoy kurun.</span>
+              </div>
+            )}
+
+            <div className={`space-y-4 ${!allSelectedHaveVentoy ? 'opacity-55 pointer-events-none select-none' : ''}`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">Menü Dili</label>
@@ -2013,7 +2573,7 @@ export const ToolkitPage: React.FC = () => {
                   type="text"
                   value={ventoyCfg.menuTitle}
                   onChange={(e) => setVentoyCfg((c) => ({ ...c, menuTitle: e.target.value }))}
-                  placeholder="Örn: Merdo Boot Menüsü"
+                  placeholder="Örn: Multi-Boot Kurulum Menüsü"
                   className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none"
                 />
                 <span className="text-[10px] text-[var(--text-muted)] block">Açılış ekranının üst kısmında görünen ana başlık.</span>
@@ -2148,7 +2708,7 @@ export const ToolkitPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  disabled={selectedDisks.size === 0}
+                  disabled={!allSelectedHaveVentoy}
                   onClick={() => {
                     const firstLetter = usbDrives
                       .filter((d) => selectedDisks.has(d.diskNumber))
@@ -2201,13 +2761,20 @@ export const ToolkitPage: React.FC = () => {
                 role="checkbox"
                 aria-checked={ventoyCfg.bypassWin11Check}
                 tabIndex={0}
-                onClick={() => setVentoyCfg((c) => ({ ...c, bypassWin11Check: !c.bypassWin11Check }))}
+                onClick={() => {
+                  const next = !ventoyCfg.bypassWin11Check;
+                  setBypassWin11Check(next);
+                  setVentoyCfg((c) => ({ ...c, bypassWin11Check: next }));
+                }}
                 className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-violet-500/35 p-3"
               >
                 <CustomCheckbox
                   checked={ventoyCfg.bypassWin11Check}
                   tone="violet"
-                  onChange={(v) => setVentoyCfg((c) => ({ ...c, bypassWin11Check: v }))}
+                  onChange={(v) => {
+                    setBypassWin11Check(v);
+                    setVentoyCfg((c) => ({ ...c, bypassWin11Check: v }));
+                  }}
                 />
                 <span className="min-w-0">
                   <span className="font-semibold block">Win 11 TPM / RAM Bypass</span>
@@ -2219,18 +2786,41 @@ export const ToolkitPage: React.FC = () => {
                 role="checkbox"
                 aria-checked={ventoyCfg.bypassWin11Nro}
                 tabIndex={0}
-                onClick={() => setVentoyCfg((c) => ({ ...c, bypassWin11Nro: !c.bypassWin11Nro }))}
-                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-violet-500/35 p-3"
+                onClick={() => {
+                  const next = !ventoyCfg.bypassWin11Nro;
+                  setBypassWin11Nro(next);
+                  setVentoyCfg((c) => ({ ...c, bypassWin11Nro: next }));
+                }}
+                className="flex flex-col gap-2 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-violet-500/35 p-3"
               >
-                <CustomCheckbox
-                  checked={ventoyCfg.bypassWin11Nro}
-                  tone="violet"
-                  onChange={(v) => setVentoyCfg((c) => ({ ...c, bypassWin11Nro: v }))}
-                />
-                <span className="min-w-0">
-                  <span className="font-semibold block">Yerel Hesap (MS Hesabı Atla)</span>
-                  <span className="text-[10px] text-[var(--text-muted)]">İnternetsiz kurulum sağlar.</span>
-                </span>
+                <div className="flex items-center gap-3">
+                  <CustomCheckbox
+                    checked={ventoyCfg.bypassWin11Nro}
+                    tone="violet"
+                    onChange={(v) => {
+                      setBypassWin11Nro(v);
+                      setVentoyCfg((c) => ({ ...c, bypassWin11Nro: v }));
+                    }}
+                  />
+                  <span className="min-w-0">
+                    <span className="font-semibold block">Yerel Hesap (MS Hesabı Atla)</span>
+                    <span className="text-[10px] text-[var(--text-muted)]">İnternetsiz kurulum sağlar.</span>
+                  </span>
+                </div>
+                <div className="pl-7 cursor-default" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="text"
+                    value={ventoyCfg.win11LocalAccountName || ''}
+                    maxLength={20}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWin11LocalAccountName(val);
+                      setVentoyCfg((c) => ({ ...c, win11LocalAccountName: val }));
+                    }}
+                    placeholder="Yerel hesap adı (opsiyonel)"
+                    className="w-full glass-card px-2 py-1 rounded-lg text-[11px] outline-none focus:border-violet-500/50"
+                  />
+                </div>
               </div>
 
               <div
@@ -2255,13 +2845,14 @@ export const ToolkitPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
-                disabled={savingVentoyCfg || selectedDisks.size === 0}
+                disabled={savingVentoyCfg || !allSelectedHaveVentoy}
                 onClick={handleSaveVentoyCfg}
                 className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-45"
               >
                 {savingVentoyCfg ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 Seçili USB&apos;lere Ayarları Kaydet
               </button>
+            </div>
             </div>
           </div>
         </div>

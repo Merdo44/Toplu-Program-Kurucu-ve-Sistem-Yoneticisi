@@ -198,6 +198,8 @@ const api = {
     listOtherOsIsos: (os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint') =>
       ipcRenderer.invoke('usb:listOtherOsIsos', os),
     repairDrive: (diskNumber: number) => ipcRenderer.invoke('usb:repairDrive', diskNumber),
+    uninstallVentoy: (diskNumbers: number[], backupAndRestore = true) =>
+      ipcRenderer.invoke('usb:uninstallVentoy', diskNumbers, backupAndRestore),
     downloadWinIso: (opts: unknown) => ipcRenderer.invoke('usb:downloadWinIso', opts),
     downloadDirectIsoUrl: (opts: unknown) => ipcRenderer.invoke('usb:downloadDirectIsoUrl', opts),
     onIsoProgress: (cb: (ev: unknown) => void) => {
