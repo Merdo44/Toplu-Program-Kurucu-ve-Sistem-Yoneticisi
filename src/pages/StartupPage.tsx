@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Loader2, Power, RefreshCw } from 'lucide-react';
 import { StartupItem } from '../types/smp';
 import { useApp } from '../context/AppContext';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 import { AppIcon } from '../components/AppIcon';
 
 export const StartupPage: React.FC = () => {
@@ -100,8 +101,8 @@ export const StartupPage: React.FC = () => {
 
       <div className="glass-card rounded-2xl overflow-hidden">
         {loading ? (
-          <div className="p-10 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
-            <Loader2 className="w-4 h-4 animate-spin" /> Başlangıç öğeleri okunuyor...
+          <div className="p-4">
+            <SkeletonLoader variant="rows" label="Başlangıç öğeleri okunuyor..." />
           </div>
         ) : loadError ? (
           <div className="p-12 text-center text-sm text-rose-400">

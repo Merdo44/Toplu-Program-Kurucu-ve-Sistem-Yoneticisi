@@ -38,8 +38,14 @@ jobs:
         run: |
           npx electron-builder --win nsis portable zip --x64 --publish never
           npx electron-builder --win nsis portable zip --ia32 --publish never
-          Get-ChildItem -Path release -File | Where-Object { $_.Name -match 'ia32' } | ForEach-Object {
-            Rename-Item -Path $_.FullName -NewName ($_.Name -replace 'ia32', 'x86') -Force
+          Get-ChildItem -Path release -File | ForEach-Object {
+            $n = $_.Name
+            if ($n -match 'ia32' -and $n -match 'Setup.*\.exe$') { Rename-Item $_.FullName 'System Manager Pro Setup (32-bit).exe' -Force }
+            elseif ($n -match 'ia32' -and $n -match 'Portable.*\.exe$') { Rename-Item $_.FullName 'System Manager Pro Portable (32-bit).exe' -Force }
+            elseif ($n -match 'ia32' -and $n -match '\.zip$') { Rename-Item $_.FullName 'System Manager Pro (32-bit).zip' -Force }
+            elseif ($n -match 'x64' -and $n -match 'Setup.*\.exe$') { Rename-Item $_.FullName 'System Manager Pro Setup.exe' -Force }
+            elseif ($n -match 'x64' -and $n -match 'Portable.*\.exe$') { Rename-Item $_.FullName 'System Manager Pro Portable.exe' -Force }
+            elseif ($n -match 'x64' -and $n -match '\.zip$') { Rename-Item $_.FullName 'System Manager Pro.zip' -Force }
           }
           Get-ChildItem -Path release -File | Select-Object Name, Length
 

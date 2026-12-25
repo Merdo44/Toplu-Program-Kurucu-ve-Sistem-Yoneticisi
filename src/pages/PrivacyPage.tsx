@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ManagedServiceItem, PrivacyAndServicesState, PrivacyToggleItem } from '../types/smp';
 import { useApp } from '../context/AppContext';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 
 export const PrivacyPage: React.FC = () => {
   const { pushToast } = useApp();
@@ -183,10 +184,7 @@ export const PrivacyPage: React.FC = () => {
       </div>
 
       {loading && !state ? (
-        <div className="glass-card rounded-2xl p-10 flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
-          <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
-          Ayarlar okunuyor...
-        </div>
+        <SkeletonLoader variant="rows" label="Ayarlar okunuyor..." />
       ) : tab === 'privacy' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {(state?.toggles || []).map((item) => {

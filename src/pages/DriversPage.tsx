@@ -20,6 +20,7 @@ import {
 import { DriverEntry, DriverUpdateReport } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 
 type SortKey =
   | 'deviceName'
@@ -610,8 +611,8 @@ export const DriversPage: React.FC = () => {
       <div className="glass-card rounded-2xl overflow-hidden">
         <div className="max-h-[calc(100vh-250px)] overflow-auto">
           {loading ? (
-            <div className="p-10 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
-              <Loader2 className="w-4 h-4 animate-spin" /> Sürücüler taranıyor...
+            <div className="p-4">
+              <SkeletonLoader variant="rows" label="Sürücüler taranıyor..." />
             </div>
           ) : loadError ? (
             <div className="p-10 text-center text-sm text-rose-400">{loadError}</div>

@@ -103,8 +103,12 @@ import {
   listUsbDrives,
   listWindowsIsoReleases,
   openMicrosoftMct,
+  openVentoyJson,
   pauseIsoDownload,
+  readVentoyConfig,
   repairUsbDrive,
+  saveVentoyConfig,
+  VentoyConfigOptions,
   VentoyInstallOptions,
 } from './services/usbService';
 import {
@@ -808,6 +812,20 @@ function registerIpcHandlers(): void {
     downloadMicrosoftTool(osVersion)
   );
   ipcMain.handle('usb:openMct', (_e, osVersion: 'win11' | 'win10') => openMicrosoftMct(osVersion));
+  ipcMain.handle('usb:readVentoyConfig', (_e, driveLetter: string) => readVentoyConfig(driveLetter));
+  ipcMain.handle('usb:saveVentoyConfig', (_e, driveLetters: string[], cfg: VentoyConfigOptions) =>
+    saveVentoyConfig(driveLetters, cfg)
+  );
+  ipcMain.handle('usb:openVentoyJson', (_e, driveLetter: string) => openVentoyJson(driveLetter));
+  ipcMain.handle('usb:pickImage', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Ventoy Arka Plan Görseli Seç',
+      filters: [{ name: 'Görsel (*.png, *.jpg, *.jpeg)', extensions: ['png', 'jpg', 'jpeg'] }],
+      properties: ['openFile'],
+    });
+    return res.canceled || !res.filePaths[0] ? null : res.filePaths[0];
+  });
 
   // Toolkit (LockHunter, Context Menu, HTML Report, Full Backup, Auto-Maintenance)
   ipcMain.handle('toolkit:pickLockedFile', async () => {

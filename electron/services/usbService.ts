@@ -1842,3 +1842,211 @@ export async function downloadDirectIsoUrl(
     }
   }
 }
+
+export interface VentoyConfigOptions {
+  menuLanguage: 'tr_TR' | 'en_US';
+  bypassWin11Check: boolean;
+  bypassWin11Nro: boolean;
+  secondaryBootMenu: boolean;
+  menuTimeoutSec: number;
+  defaultSearchRoot: string;
+  defaultImage: string;
+  displayMode: 'GUI' | 'CLI';
+  gfxMode: '1920x1080' | '1280x720' | '1024x768' | 'max';
+  menuTitle: string;
+  backgroundImagePath: string;
+}
+
+const DEFAULT_VENTOY_CONFIG: VentoyConfigOptions = {
+  menuLanguage: 'tr_TR',
+  bypassWin11Check: true,
+  bypassWin11Nro: true,
+  secondaryBootMenu: false,
+  menuTimeoutSec: 0,
+  defaultSearchRoot: '',
+  defaultImage: '',
+  displayMode: 'GUI',
+  gfxMode: '1920x1080',
+  menuTitle: '',
+  backgroundImagePath: '',
+};
+
+export async function readVentoyConfig(driveLetter: string): Promise<VentoyConfigOptions> {
+  const clean = String(driveLetter || '').trim().replace(/[\\/]+$/, '').toUpperCase();
+  if (!/^[A-Z]:$/.test(clean)) return { ...DEFAULT_VENTOY_CONFIG };
+  const jsonPath = path.join(`${clean}\\`, 'ventoy', 'ventoy.json');
+  try {
+    if (!fs.existsSync(jsonPath)) return { ...DEFAULT_VENTOY_CONFIG };
+    const raw = JSON.parse(fs.readFileSync(jsonPath, 'utf8')) as {
+      control?: Array<Record<string, string>>;
+      theme?: Record<string, unknown>;
+    };
+    const ctrlMap = new Map<string, string>();
+    for (const entry of Array.isArray(raw.control) ? raw.control : []) {
+      if (entry && typeof entry === 'object') {
+        for (const [k, v] of Object.entries(entry)) {
+          ctrlMap.set(k, String(v));
+        }
+      }
+    }
+    const theme = raw.theme && typeof raw.theme === 'object' ? raw.theme : {};
+    const gfxRaw = String(theme.gfxmode || '1920x1080');
+    const gfxMode: VentoyConfigOptions['gfxMode'] =
+      gfxRaw === '1280x720' || gfxRaw === '1024x768' || gfxRaw === 'max' ? gfxRaw : '1920x1080';
+    const dmRaw = String(theme.display_mode || 'GUI').toUpperCase();
+    const langRaw = ctrlMap.get('VTOY_MENU_LANGUAGE') || 'tr_TR';
+
+    let menuTitle = '';
+    const themeTxtPath = path.join(`${clean}\\`, 'ventoy', 'theme', 'theme.txt');
+    if (fs.existsSync(themeTxtPath)) {
+      const txt = fs.readFileSync(themeTxtPath, 'utf8');
+      const m = txt.match(/title-text:\s*"([^"]*)"/);
+      if (m) menuTitle = m[1];
+    }
+
+    let backgroundImagePath = '';
+    const themeDir = path.join(`${clean}\\`, 'ventoy', 'theme');
+    if (fs.existsSync(themeDir)) {
+      for (const ext of ['png', 'jpg', 'jpeg']) {
+        const candidate = path.join(themeDir, `bg.${ext}`);
+        if (fs.existsSync(candidate)) {
+          backgroundImagePath = candidate;
+          break;
+        }
+      }
+    }
+
+    return {
+      menuLanguage: langRaw === 'en_US' ? 'en_US' : 'tr_TR',
+      bypassWin11Check: (ctrlMap.get('VTOY_WIN11_BYPASS_CHECK') ?? '1') === '1',
+      bypassWin11Nro: (ctrlMap.get('VTOY_WIN11_BYPASS_NRO') ?? '1') === '1',
+      secondaryBootMenu: (ctrlMap.get('VTOY_SECONDARY_BOOT_MENU') ?? '0') === '1',
+      menuTimeoutSec: Math.max(0, parseInt(ctrlMap.get('VTOY_MENU_TIMEOUT') || '0', 10) || 0),
+      defaultSearchRoot: ctrlMap.get('VTOY_DEFAULT_SEARCH_ROOT') || '',
+      defaultImage: ctrlMap.get('VTOY_DEFAULT_IMAGE') || '',
+      displayMode: dmRaw === 'CLI' ? 'CLI' : 'GUI',
+      gfxMode,
+      menuTitle,
+      backgroundImagePath,
+    };
+  } catch {
+    return { ...DEFAULT_VENTOY_CONFIG };
+  }
+}
+
+export async function saveVentoyConfig(
+  driveLetters: string[],
+  cfg: VentoyConfigOptions
+): Promise<{ success: boolean; savedDrives: string[]; error?: string }> {
+  const savedDrives: string[] = [];
+  const cleanLetters = Array.from(
+    new Set(
+      (Array.isArray(driveLetters) ? driveLetters : [])
+        .map((l) => String(l || '').trim().replace(/[\\/]+$/, '').toUpperCase())
+        .filter((l) => /^[A-Z]:$/.test(l) && fs.existsSync(`${l}\\`))
+    )
+  );
+  if (cleanLetters.length === 0) {
+    return { success: false, savedDrives, error: 'Sürücü harfi olan bir Ventoy USB bellek seçin.' };
+  }
+
+  try {
+    for (const letter of cleanLetters) {
+      const ventoyDir = path.join(`${letter}\\`, 'ventoy');
+      fs.mkdirSync(ventoyDir, { recursive: true });
+
+      const control: Array<Record<string, string>> = [
+        { VTOY_WIN11_BYPASS_CHECK: cfg.bypassWin11Check ? '1' : '0' },
+        { VTOY_WIN11_BYPASS_NRO: cfg.bypassWin11Nro ? '1' : '0' },
+        { VTOY_MENU_LANGUAGE: cfg.menuLanguage === 'en_US' ? 'en_US' : 'tr_TR' },
+        { VTOY_SECONDARY_BOOT_MENU: cfg.secondaryBootMenu ? '1' : '0' },
+      ];
+      if (cfg.menuTimeoutSec > 0) {
+        control.push({ VTOY_MENU_TIMEOUT: String(Math.floor(cfg.menuTimeoutSec)) });
+      }
+      if (cfg.defaultSearchRoot.trim()) {
+        const root = cfg.defaultSearchRoot.trim().startsWith('/')
+          ? cfg.defaultSearchRoot.trim()
+          : `/${cfg.defaultSearchRoot.trim()}`;
+        control.push({ VTOY_DEFAULT_SEARCH_ROOT: root });
+      }
+      if (cfg.defaultImage.trim()) {
+        const img = cfg.defaultImage.trim().startsWith('/')
+          ? cfg.defaultImage.trim()
+          : `/${cfg.defaultImage.trim()}`;
+        control.push({ VTOY_DEFAULT_IMAGE: img });
+      }
+
+      const themeObj: Record<string, string> = {
+        gfxmode: cfg.gfxMode || '1920x1080',
+        display_mode: cfg.displayMode === 'CLI' ? 'CLI' : 'GUI',
+      };
+
+      const hasBg = Boolean(cfg.backgroundImagePath && fs.existsSync(cfg.backgroundImagePath));
+      const hasTitle = Boolean(cfg.menuTitle && cfg.menuTitle.trim());
+      if (hasBg || hasTitle) {
+        const themeDir = path.join(ventoyDir, 'theme');
+        fs.mkdirSync(themeDir, { recursive: true });
+        let bgFileName = '';
+        if (hasBg) {
+          const ext = (path.extname(cfg.backgroundImagePath).replace('.', '').toLowerCase() || 'png');
+          const safeExt = ext === 'jpg' || ext === 'jpeg' ? 'jpg' : 'png';
+          bgFileName = `bg.${safeExt}`;
+          const destBg = path.join(themeDir, bgFileName);
+          if (path.resolve(cfg.backgroundImagePath) !== path.resolve(destBg)) {
+            fs.copyFileSync(cfg.backgroundImagePath, destBg);
+          }
+        }
+        const safeTitle = (cfg.menuTitle || 'Ventoy Boot').replace(/"/g, '').trim();
+        const themeTxt = [
+          `title-text: "${safeTitle}"`,
+          `title-color: "#e2e8f0"`,
+          bgFileName ? `desktop-image: "${bgFileName}"` : `desktop-color: "#0f172a"`,
+          `+ boot_menu {`,
+          `    left = 15%`,
+          `    top = 25%`,
+          `    width = 70%`,
+          `    height = 55%`,
+          `    item_color = "#cbd5e1"`,
+          `    selected_item_color = "#ffffff"`,
+          `    item_height = 32`,
+          `    item_spacing = 6`,
+          `}`,
+          `+ label {`,
+          `    left = 0%`,
+          `    top = 92%`,
+          `    width = 100%`,
+          `    align = "center"`,
+          `    color = "#94a3b8"`,
+          `    text = "@VTOY_HOTKEY_TIP@"`,
+          `}`,
+        ].join('\n');
+        fs.writeFileSync(path.join(themeDir, 'theme.txt'), themeTxt, 'utf8');
+        themeObj.file = '/ventoy/theme/theme.txt';
+      }
+
+      const payload = { control, theme: themeObj };
+      fs.writeFileSync(path.join(ventoyDir, 'ventoy.json'), JSON.stringify(payload, null, 2), 'utf8');
+      savedDrives.push(letter);
+    }
+    return { success: savedDrives.length > 0, savedDrives };
+  } catch (err) {
+    return {
+      success: false,
+      savedDrives,
+      error: (err as Error).message || 'ventoy.json kaydedilemedi.',
+    };
+  }
+}
+
+export async function openVentoyJson(driveLetter: string): Promise<boolean> {
+  const clean = String(driveLetter || '').trim().replace(/[\\/]+$/, '').toUpperCase();
+  if (!/^[A-Z]:$/.test(clean)) return false;
+  const jsonPath = path.join(`${clean}\\`, 'ventoy', 'ventoy.json');
+  if (!fs.existsSync(jsonPath)) return false;
+  const err = await shell.openPath(jsonPath);
+  if (err) {
+    shell.showItemInFolder(jsonPath);
+  }
+  return true;
+}

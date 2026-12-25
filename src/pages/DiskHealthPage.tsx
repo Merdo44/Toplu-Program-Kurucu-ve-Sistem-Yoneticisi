@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { DiskHealthInfo, SmartAttribute } from '../types/smp';
 import { useApp } from '../context/AppContext';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 
 const AUTO_REFRESH_OPTIONS: Array<{ ms: number; label: string }> = [
   { ms: 0, label: 'Kapalı' },
@@ -424,10 +425,7 @@ export const DiskHealthPage: React.FC = () => {
       </div>
 
       {loading && disks.length === 0 ? (
-        <div className="glass-card rounded-2xl p-14 flex flex-col items-center justify-center gap-3 text-sm text-[var(--text-secondary)]">
-          <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
-          <span>S.M.A.R.T. ve NVMe sensör verileri okunuyor...</span>
-        </div>
+        <SkeletonLoader variant="disk" label="S.M.A.R.T. ve NVMe sensör verileri okunuyor..." />
       ) : loadError ? (
         <div className="glass-card rounded-2xl p-10 text-center text-sm text-rose-400">
           {loadError}

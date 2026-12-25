@@ -206,6 +206,11 @@ const api = {
     openOsPage: (osVersion: 'win11' | 'win10' | 'ubuntu' | 'mint') =>
       ipcRenderer.invoke('usb:openOsPage', osVersion),
     openMct: (osVersion: 'win11' | 'win10') => ipcRenderer.invoke('usb:openMct', osVersion),
+    readVentoyConfig: (driveLetter: string) => ipcRenderer.invoke('usb:readVentoyConfig', driveLetter),
+    saveVentoyConfig: (driveLetters: string[], cfg: unknown) =>
+      ipcRenderer.invoke('usb:saveVentoyConfig', driveLetters, cfg),
+    openVentoyJson: (driveLetter: string) => ipcRenderer.invoke('usb:openVentoyJson', driveLetter),
+    pickImage: () => ipcRenderer.invoke('usb:pickImage'),
   },
   toolkit: {
     pickLockedFile: () => ipcRenderer.invoke('toolkit:pickLockedFile'),

@@ -747,6 +747,20 @@ export interface OsIsoOption {
   source: string;
 }
 
+export interface VentoyConfigOptions {
+  menuLanguage: 'tr_TR' | 'en_US';
+  bypassWin11Check: boolean;
+  bypassWin11Nro: boolean;
+  secondaryBootMenu: boolean;
+  menuTimeoutSec: number;
+  defaultSearchRoot: string;
+  defaultImage: string;
+  displayMode: 'GUI' | 'CLI';
+  gfxMode: '1920x1080' | '1280x720' | '1024x768' | 'max';
+  menuTitle: string;
+  backgroundImagePath: string;
+}
+
 export interface VentoyInstallOptions {
   diskNumbers: number[];
   mode: 'install' | 'update';
@@ -1054,6 +1068,13 @@ declare global {
         onIsoProgress: (cb: (ev: IsoCopyProgress) => void) => () => void;
         openOsPage: (osVersion: 'win11' | 'win10' | 'ubuntu' | 'mint') => Promise<{ success: boolean; openedUrl: string }>;
         openMct: (osVersion: 'win11' | 'win10') => Promise<{ success: boolean; openedUrl: string }>;
+        readVentoyConfig: (driveLetter: string) => Promise<VentoyConfigOptions>;
+        saveVentoyConfig: (
+          driveLetters: string[],
+          cfg: VentoyConfigOptions
+        ) => Promise<{ success: boolean; savedDrives: string[]; error?: string }>;
+        openVentoyJson: (driveLetter: string) => Promise<boolean>;
+        pickImage: () => Promise<string | null>;
       };
       toolkit: {
         pickLockedFile: () => Promise<string | null>;

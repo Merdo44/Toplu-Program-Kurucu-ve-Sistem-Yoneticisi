@@ -20,6 +20,7 @@ import {
 import { ProcessEntry, RamCleanResult, SensorSnapshot } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 
 const Sparkline: React.FC<{ data: number[]; color: string }> = ({ data, color }) => {
   const width = 220;
@@ -344,10 +345,7 @@ export const MonitorPage: React.FC = () => {
       {tab === 'sensors' ? (
         <div className="space-y-4">
           {!sensors ? (
-            <div className="glass-card rounded-2xl p-10 flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
-              <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
-              Sensörler okunuyor...
-            </div>
+            <SkeletonLoader variant="cards" label="Sensörler okunuyor..." />
           ) : (
             <>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
