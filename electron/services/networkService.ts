@@ -490,12 +490,14 @@ export async function runSpeedTest(
     } catch {}
   }
 
-  // 3. Steady-state download (single-stream 8 MB loop with multi-CDN fallback & backoff, 14s)
+  // 3. Multi-stream steady-state download (6 parallel 50 MB streams to saturate 500–1000 Mbps fiber, 14s)
   const dlDurationMs = 14000;
+  const DL_STREAMS = 6;
+  const DL_WARMUP_MS = 2000;
   const dlUrls = [
-    () => `https://speed.cloudflare.com/__down?bytes=8000000&r=${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    () => `https://proof.ovh.net/files/10Mb.dat?r=${Date.now()}`,
-    () => `https://cachefly.cachefly.net/10mb.test?r=${Date.now()}`,
+    () => `https://speed.cloudflare.com/__down?bytes=50000000&r=${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    () => `https://proof.ovh.net/files/100Mb.dat?r=${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    () => `https://cachefly.cachefly.net/100mb.test?r=${Date.now()}-${Math.random().toString(36).slice(2)}`,
   ];
   emit('download', 0, 10);
   try {
@@ -503,6 +505,7 @@ export async function runSpeedTest(
     const dlCapTimer = setTimeout(() => dlCtrl.abort(), dlDurationMs);
     const samples: Array<{ t: number; bytes: number }> = [];
     let totalBytes = 0;
+    let steadyBytes = 0;
     let emaMbps = 0;
     const dlStart = performance.now();
 
@@ -510,7 +513,7 @@ export async function runSpeedTest(
       const now = performance.now();
       const elapsedMs = now - dlStart;
       const pct = Math.min(55, Math.round(10 + (elapsedMs / dlDurationMs) * 45));
-      const cutoff = now - 1800;
+      const cutoff = now - 2500;
       while (samples.length > 0 && samples[0].t < cutoff) samples.shift();
       const windowBytes = samples.reduce((acc, s) => acc + s.bytes, 0);
       const windowSpanSec =
@@ -519,106 +522,143 @@ export async function runSpeedTest(
           : Math.max(0.3, elapsedMs / 1000);
       if (windowBytes > 0) {
         const winMbps = (windowBytes * 8) / (windowSpanSec * 1_000_000);
-        emaMbps = emaMbps === 0 ? winMbps : emaMbps * 0.78 + winMbps * 0.22;
+        emaMbps = emaMbps === 0 ? winMbps : emaMbps * 0.72 + winMbps * 0.28;
         downloadMbps = Number(emaMbps.toFixed(2));
       }
       emit('download', downloadMbps, pct);
     }, 120);
 
-    let urlIdx = 0;
-    let consecutiveFails = 0;
-    while (!dlCtrl.signal.aborted && performance.now() - dlStart < dlDurationMs) {
-      try {
-        const res = await fetch(dlUrls[urlIdx % dlUrls.length](), {
-          cache: 'no-store',
-          headers: uaHeaders,
-          signal: dlCtrl.signal,
-        });
-        if (!res.ok || !res.body) {
+    const runDlWorker = async (workerId: number) => {
+      let urlIdx = workerId % dlUrls.length;
+      let consecutiveFails = 0;
+      while (!dlCtrl.signal.aborted && performance.now() - dlStart < dlDurationMs) {
+        try {
+          const res = await fetch(dlUrls[urlIdx % dlUrls.length](), {
+            cache: 'no-store',
+            headers: uaHeaders,
+            signal: dlCtrl.signal,
+          });
+          if (!res.ok || !res.body) {
+            urlIdx++;
+            consecutiveFails++;
+            if (consecutiveFails >= dlUrls.length * 2) break;
+            await new Promise((r) => setTimeout(r, 200));
+            continue;
+          }
+          consecutiveFails = 0;
+          const reader = res.body.getReader();
+          while (!dlCtrl.signal.aborted) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength > 0) {
+              const now = performance.now();
+              totalBytes += value.byteLength;
+              if (now - dlStart >= DL_WARMUP_MS) {
+                steadyBytes += value.byteLength;
+              }
+              samples.push({ t: now, bytes: value.byteLength });
+            }
+          }
+        } catch {
+          if (dlCtrl.signal.aborted) break;
           urlIdx++;
           consecutiveFails++;
-          if (consecutiveFails >= dlUrls.length * 3) break;
-          await new Promise((r) => setTimeout(r, 250));
-          continue;
+          if (consecutiveFails >= dlUrls.length * 2) break;
+          await new Promise((r) => setTimeout(r, 200));
         }
-        consecutiveFails = 0;
-        const reader = res.body.getReader();
-        while (!dlCtrl.signal.aborted) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            totalBytes += value.byteLength;
-            samples.push({ t: performance.now(), bytes: value.byteLength });
-          }
-        }
-      } catch {
-        if (dlCtrl.signal.aborted) break;
-        urlIdx++;
-        consecutiveFails++;
-        if (consecutiveFails >= dlUrls.length * 3) break;
-        await new Promise((r) => setTimeout(r, 250));
       }
-    }
+    };
+
+    await Promise.all(Array.from({ length: DL_STREAMS }, (_, i) => runDlWorker(i)));
 
     clearTimeout(dlCapTimer);
     clearInterval(dlTicker);
-    if (emaMbps > 0) {
+    const dlTotalMs = performance.now() - dlStart;
+    const steadySec = (dlTotalMs - DL_WARMUP_MS) / 1000;
+    if (steadyBytes > 0 && steadySec >= 2) {
+      downloadMbps = Number(((steadyBytes * 8) / (steadySec * 1_000_000)).toFixed(2));
+    } else if (emaMbps > 0) {
       downloadMbps = Number(emaMbps.toFixed(2));
     } else if (totalBytes > 0) {
-      const dlElapsed = Math.max(0.3, (performance.now() - dlStart) / 1000);
+      const dlElapsed = Math.max(0.3, dlTotalMs / 1000);
       downloadMbps = Number(((totalBytes * 8) / (dlElapsed * 1_000_000)).toFixed(2));
     }
     emit('download', downloadMbps, 55);
   } catch {}
 
-  // 4. Steady-state upload (single-stream 1.5 MB paced POSTs with EWMA smoothing, 10s)
+  // 4. Multi-stream steady-state upload (3 parallel 1 MB continuous POST streams, no sleep, 10s)
   const upDurationMs = 10000;
+  const UL_STREAMS = 3;
+  const UL_WARMUP_MS = 1500;
   emit('upload', 0, 55);
   try {
-    const chunkBytes = 1_500_000;
+    const upCtrl = new AbortController();
+    const upCapTimer = setTimeout(() => upCtrl.abort(), upDurationMs);
+    const chunkBytes = 1_000_000;
     const payload = new Uint8Array(chunkBytes);
+    const upSamples: Array<{ t: number; bytes: number }> = [];
     let uploadedBytes = 0;
+    let steadyUpBytes = 0;
     let emaUpMbps = 0;
-    let completed = false;
     const upStart = performance.now();
+
     const upTicker = setInterval(() => {
-      if (completed) return;
-      const elapsedMs = performance.now() - upStart;
+      const now = performance.now();
+      const elapsedMs = now - upStart;
       const pct = Math.min(98, Math.round(55 + (elapsedMs / upDurationMs) * 43));
+      const cutoff = now - 3000;
+      while (upSamples.length > 0 && upSamples[0].t < cutoff) upSamples.shift();
+      const windowBytes = upSamples.reduce((acc, s) => acc + s.bytes, 0);
+      const windowSpanSec =
+        upSamples.length >= 2
+          ? Math.max(0.3, (now - upSamples[0].t) / 1000)
+          : Math.max(0.3, elapsedMs / 1000);
+      if (windowBytes > 0) {
+        const winMbps = (windowBytes * 8) / (windowSpanSec * 1_000_000);
+        emaUpMbps = emaUpMbps === 0 ? winMbps : emaUpMbps * 0.72 + winMbps * 0.28;
+        uploadMbps = Number(emaUpMbps.toFixed(2));
+      }
       emit('upload', uploadMbps, pct);
     }, 150);
 
-    while (performance.now() - upStart < upDurationMs) {
-      try {
-        const t0 = performance.now();
-        const res = await fetch(`https://speed.cloudflare.com/__up?r=${Date.now()}`, {
-          method: 'POST',
-          body: payload,
-          headers: uaHeaders,
-        });
-        if (!res.ok) {
-          await new Promise((r) => setTimeout(r, 250));
-          continue;
+    const runUlWorker = async () => {
+      while (!upCtrl.signal.aborted && performance.now() - upStart < upDurationMs) {
+        try {
+          const res = await fetch(`https://speed.cloudflare.com/__up?r=${Date.now()}-${Math.random().toString(36).slice(2)}`, {
+            method: 'POST',
+            body: payload,
+            headers: uaHeaders,
+            signal: upCtrl.signal,
+          });
+          if (!res.ok) {
+            await new Promise((r) => setTimeout(r, 200));
+            continue;
+          }
+          const now = performance.now();
+          uploadedBytes += chunkBytes;
+          if (now - upStart >= UL_WARMUP_MS) {
+            steadyUpBytes += chunkBytes;
+          }
+          upSamples.push({ t: now, bytes: chunkBytes });
+        } catch {
+          if (upCtrl.signal.aborted) break;
+          await new Promise((r) => setTimeout(r, 200));
         }
-        const chunkSec = Math.max(0.12, (performance.now() - t0) / 1000);
-        const instMbps = (chunkBytes * 8) / (chunkSec * 1_000_000);
-        uploadedBytes += chunkBytes;
-        emaUpMbps = emaUpMbps === 0 ? instMbps : emaUpMbps * 0.72 + instMbps * 0.28;
-        uploadMbps = Number(emaUpMbps.toFixed(2));
-        if (performance.now() - upStart < upDurationMs - 200) {
-          await new Promise((r) => setTimeout(r, 150));
-        }
-      } catch {
-        await new Promise((r) => setTimeout(r, 250));
       }
-    }
+    };
 
-    completed = true;
+    await Promise.all(Array.from({ length: UL_STREAMS }, () => runUlWorker()));
+
+    clearTimeout(upCapTimer);
     clearInterval(upTicker);
-    if (emaUpMbps > 0) {
+    const upTotalMs = performance.now() - upStart;
+    const steadyUpSec = (upTotalMs - UL_WARMUP_MS) / 1000;
+    if (steadyUpBytes > 0 && steadyUpSec >= 2) {
+      uploadMbps = Number(((steadyUpBytes * 8) / (steadyUpSec * 1_000_000)).toFixed(2));
+    } else if (emaUpMbps > 0) {
       uploadMbps = Number(emaUpMbps.toFixed(2));
     } else if (uploadedBytes > 0) {
-      const upElapsed = Math.max(0.3, (performance.now() - upStart) / 1000);
+      const upElapsed = Math.max(0.3, upTotalMs / 1000);
       uploadMbps = Number(((uploadedBytes * 8) / (upElapsed * 1_000_000)).toFixed(2));
     }
     emit('upload', uploadMbps, 98);
