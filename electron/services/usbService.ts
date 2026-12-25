@@ -29,6 +29,8 @@ export interface IsoCopyProgress {
   copiedBytes: number;
   totalBytes: number;
   status: 'copying' | 'paused' | 'done' | 'error' | 'cancelled';
+  phase?: 'download' | 'usb-write';
+  targetLabel?: string;
   speedBytesPerSec?: number;
   elapsedSeconds?: number;
   etaSeconds?: number;
@@ -336,7 +338,7 @@ export async function copyIsoToUsb(
   const track = createSpeedTracker(totalBytes);
 
   try {
-    onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes, status: 'copying', elapsedSeconds: 0 });
+    onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes, status: 'copying', phase: 'usb-write', targetLabel: cleanLetter, elapsedSeconds: 0 });
     await new Promise<void>((resolve, reject) => {
       const read = fs.createReadStream(isoPath, { highWaterMark: CHUNK_SIZE });
       const write = fs.createWriteStream(destPath);
@@ -352,7 +354,7 @@ export async function copyIsoToUsb(
           lastEmit = now;
           const pct = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
           const stats = track(copiedBytes);
-          onProgress({ fileName, percent: pct, copiedBytes, totalBytes, status: 'copying', ...stats });
+          onProgress({ fileName, percent: pct, copiedBytes, totalBytes, status: 'copying', phase: 'usb-write', targetLabel: cleanLetter, ...stats });
         }
       });
       read.on('error', reject);
@@ -364,16 +366,16 @@ export async function copyIsoToUsb(
       read.pipe(write);
     });
     const stats = track(totalBytes);
-    onProgress({ fileName, percent: 100, copiedBytes: totalBytes, totalBytes, status: 'done', ...stats });
+    onProgress({ fileName, percent: 100, copiedBytes: totalBytes, totalBytes, status: 'done', phase: 'usb-write', targetLabel: cleanLetter, ...stats });
     return { success: true, destPath };
   } catch (err) {
     if (ctrl.signal.aborted || (err as Error).message === 'ABORTED_BY_USER') {
       try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
-      onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'cancelled' });
+      onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'cancelled', phase: 'usb-write', targetLabel: cleanLetter });
       return { success: false, error: 'Kopyalama kullanıcı tarafından durduruldu.' };
     }
     const msg = (err as Error).message || 'ISO kopyalama başarısız.';
-    onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'error', error: msg });
+    onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'error', phase: 'usb-write', targetLabel: cleanLetter, error: msg });
     return { success: false, error: msg };
   } finally {
     if (activeIsoAbort === ctrl) activeIsoAbort = null;
@@ -1488,7 +1490,13 @@ function isAllowedDirectIsoUrl(rawUrl: string): boolean {
 }
 
 export async function downloadDirectIsoUrl(
-  opts: { url: string; fileName?: string; copyToUsbLetters?: string[]; maxSpeedMBps?: number },
+  opts: {
+    url: string;
+    fileName?: string;
+    copyToUsbLetters?: string[];
+    directToUsb?: boolean;
+    maxSpeedMBps?: number;
+  },
   onProgress: (ev: IsoCopyProgress) => void
 ): Promise<{ success: boolean; paused?: boolean; filePath?: string; copiedDrives?: string[]; error?: string }> {
   const ctrl = new AbortController();
@@ -1501,6 +1509,19 @@ export async function downloadDirectIsoUrl(
   let copiedBytes = 0;
   let totalBytes = 0;
 
+  const validLetters = Array.isArray(opts?.copyToUsbLetters)
+    ? Array.from(
+        new Set(
+          opts.copyToUsbLetters
+            .map((l) => String(l || '').trim().replace(/[\\/]+$/, '').toUpperCase())
+            .filter((l) => /^[A-Z]:$/.test(l) && fs.existsSync(`${l}\\`))
+        )
+      )
+    : [];
+  const writeDirectToFirstUsb = Boolean(opts?.directToUsb && validLetters.length > 0);
+  const targetLabel = writeDirectToFirstUsb ? validLetters[0] : 'İndirilenler';
+  const remainingUsbLetters = writeDirectToFirstUsb ? validLetters.slice(1) : validLetters;
+
   try {
     if (!opts?.url || !isAllowedDirectIsoUrl(opts.url)) {
       return { success: false, error: 'İndirme bağlantısı güvenilir alan adı listesinde değil.' };
@@ -1508,9 +1529,11 @@ export async function downloadDirectIsoUrl(
     const parsedUrl = new URL(opts.url);
     const rawName = opts.fileName || decodeURIComponent(path.basename(parsedUrl.pathname)) || 'system.iso';
     safeFileName = rawName.replace(/[<>:"/\\|?*]+/g, '_');
-    const downloadsDir = path.join(process.env.USERPROFILE || '', 'Downloads');
-    fs.mkdirSync(downloadsDir, { recursive: true });
-    destPath = path.join(downloadsDir, safeFileName);
+    const targetDir = writeDirectToFirstUsb
+      ? `${validLetters[0]}\\`
+      : path.join(process.env.USERPROFILE || '', 'Downloads');
+    fs.mkdirSync(targetDir, { recursive: true });
+    destPath = path.join(targetDir, safeFileName);
     partPath = `${destPath}.part`;
     statePath = `${destPath}.smpstate.json`;
 
@@ -1520,6 +1543,8 @@ export async function downloadDirectIsoUrl(
       copiedBytes: 0,
       totalBytes: 0,
       status: 'copying',
+      phase: 'download',
+      targetLabel,
       elapsedSeconds: 0,
     });
 
@@ -1649,6 +1674,8 @@ export async function downloadDirectIsoUrl(
                 copiedBytes,
                 totalBytes,
                 status: 'copying',
+                phase: 'download',
+                targetLabel,
                 ...stats,
               });
             }
@@ -1685,12 +1712,14 @@ export async function downloadDirectIsoUrl(
           copiedBytes: totalBytes,
           totalBytes,
           status: 'done',
+          phase: 'download',
+          targetLabel,
           ...finalStats,
         });
-        let copiedDrives: string[] = [];
-        if (Array.isArray(opts.copyToUsbLetters) && opts.copyToUsbLetters.length > 0) {
-          const cp = await copyIsoToMultipleUsbs(destPath, opts.copyToUsbLetters, onProgress);
-          copiedDrives = cp.copied;
+        let copiedDrives: string[] = writeDirectToFirstUsb ? [validLetters[0]] : [];
+        if (remainingUsbLetters.length > 0) {
+          const cp = await copyIsoToMultipleUsbs(destPath, remainingUsbLetters, onProgress);
+          copiedDrives = [...copiedDrives, ...cp.copied];
         } else {
           shell.showItemInFolder(destPath);
         }
@@ -1764,13 +1793,15 @@ export async function downloadDirectIsoUrl(
       copiedBytes: totalBytes || copiedBytes,
       totalBytes: totalBytes || copiedBytes,
       status: 'done',
+      phase: 'download',
+      targetLabel,
       ...finalStats,
     });
 
-    let copiedDrives: string[] = [];
-    if (Array.isArray(opts.copyToUsbLetters) && opts.copyToUsbLetters.length > 0) {
-      const cp = await copyIsoToMultipleUsbs(destPath, opts.copyToUsbLetters, onProgress);
-      copiedDrives = cp.copied;
+    let copiedDrives: string[] = writeDirectToFirstUsb ? [validLetters[0]] : [];
+    if (remainingUsbLetters.length > 0) {
+      const cp = await copyIsoToMultipleUsbs(destPath, remainingUsbLetters, onProgress);
+      copiedDrives = [...copiedDrives, ...cp.copied];
     } else {
       shell.showItemInFolder(destPath);
     }

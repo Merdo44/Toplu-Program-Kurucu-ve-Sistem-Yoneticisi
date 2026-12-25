@@ -1,11 +1,11 @@
-# 🚀 System Manager Pro v5.6.3
+# 🚀 System Manager Pro v5.6.4
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v5.6.3-3b82f6?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/sürüm-v5.6.4-3b82f6?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />

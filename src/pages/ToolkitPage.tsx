@@ -174,6 +174,7 @@ export const ToolkitPage: React.FC = () => {
   const [loadingOtherIsos, setLoadingOtherIsos] = useState(false);
   const [downloadingMsTool, setDownloadingMsTool] = useState(false);
   const [isoArchFilter, setIsoArchFilter] = useState<'x64' | 'x86' | 'ARM64' | 'all'>('x64');
+  const [directToUsb, setDirectToUsb] = useState(true);
 
   const OS_DOWNLOAD_META: Record<
     Exclude<UnifiedOsChoice, 'win11' | 'win10'>,
@@ -334,21 +335,26 @@ export const ToolkitPage: React.FC = () => {
       pushToast('Sürüm seçin', 'warning', 'Önce indirilecek bir ISO sürümü seçin.');
       return;
     }
-    const copyLetters = autoCopyToUsb
-      ? usbDrives.filter((d) => selectedDisks.has(d.diskNumber)).flatMap((d) => d.driveLetters)
-      : [];
+    const selectedLetters = usbDrives
+      .filter((d) => selectedDisks.has(d.diskNumber))
+      .flatMap((d) => d.driveLetters);
+    const useDirect = directToUsb && selectedLetters.length > 0;
+    const copyLetters = useDirect || autoCopyToUsb ? selectedLetters : [];
     setDownloadingOs(true);
     setIsoProgress({
-      fileName: `${picked.label} indiriliyor...`,
+      fileName: picked.label,
       percent: 0,
       copiedBytes: 0,
       totalBytes: 0,
       status: 'copying',
+      phase: 'download',
+      targetLabel: useDirect ? selectedLetters[0] : 'İndirilenler',
     });
     try {
       const res = await window.smp.usb.downloadDirectIsoUrl({
         url: picked.downloadUrl,
         copyToUsbLetters: copyLetters,
+        directToUsb: useDirect,
         maxSpeedMBps: settings.isoSpeedLimitMBps || 0,
       });
       if (res.success) {
@@ -1416,15 +1422,33 @@ export const ToolkitPage: React.FC = () => {
                   </p>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoCopyToUsb}
-                    onChange={(e) => setAutoCopyToUsb(e.target.checked)}
-                    className="accent-emerald-500"
-                  />
-                  <span>İndirdikten sonra seçili Ventoy USB belleklerine otomatik kopyala</span>
-                </label>
+                <div className="space-y-1.5">
+                  <label className="flex items-center gap-2 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={directToUsb}
+                      onChange={(e) => setDirectToUsb(e.target.checked)}
+                      className="accent-cyan-500"
+                    />
+                    <span>
+                      Doğrudan seçili USB belleğe indir{' '}
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        (İndirilenler&apos;de yer kaplamaz, tekrar kopyalama yapmaz)
+                      </span>
+                    </span>
+                  </label>
+                  {!directToUsb && (
+                    <label className="flex items-center gap-2 text-xs cursor-pointer pl-5">
+                      <input
+                        type="checkbox"
+                        checked={autoCopyToUsb}
+                        onChange={(e) => setAutoCopyToUsb(e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                      <span>İndirdikten sonra seçili Ventoy USB belleklerine otomatik kopyala</span>
+                    </label>
+                  )}
+                </div>
               </div>
 
               <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
@@ -1491,9 +1515,13 @@ export const ToolkitPage: React.FC = () => {
               </button>
             </div>
 
-            {isoProgress && (
+            {isoProgress && (() => {
+              const isUsbWrite = isoProgress.phase === 'usb-write';
+              const isDirectDrive =
+                !isUsbWrite && Boolean(isoProgress.targetLabel && /^[A-Z]:$/i.test(isoProgress.targetLabel));
+              return (
               <div
-                className={`rounded-xl border p-3 space-y-2 ${
+                className={`rounded-xl border p-3.5 space-y-2.5 ${
                   isoProgress.status === 'cancelled'
                     ? 'border-amber-500/40 bg-amber-500/[0.06]'
                     : isoProgress.status === 'paused'
@@ -1502,9 +1530,36 @@ export const ToolkitPage: React.FC = () => {
                         ? 'border-rose-500/40 bg-rose-500/[0.06]'
                         : isoProgress.status === 'done'
                           ? 'border-emerald-500/40 bg-emerald-500/[0.06]'
-                          : 'border-white/10 bg-white/[0.03]'
+                          : isUsbWrite
+                            ? 'border-violet-500/45 bg-violet-500/[0.08]'
+                            : 'border-cyan-500/30 bg-cyan-500/[0.04]'
                 }`}
               >
+                <div className="flex flex-wrap items-center gap-2">
+                  {isUsbWrite ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400">
+                        <CheckCircle2 className="w-3 h-3" />
+                        1. Aşama · İndirme Tamamlandı
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-violet-500/20 border border-violet-500/45 text-violet-300">
+                        <Usb className="w-3 h-3" />
+                        2. Aşama · USB Belleğe Yazılıyor {isoProgress.targetLabel ? `(${isoProgress.targetLabel})` : ''}
+                      </span>
+                    </>
+                  ) : isDirectDrive ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-500/45 text-cyan-300">
+                      <Usb className="w-3 h-3" />
+                      Doğrudan USB Belleğe İndiriliyor ({isoProgress.targetLabel})
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/20 border border-blue-500/40 text-blue-300">
+                      <Download className="w-3 h-3" />
+                      1. Aşama · İnternetten İndiriliyor
+                    </span>
+                  )}
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
                   <span className="truncate font-semibold max-w-[50%]">
                     {isoProgress.fileName}
@@ -1526,7 +1581,7 @@ export const ToolkitPage: React.FC = () => {
                     </span>
 
                     {isoProgress.status === 'copying' && (isoProgress.speedBytesPerSec ?? 0) > 0 && (
-                      <span className="text-cyan-400 font-semibold">
+                      <span className={`${isUsbWrite ? 'text-violet-300' : 'text-cyan-400'} font-semibold`}>
                         {formatBytes(isoProgress.speedBytesPerSec || 0)}/sn
                       </span>
                     )}
@@ -1547,21 +1602,23 @@ export const ToolkitPage: React.FC = () => {
 
                     {isoProgress.status === 'copying' ? (
                       <>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await window.smp?.usb?.pauseIsoDownload();
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-sans font-semibold flex items-center gap-1 transition"
-                        >
-                          <Pause className="w-2.5 h-2.5 fill-current" />
-                          Duraklat
-                        </button>
+                        {!isUsbWrite && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await window.smp?.usb?.pauseIsoDownload();
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-sans font-semibold flex items-center gap-1 transition"
+                          >
+                            <Pause className="w-2.5 h-2.5 fill-current" />
+                            Duraklat
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={async () => {
                             await window.smp?.usb?.cancelIsoDownload();
-                            pushToast('İndirme iptal ediliyor...', 'info');
+                            pushToast(isUsbWrite ? 'Yazma iptal ediliyor...' : 'İndirme iptal ediliyor...', 'info');
                           }}
                           className="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-sans font-semibold flex items-center gap-1 transition"
                         >
@@ -1613,7 +1670,9 @@ export const ToolkitPage: React.FC = () => {
                           ? 'bg-blue-500'
                           : isoProgress.status === 'error'
                             ? 'bg-rose-500'
-                            : 'bg-gradient-to-r from-emerald-400 to-cyan-500'
+                            : isUsbWrite
+                              ? 'bg-gradient-to-r from-violet-400 to-fuchsia-500'
+                              : 'bg-gradient-to-r from-emerald-400 to-cyan-500'
                     }`}
                     style={{
                       width: `${isoProgress.status === 'error' || isoProgress.status === 'cancelled' ? 100 : isoProgress.percent}%`,
@@ -1621,7 +1680,8 @@ export const ToolkitPage: React.FC = () => {
                   />
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       )}

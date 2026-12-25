@@ -765,6 +765,8 @@ export interface IsoCopyProgress {
   copiedBytes: number;
   totalBytes: number;
   status: 'copying' | 'paused' | 'done' | 'error' | 'cancelled';
+  phase?: 'download' | 'usb-write';
+  targetLabel?: string;
   speedBytesPerSec?: number;
   elapsedSeconds?: number;
   etaSeconds?: number;
@@ -1040,6 +1042,7 @@ declare global {
           url: string;
           fileName?: string;
           copyToUsbLetters?: string[];
+          directToUsb?: boolean;
           maxSpeedMBps?: number;
         }) => Promise<{
           success: boolean;

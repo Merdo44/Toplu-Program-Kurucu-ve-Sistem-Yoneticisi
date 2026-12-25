@@ -789,7 +789,7 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle(
     'usb:downloadDirectIsoUrl',
-    (_e, opts: { url: string; fileName?: string; copyToUsbLetters?: string[]; maxSpeedMBps?: number }) =>
+    (_e, opts: { url: string; fileName?: string; copyToUsbLetters?: string[]; directToUsb?: boolean; maxSpeedMBps?: number }) =>
       downloadDirectIsoUrl(opts, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
   ipcMain.handle('usb:pickIso', async () => {
