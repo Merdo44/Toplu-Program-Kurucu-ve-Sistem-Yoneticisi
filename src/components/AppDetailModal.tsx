@@ -30,11 +30,22 @@ export const AppDetailModal: React.FC = () => {
     }
     const targetId = app.normalId || app.wingetId;
     if (!targetId) return;
+    let cancelled = false;
     setLoadingVersions(true);
     window.smp.winget
       .versions(targetId)
-      .then((list) => setVersions(list || []))
-      .finally(() => setLoadingVersions(false));
+      .then((list) => {
+        if (!cancelled) setVersions(list || []);
+      })
+      .catch(() => {
+        if (!cancelled) setVersions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVersions(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [app]);
 
   const logoSrc = app ? resolveLogoSrc(app) : null;
@@ -83,7 +94,7 @@ export const AppDetailModal: React.FC = () => {
                   {app.publisher || 'Resmi Yayıncı'} · {CATEGORY_LABELS[app.category]}
                 </p>
                 <p className="text-[11px] font-mono text-[var(--text-muted)] mt-1">
-                  {app.wingetId}
+                  {app.wingetId || (app.officialUrl ? 'Resmi Web / Portal' : '')}
                 </p>
               </div>
               <button

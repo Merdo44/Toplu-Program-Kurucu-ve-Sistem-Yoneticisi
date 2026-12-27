@@ -112,6 +112,7 @@ import {
   openMicrosoftMct,
   openVentoyJson,
   pauseIsoDownload,
+  resumeIsoCopy,
   listUsbIsos,
   loadVentoyPreset,
   readVentoyConfig,
@@ -140,6 +141,17 @@ import {
   runProgramUninstall,
   scanProgramLeftovers,
 } from './services/uninstallerService';
+import {
+  getWirelessBatterySettings,
+  getWirelessBatteryState,
+  installOrUpdateBatteryHub,
+  openBatteryHubDeviceReport,
+  saveWirelessBatterySettings,
+  setWirelessBatteryAutoStart,
+  startWirelessBatteryTaskbar,
+  stopWirelessBatteryTaskbar,
+  WirelessBatterySettings,
+} from './services/wirelessBatteryService';
 
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -171,6 +183,7 @@ protocol.registerSchemesAsPrivileged([
 
 interface UserSettings {
   theme: 'dark' | 'light';
+  uiStyle?: 'minimal' | 'classic';
   defaultSource: 'winget' | 'msstore';
   defaultArch: '' | 'x64' | 'x86' | 'arm64';
   createDesktopShortcut: boolean;
@@ -190,6 +203,7 @@ interface UserSettings {
 
 const DEFAULT_SETTINGS: UserSettings = {
   theme: 'dark',
+  uiStyle: 'minimal',
   defaultSource: 'winget',
   defaultArch: RUNNING_ARCH,
   createDesktopShortcut: true,
@@ -798,6 +812,7 @@ function registerIpcHandlers(): void {
     downloadWindowsOfficialTool(osVersion, (ev) => mainWindow?.webContents.send('usb:isoProgress', ev))
   );
   ipcMain.handle('usb:pauseIsoDownload', () => pauseIsoDownload());
+  ipcMain.handle('usb:resumeIsoCopy', () => resumeIsoCopy());
   ipcMain.handle('usb:cancelIsoDownload', () => cancelIsoDownload());
   ipcMain.handle('usb:copyIsoMulti', (_e, isoPath: string, targetDriveLetters: string[]) =>
     copyIsoToMultipleUsbs(isoPath, targetDriveLetters, (ev) =>
@@ -933,6 +948,22 @@ function registerIpcHandlers(): void {
     });
     return result;
   });
+
+  // Wireless Device Battery Monitor (BatteryHub companion engine)
+  ipcMain.handle('battery:state', (_e, forceRefresh?: boolean) =>
+    getWirelessBatteryState(Boolean(forceRefresh))
+  );
+  ipcMain.handle('battery:install', () => installOrUpdateBatteryHub());
+  ipcMain.handle('battery:startTaskbar', () => startWirelessBatteryTaskbar());
+  ipcMain.handle('battery:stopTaskbar', () => stopWirelessBatteryTaskbar());
+  ipcMain.handle('battery:setAutoStart', (_e, enabled: boolean) =>
+    setWirelessBatteryAutoStart(Boolean(enabled))
+  );
+  ipcMain.handle('battery:reportDevice', () => openBatteryHubDeviceReport());
+  ipcMain.handle('battery:getSettings', () => getWirelessBatterySettings());
+  ipcMain.handle('battery:saveSettings', (_e, patch: Partial<WirelessBatterySettings>) =>
+    saveWirelessBatterySettings(patch)
+  );
 }
 
 function setupSystemTray(): void {

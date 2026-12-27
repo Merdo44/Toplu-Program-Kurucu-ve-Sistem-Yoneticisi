@@ -20,6 +20,7 @@ import {
 import { DriverEntry, DriverUpdateReport } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
+import { CustomCheckbox } from '../components/CustomCheckbox';
 import { SkeletonLoader } from '../components/SkeletonLoader';
 
 type SortKey =
@@ -367,6 +368,7 @@ export const DriversPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
+            data-sel-btn=""
             onClick={handleBackupDrivers}
             disabled={backingUp || restoring}
             className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
@@ -498,8 +500,7 @@ export const DriversPage: React.FC = () => {
                         : 'bg-white/5 border-[var(--border-subtle)] hover:bg-white/10'
                     }`}
                   >
-                    <input
-                      type="checkbox"
+                    <CustomCheckbox
                       checked={checked}
                       onChange={() => {
                         const next = new Set(selectedUpdateIds);
@@ -507,6 +508,7 @@ export const DriversPage: React.FC = () => {
                         else next.add(upd.id);
                         setSelectedUpdateIds(next);
                       }}
+                      tone="cyan"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold truncate">{upd.title}</div>
@@ -549,21 +551,21 @@ export const DriversPage: React.FC = () => {
 
       {/* Search + Class Filter */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[240px] flex items-center gap-2.5 px-3.5 rounded-xl glass-card focus-within:ring-2 focus-within:ring-blue-500/50">
-          <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+        <div className="flex-1 min-w-[240px] h-9 flex items-center gap-2 px-3 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] focus-within:border-[var(--sel-border)] transition">
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-70 shrink-0" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             spellCheck={false}
             placeholder="Cihaz, üretici veya INF ara..."
-            className="w-full bg-transparent py-2.5 text-sm outline-none caret-blue-400"
+            className="w-full bg-transparent py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               title="Aramayı temizle"
-              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
+              className="p-0.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -572,7 +574,7 @@ export const DriversPage: React.FC = () => {
         <select
           value={classFilter}
           onChange={(e) => setClassFilter(e.target.value)}
-          className="px-3.5 py-2.5 rounded-xl glass-card bg-slate-900/70 text-xs outline-none"
+          className="h-9 px-3 rounded-xl glass-card text-xs outline-none"
         >
           {classes.map((c) => (
             <option key={c} value={c}>
@@ -592,14 +594,11 @@ export const DriversPage: React.FC = () => {
               key={val}
               type="button"
               onClick={() => setSignedFilter(val)}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+              data-sel-active={signedFilter === val ? '1' : '0'}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
                 signedFilter === val
-                  ? val === 'UNSIGNED'
-                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/35'
-                    : val === 'SIGNED'
-                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35'
-                    : 'bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/35'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5 border border-transparent'
+                  ? 'bg-[var(--sel-bg)] text-[var(--sel-fg)] border-[var(--sel-border)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5 border-transparent'
               }`}
             >
               {label}
@@ -622,7 +621,7 @@ export const DriversPage: React.FC = () => {
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-200/90 dark:bg-slate-900/85 backdrop-blur-md text-slate-700 dark:text-slate-300 border-b border-[var(--border-subtle)] select-none">
+              <thead className="sticky top-0 bg-[#ece7dc] dark:bg-[#14161A] text-[var(--text-secondary)] border-b border-[var(--border-subtle)] dark:border-[#272A30] select-none">
                 <tr>
                   <th
                     onClick={() => handleSort('deviceName')}

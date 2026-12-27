@@ -22,6 +22,8 @@ export interface InstalledProgram {
   exePath: string;
   estimatedSizeKb: number;
   registryKey: string;
+  installedAtMs?: number;
+  installDate?: string;
 }
 
 export interface LeftoverItem {
@@ -190,6 +192,53 @@ async function runWithConcurrency<T>(
   await Promise.all(workers);
 }
 
+function parseInstallDateMs(raw?: string): number {
+  const s = (raw || '').trim();
+  if (!s) return 0;
+  const maxYear = new Date().getFullYear() + 1;
+  const build = (y: number, m: number, d: number) => {
+    if (y < 1995 || y > maxYear || m < 1 || m > 12 || d < 1 || d > 31) return 0;
+    const dt = new Date(y, m - 1, d);
+    if (Number.isNaN(dt.getTime())) return 0;
+    return dt.getTime();
+  };
+
+  let m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (m) return build(Number(m[1]), Number(m[2]), Number(m[3]));
+
+  m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (m) return build(Number(m[1]), Number(m[2]), Number(m[3]));
+
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    const y = Number(m[3]);
+    return b > 12 ? build(y, a, b) : build(y, b, a);
+  }
+
+  return 0;
+}
+
+function formatInstallDate(ms: number): string {
+  if (!ms || ms <= 0) return '';
+  const dt = new Date(ms);
+  if (Number.isNaN(dt.getTime())) return '';
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  return `${dd}.${mm}.${dt.getFullYear()}`;
+}
+
+function isSameCalendarDay(aMs: number, bMs: number): boolean {
+  const a = new Date(aMs);
+  const b = new Date(bMs);
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
 export async function getInstalledPrograms(): Promise<InstalledProgram[]> {
   const script = `
     $paths = @(
@@ -212,6 +261,7 @@ export async function getInstalledPrograms(): Promise<InstalledProgram[]> {
           exePath = ''
           estimatedSizeKb = if ($_.EstimatedSize) { [int64]$_.EstimatedSize } else { 0 }
           registryKey = [string]$_.PSPath
+          installDateRaw = [string]$_.InstallDate
         }
       } | Sort-Object displayName -Unique
 
@@ -280,6 +330,39 @@ export async function getInstalledPrograms(): Promise<InstalledProgram[]> {
         if (!prog.displayIcon) prog.displayIcon = hit;
       }
     }
+
+    const withRaw = prog as InstalledProgram & { installDateRaw?: string };
+    const regMs = parseInstallDateMs(withRaw.installDateRaw);
+    delete withRaw.installDateRaw;
+
+    let fsMs = 0;
+    const maxAllowedMs = Date.now() + 86400000;
+    const tsCandidates = [
+      prog.exePath || '',
+      inferInstallDir(prog.installLocation || '', prog.uninstallString || '', prog.displayIcon || ''),
+    ].filter(Boolean);
+    for (const target of tsCandidates) {
+      try {
+        if (!fs.existsSync(target)) continue;
+        const st = fs.statSync(target);
+        const candidate = Math.max(st.birthtimeMs || 0, st.mtimeMs || 0);
+        if (candidate > 0 && candidate <= maxAllowedMs && new Date(candidate).getFullYear() >= 1995) {
+          fsMs = candidate;
+          break;
+        }
+      } catch {}
+    }
+
+    let installedAtMs = 0;
+    if (regMs > 0 && fsMs > 0 && isSameCalendarDay(regMs, fsMs)) {
+      installedAtMs = fsMs;
+    } else if (regMs > 0) {
+      installedAtMs = regMs;
+    } else if (fsMs > 0) {
+      installedAtMs = fsMs;
+    }
+    prog.installedAtMs = installedAtMs;
+    prog.installDate = formatInstallDate(installedAtMs);
   }
 
   // Compute missing folder sizes using fast junction-safe robocopy (including inferred dirs)
@@ -297,6 +380,12 @@ export async function getInstalledPrograms(): Promise<InstalledProgram[]> {
     if (bytes > 0) {
       prog.estimatedSizeKb = Math.round(bytes / 1024);
     }
+  });
+
+  programs.sort((a, b) => {
+    const diff = (b.installedAtMs || 0) - (a.installedAtMs || 0);
+    if (diff !== 0) return diff;
+    return (a.displayName || '').localeCompare(b.displayName || '', 'tr');
   });
 
   return programs;
@@ -474,7 +563,7 @@ export async function runProgramUninstall(program: InstalledProgram): Promise<{ 
   const script = `
     $cmd = '${escapePsString(cmd)}'
     try {
-      $proc = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $cmd -Wait -PassThru -ErrorAction Stop
+      $proc = Start-Process -FilePath 'cmd.exe' -ArgumentList '/d', '/s', '/c', ('"' + $cmd + '"') -Wait -PassThru -ErrorAction Stop
       Write-Output "EXIT:$($proc.ExitCode)"
     } catch {
       Write-Output "ERR:$($_.Exception.Message)"
@@ -482,7 +571,7 @@ export async function runProgramUninstall(program: InstalledProgram): Promise<{ 
   `;
 
   const res = await runPowerShell(script, { timeoutMs: 300000 });
-  const m = res.stdout.match(/EXIT:(\d+)/);
+  const m = res.stdout.match(/EXIT:(-?\d+)/);
   if (m && (m[1] === '0' || m[1] === '3010')) {
     return { success: true, message: `${program.displayName} kaldırıldı.` };
   }

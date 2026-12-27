@@ -183,6 +183,7 @@ const api = {
     downloadWindowsTool: (osVersion: 'win11' | 'win10') =>
       ipcRenderer.invoke('usb:downloadWindowsTool', osVersion),
     pauseIsoDownload: () => ipcRenderer.invoke('usb:pauseIsoDownload'),
+    resumeIsoCopy: () => ipcRenderer.invoke('usb:resumeIsoCopy'),
     cancelIsoDownload: () => ipcRenderer.invoke('usb:cancelIsoDownload'),
     onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, ev: { percent: number; status: string }) => cb(ev);
@@ -231,6 +232,16 @@ const api = {
       ipcRenderer.invoke('toolkit:createFullBackup', includeDrivers, installedAppIds),
     restoreFullBackup: () => ipcRenderer.invoke('toolkit:restoreFullBackup'),
     runMaintenance: () => ipcRenderer.invoke('toolkit:runMaintenance'),
+  },
+  battery: {
+    state: (forceRefresh?: boolean) => ipcRenderer.invoke('battery:state', Boolean(forceRefresh)),
+    install: () => ipcRenderer.invoke('battery:install'),
+    startTaskbar: () => ipcRenderer.invoke('battery:startTaskbar'),
+    stopTaskbar: () => ipcRenderer.invoke('battery:stopTaskbar'),
+    setAutoStart: (enabled: boolean) => ipcRenderer.invoke('battery:setAutoStart', Boolean(enabled)),
+    reportDevice: () => ipcRenderer.invoke('battery:reportDevice'),
+    getSettings: () => ipcRenderer.invoke('battery:getSettings'),
+    saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke('battery:saveSettings', patch),
   },
 };
 

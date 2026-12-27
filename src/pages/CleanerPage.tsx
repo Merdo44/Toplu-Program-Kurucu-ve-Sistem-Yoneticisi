@@ -20,6 +20,7 @@ import {
 import { CleanerScanReport, LargeFileCategory, LargeFileEntry, TreemapNode } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
+import { InfoHint } from '../components/InfoHint';
 
 const TREEMAP_COLORS = [
   'from-blue-600/80 to-indigo-700/80 border-blue-400/40',
@@ -58,7 +59,8 @@ const CATEGORY_BADGE_MAP: Record<LargeFileCategory, { label: string; cls: string
 };
 
 export const CleanerPage: React.FC = () => {
-  const { pushToast, telemetry, setPageActivity } = useApp();
+  const { pushToast, telemetry, setPageActivity, settings } = useApp();
+  const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
   const availableDrives = useMemo(() => {
     const list = (telemetry?.disks || [])
       .map((d) => (d.drive || '').trim().toUpperCase().replace(/[\\/]+$/, ''))
@@ -71,6 +73,7 @@ export const CleanerPage: React.FC = () => {
   const [scanning, setScanning] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [lastFreed, setLastFreed] = useState<number | null>(null);
+  const [lastCleanError, setLastCleanError] = useState<string | null>(null);
   const [largeFiles, setLargeFiles] = useState<LargeFileEntry[]>([]);
   const [largeMinMb, setLargeMinMb] = useState<number>(100);
   const [largeQuery, setLargeQuery] = useState('');
@@ -234,6 +237,7 @@ export const CleanerPage: React.FC = () => {
     setScanning(true);
     setPageActivity('cleaner', { status: 'running' });
     setLastFreed(null);
+    setLastCleanError(null);
     try {
       const res = await window.smp.cleaner.scan();
       applyReport(res, true);
@@ -251,15 +255,23 @@ export const CleanerPage: React.FC = () => {
   const handleClean = async () => {
     if (!window.smp || selectedIds.size === 0) return;
     setCleaning(true);
+    setLastFreed(null);
+    setLastCleanError(null);
     setPageActivity('cleaner', { status: 'running' });
     try {
       const res = await window.smp.cleaner.clean(Array.from(selectedIds));
-      setLastFreed(res?.freedBytes ?? 0);
+      const freed = res?.freedBytes ?? 0;
+      setLastFreed(freed);
+      setReport(null);
+      setSelectedIds(new Set());
       setPageActivity('cleaner', { status: 'done' });
-      pushToast('Temizlik tamamlandı', 'success', `${formatBytes(res?.freedBytes ?? 0)} alan açıldı.`);
-      const rescanned = await window.smp.cleaner.scan();
-      setReport(rescanned);
+      pushToast('Temizlik tamamlandı', 'success', `${formatBytes(freed)} alan açıldı.`);
     } catch {
+      setLastCleanError(
+        'Dosyalar temizlenirken bir hata oluştu. Kullanımdaki veya korumalı dosyalar silinememiş olabilir.'
+      );
+      setReport(null);
+      setSelectedIds(new Set());
       setPageActivity('cleaner', { status: 'error' });
       pushToast('Temizlik başarısız', 'error', 'Dosyalar temizlenirken hata oluştu.');
     } finally {
@@ -306,14 +318,19 @@ export const CleanerPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-display font-bold tracking-tight">Disk Temizleyici</h1>
+          <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2">
+            <span>Disk Temizleyici</span>
+            {isMinimal && (
+              <InfoHint text="Tarayıcı önbelleği temizlenirken yalnızca geçici Cache dosyaları silinir; şifreleriniz, açık oturumlarınız, yer imleriniz ve arama geçmişiniz korunur." />
+            )}
+          </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             Win-Forge tarzı güvenli analiz: Temp dosyaları, önbellekler, Windows Update kalıntıları ve C:\ klasör dağılımı.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          {(safeCategories.length > 0 || scanning) && (
+          {safeCategories.length > 0 && (
             <button
               onClick={handleScan}
               disabled={scanning || cleaning}
@@ -359,6 +376,23 @@ export const CleanerPage: React.FC = () => {
         </motion.div>
       )}
 
+      {/* Clean error banner */}
+      {lastCleanError && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="glass-card rounded-2xl p-4 border-rose-500/35 bg-rose-500/10 flex items-center gap-3"
+        >
+          <AlertTriangle className="w-6 h-6 text-rose-400 shrink-0" />
+          <div>
+            <div className="text-sm font-semibold text-rose-700 dark:text-rose-300">
+              Temizlik işlemi başarısız oldu
+            </div>
+            <div className="text-xs text-[var(--text-secondary)]">{lastCleanError}</div>
+          </div>
+        </motion.div>
+      )}
+
       {/* Windows Update active warning banner */}
       {wuActiveWarning && (
         <motion.div
@@ -379,34 +413,49 @@ export const CleanerPage: React.FC = () => {
       )}
 
       {/* Browser cache safety note */}
-      <div className="glass-card rounded-2xl px-4 py-3 border border-cyan-500/25 bg-cyan-500/5 flex items-start gap-2.5">
-        <Info className="w-4 h-4 text-cyan-700 dark:text-cyan-300 shrink-0 mt-0.5" />
-        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-          Tarayıcı önbelleği temizlenirken yalnızca geçici Cache dosyaları silinir; şifreleriniz, açık oturumlarınız, yer imleriniz ve arama geçmişiniz korunur.
-        </p>
-      </div>
+      {!isMinimal && (
+        <div className="glass-card rounded-2xl px-4 py-3 border border-cyan-500/25 bg-cyan-500/5 flex items-start gap-2.5">
+          <Info className="w-4 h-4 text-cyan-700 dark:text-cyan-300 shrink-0 mt-0.5" />
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            Tarayıcı önbelleği temizlenirken yalnızca geçici Cache dosyaları silinir; şifreleriniz, açık oturumlarınız, yer imleriniz ve arama geçmişiniz korunur.
+          </p>
+        </div>
+      )}
 
-      {safeCategories.length === 0 && !scanning ? (
+      {safeCategories.length === 0 ? (
         <div className="glass-card rounded-2xl p-14 flex flex-col items-center justify-center text-center gap-4">
           <div className="w-16 h-16 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shadow-[0_0_28px_-6px_rgba(6,182,212,0.55)]">
-            <Sparkles className="w-8 h-8 text-cyan-400" />
+            {scanning ? (
+              <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
+            ) : (
+              <Sparkles className="w-8 h-8 text-cyan-400" />
+            )}
           </div>
           <div className="space-y-1.5">
-            <h3 className="font-display text-lg font-semibold">Temizlenecek alanları keşfedin</h3>
+            <h3 className="font-display text-lg font-semibold">
+              {scanning ? 'Sistem analiz ediliyor...' : 'Temizlenecek alanları keşfedin'}
+            </h3>
             <p className="text-xs text-[var(--text-muted)] max-w-md leading-relaxed">
-              Gereksiz dosyaları, tarayıcı önbelleklerini ve C:\ üzerindeki en büyük klasörleri
-              güvenle ölçmek için aşağıdaki <strong>Analiz Et</strong> butonuna tıklayın.
+              {scanning ? (
+                <>Gereksiz dosyalar, tarayıcı önbellekleri ve C:\ üzerindeki en büyük klasörler taranıyor...</>
+              ) : (
+                <>
+                  Gereksiz dosyaları, tarayıcı önbelleklerini ve C:\ üzerindeki en büyük klasörleri
+                  güvenle ölçmek için aşağıdaki <strong>Analiz Et</strong> butonuna tıklayın.
+                </>
+              )}
             </p>
           </div>
           <motion.button
-            whileHover={{ scale: 1.03, y: -1 }}
-            whileTap={{ scale: 0.97 }}
+            whileHover={scanning ? undefined : { scale: 1.03, y: -1 }}
+            whileTap={scanning ? undefined : { scale: 0.97 }}
+            data-sel-btn=""
             onClick={handleScan}
             disabled={scanning || cleaning}
-            className="mt-1 px-7 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-600 hover:from-cyan-400 hover:via-blue-400 hover:to-indigo-500 text-white text-sm font-semibold flex items-center gap-2.5 shadow-[0_0_32px_-6px_rgba(6,182,212,0.7)] transition cursor-pointer disabled:opacity-50"
+            className="mt-1 px-7 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-600 hover:from-cyan-400 hover:via-blue-400 hover:to-indigo-500 text-white text-sm font-semibold flex items-center gap-2.5 shadow-[0_0_32px_-6px_rgba(6,182,212,0.7)] transition cursor-pointer disabled:opacity-75 disabled:cursor-wait"
           >
-            <Search className="w-4 h-4" />
-            Analiz Et
+            {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            {scanning ? 'Analiz Ediliyor...' : 'Analiz Et'}
           </motion.button>
         </div>
       ) : (
@@ -472,10 +521,12 @@ export const CleanerPage: React.FC = () => {
                       />
                       <span
                         aria-hidden="true"
-                        className={`w-[18px] h-[18px] rounded-[6px] flex items-center justify-center border transition-all duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-500/60 ${
+                        data-smp-checkbox=""
+                        data-checked={checked ? '1' : '0'}
+                        className={`w-[18px] h-[18px] rounded-[6px] flex items-center justify-center border transition-all duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--focus-ring)] ${
                           checked
-                            ? 'bg-gradient-to-br from-cyan-500 to-blue-600 border-cyan-400 text-white shadow-[0_0_10px_-2px_rgba(6,182,212,0.7)]'
-                            : 'border-[var(--border-strong)] bg-white/10 dark:bg-white/5 hover:border-cyan-500/50'
+                            ? 'bg-[var(--sel-solid)] border-[var(--sel-solid)] text-[var(--sel-solid-fg)]'
+                            : 'border-[var(--border-strong)] bg-white/10 dark:bg-white/5 hover:border-[var(--sel-border)]'
                         }`}
                       >
                         {checked && <Check className="w-3 h-3 stroke-[3]" />}
@@ -485,6 +536,7 @@ export const CleanerPage: React.FC = () => {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-sm font-semibold truncate">{cat.name}</span>
+                          {isMinimal && cat.description && <InfoHint text={cat.description} />}
                           <span
                             className={`text-[10px] px-2 py-0.5 rounded-full border shrink-0 font-medium ${
                               isSafe
@@ -499,7 +551,9 @@ export const CleanerPage: React.FC = () => {
                           {formatBytes(cat.bytes)}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{cat.description}</p>
+                      {!isMinimal && (
+                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{cat.description}</p>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -621,10 +675,10 @@ export const CleanerPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-display font-bold flex items-center gap-2">
-              <HardDrive className="w-4 h-4 text-rose-400" />
+              <HardDrive className="w-4 h-4 text-[var(--text-secondary)]" />
               <span>Büyük Dosyalar ({largeMinMb >= 1024 ? '1 GB+' : `${largeMinMb} MB+`})</span>
               {largeFiles.length > 0 && (
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 tabular-nums">
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/5 text-[var(--text-secondary)] border border-[var(--border-subtle)] tabular-nums">
                   {filteredLargeFiles.length} dosya · {formatBytes(totalLargeBytes)}
                 </span>
               )}
@@ -636,9 +690,9 @@ export const CleanerPage: React.FC = () => {
           <button
             onClick={() => handleScanLargeFiles()}
             disabled={scanningLarge}
-            className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-rose-500/40 disabled:opacity-50 transition"
+            className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
           >
-            {scanningLarge ? <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400" /> : <Search className="w-3.5 h-3.5" />}
+            {scanningLarge ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--text-primary)]" /> : <Search className="w-3.5 h-3.5" />}
             {scanningLarge ? 'Taranıyor...' : 'Büyük Dosyaları Tara'}
           </button>
         </div>
@@ -655,6 +709,7 @@ export const CleanerPage: React.FC = () => {
             ].map((opt) => (
               <button
                 key={opt.mb}
+                data-sel-active={largeMinMb === opt.mb ? '1' : '0'}
                 onClick={() => {
                   setLargeMinMb(opt.mb);
                   if (largeFiles.length > 0) handleScanLargeFiles(opt.mb);
@@ -662,8 +717,8 @@ export const CleanerPage: React.FC = () => {
                 disabled={scanningLarge}
                 className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
                   largeMinMb === opt.mb
-                    ? 'bg-rose-500/20 border-rose-500/40 text-rose-700 dark:text-rose-300'
-                    : 'glass-card text-[var(--text-secondary)] hover:border-rose-500/30'
+                    ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                    : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                 }`}
               >
                 {opt.label}
@@ -677,7 +732,7 @@ export const CleanerPage: React.FC = () => {
               onChange={(e) => setLargeQuery(e.target.value)}
               spellCheck={false}
               placeholder="Dosya veya klasör filtrele..."
-              className="glass-card px-3 py-1 rounded-lg text-xs outline-none w-52 focus:ring-2 focus:ring-rose-500/40"
+              className="glass-card px-3 py-1 rounded-lg text-xs outline-none w-52 focus:border-[var(--sel-border)]"
             />
           )}
         </div>
@@ -690,34 +745,31 @@ export const CleanerPage: React.FC = () => {
                 {
                   id: 'recommended' as LargeFileFilter,
                   label: `Gereksiz & Kurulum (Önerilen) · ${largeCategoryCounts.recommended}`,
-                  activeCls: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300',
                 },
                 {
                   id: 'media' as LargeFileFilter,
                   label: `Videolar & Medya · ${largeCategoryCounts.media}`,
-                  activeCls: 'bg-indigo-500/20 border-indigo-500/40 text-indigo-700 dark:text-indigo-300',
                 },
                 {
                   id: 'game' as LargeFileFilter,
                   label: `Oyun Dosyaları · ${largeCategoryCounts.game}`,
-                  activeCls: 'bg-rose-500/20 border-rose-500/40 text-rose-700 dark:text-rose-300',
                 },
                 {
                   id: 'all' as LargeFileFilter,
                   label: `Tümü · ${largeCategoryCounts.all}`,
-                  activeCls: 'bg-blue-500/20 border-blue-500/40 text-blue-700 dark:text-blue-300',
                 },
               ]).map((tab) => (
                 <button
                   key={tab.id}
+                  data-sel-active={largeFilter === tab.id ? '1' : '0'}
                   onClick={() => {
                     setLargeFilter(tab.id);
                     if (tab.id !== 'game') setSelectedGame('all');
                   }}
                   className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition ${
                     largeFilter === tab.id
-                      ? tab.activeCls
-                      : 'glass-card text-[var(--text-secondary)] hover:border-blue-500/30'
+                      ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                      : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   {tab.label}
@@ -731,7 +783,7 @@ export const CleanerPage: React.FC = () => {
                 <select
                   value={selectedGame}
                   onChange={(e) => setSelectedGame(e.target.value)}
-                  className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-medium outline-none focus:ring-2 focus:ring-rose-500/40 bg-transparent"
+                  className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-medium outline-none focus:border-[var(--sel-border)] bg-transparent"
                 >
                   <option value="all" className="bg-slate-900 text-white">
                     Tüm Oyunlar ({largeCategoryCounts.game})
@@ -745,11 +797,12 @@ export const CleanerPage: React.FC = () => {
                 {largeCategoryCounts.games.slice(0, 6).map(([gn, count]) => (
                   <button
                     key={gn}
+                    data-sel-active={selectedGame === gn ? '1' : '0'}
                     onClick={() => setSelectedGame(gn === selectedGame ? 'all' : gn)}
                     className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition ${
                       selectedGame === gn
-                        ? 'bg-rose-500/20 border-rose-500/40 text-rose-700 dark:text-rose-300'
-                        : 'glass-card text-[var(--text-secondary)] hover:border-rose-500/30'
+                        ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                        : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                     }`}
                   >
                     {gn} ({count})
@@ -841,7 +894,7 @@ export const CleanerPage: React.FC = () => {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 max-w-2xl">
             <h2 className="text-sm font-display font-bold flex items-center gap-2">
-              <HardDrive className="w-4 h-4 text-cyan-400" />
+              <HardDrive className="w-4 h-4 text-[var(--text-secondary)]" />
               <span>Görsel Disk Haritası (WizTree Treemap)</span>
             </h2>
             <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
@@ -858,7 +911,7 @@ export const CleanerPage: React.FC = () => {
                   Geri
                 </button>
               )}
-              <div className="inline-flex flex-wrap items-center gap-0.5 px-2 py-1 rounded-lg bg-white/[0.04] border border-[var(--border-subtle)] text-[11px] font-mono">
+              <div className="inline-flex flex-wrap items-center gap-0.5 px-2.5 py-1 rounded-lg bg-[var(--pill-active-bg)] border border-[var(--pill-active-border)] text-[var(--pill-active-fg)] text-[11px] font-mono">
                 {(() => {
                   const parts = treemapPath.replace(/[\\/]+$/, '').split(/[\\/]+/).filter(Boolean);
                   return parts.map((seg, idx) => {
@@ -867,15 +920,15 @@ export const CleanerPage: React.FC = () => {
                     const isLast = idx === parts.length - 1;
                     return (
                       <React.Fragment key={`${target}-${idx}`}>
-                        {idx > 0 && <ChevronRight className="w-3 h-3 text-[var(--text-muted)] shrink-0" />}
+                        {idx > 0 && <ChevronRight className="w-3 h-3 opacity-55 shrink-0" />}
                         <button
                           type="button"
                           disabled={scanningTreemap || isLast}
                           onClick={() => handleScanTreemap(target)}
                           className={`px-1 rounded transition ${
                             isLast
-                              ? 'text-[var(--text-primary)] font-semibold cursor-default'
-                              : 'text-[var(--text-secondary)] hover:text-cyan-400 hover:bg-white/5'
+                              ? 'text-[var(--pill-active-fg)] font-semibold cursor-default'
+                              : 'text-[var(--pill-active-fg)] opacity-75 hover:opacity-100 hover:underline'
                           }`}
                         >
                           {seg}
@@ -893,20 +946,24 @@ export const CleanerPage: React.FC = () => {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {availableDrives.map((drv) => (
-              <button
-                key={drv}
-                onClick={() => handleScanTreemap(drv)}
-                disabled={scanningTreemap}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border transition ${
-                  treemapPath.toUpperCase().startsWith(drv.slice(0, 2))
-                    ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
-                    : 'glass-card text-[var(--text-secondary)] hover:border-cyan-500/30'
-                }`}
-              >
-                {drv.slice(0, 2)}
-              </button>
-            ))}
+            {availableDrives.map((drv) => {
+              const isActive = treemapPath.toUpperCase().startsWith(drv.slice(0, 2));
+              return (
+                <button
+                  key={drv}
+                  data-sel-active={isActive ? '1' : '0'}
+                  onClick={() => handleScanTreemap(drv)}
+                  disabled={scanningTreemap}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border transition ${
+                    isActive
+                      ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                      : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  {drv.slice(0, 2)}
+                </button>
+              );
+            })}
             <button
               onClick={() => handleScanTreemap()}
               disabled={scanningTreemap}

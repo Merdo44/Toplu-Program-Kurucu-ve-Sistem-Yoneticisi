@@ -13,6 +13,7 @@ export interface UsbDriveInfo {
   partitionStyle: string;
   driveLetters: string[];
   hasVentoy: boolean;
+  ventoyVersion?: string;
   freeBytes: number;
   fileSystem?: string;
   partitionCount?: number;
@@ -43,8 +44,35 @@ export interface IsoCopyProgress {
   error?: string;
 }
 
+function ensureDirSync(dir: string): void {
+  const clean = String(dir || '').trim();
+  if (!clean || /^[A-Za-z]:\\?$/.test(clean)) return;
+  if (!fs.existsSync(clean)) {
+    fs.mkdirSync(clean, { recursive: true });
+  }
+}
+
+async function safeUnlinkWithRetry(filePath: string): Promise<void> {
+  if (!filePath || !fs.existsSync(filePath)) return;
+  for (let i = 0; i < 5; i++) {
+    try {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES') return;
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  }
+}
+
 let activeIsoAbort: AbortController | null = null;
 let activeIsoAbortMode: 'none' | 'pause' | 'cancel' = 'none';
+let activeCopyController: {
+  pause: () => boolean;
+  resume: () => boolean;
+  isPaused: () => boolean;
+} | null = null;
 let activeUsbOpCount = 0;
 
 export function isUsbOperationActive(): boolean {
@@ -115,6 +143,9 @@ function getActiveAbortMode(): 'none' | 'pause' | 'cancel' {
 }
 
 export function pauseIsoDownload(): boolean {
+  if (activeCopyController) {
+    return activeCopyController.pause();
+  }
   if (activeIsoAbort) {
     activeIsoAbortMode = 'pause';
     try {
@@ -125,7 +156,17 @@ export function pauseIsoDownload(): boolean {
   return false;
 }
 
+export function resumeIsoCopy(): boolean {
+  if (activeCopyController) {
+    return activeCopyController.resume();
+  }
+  return false;
+}
+
 export function cancelIsoDownload(): boolean {
+  if (activeCopyController) {
+    activeCopyController.resume();
+  }
   if (activeIsoAbort) {
     activeIsoAbortMode = 'cancel';
     try {
@@ -193,6 +234,7 @@ export async function listUsbDrives(): Promise<UsbDriveInfo[]> {
       $letters = @()
       $free = 0
       $hasVentoy = $false
+      $ventoyVer = ''
       $fs = ''
       $volLabel = ''
       foreach ($p in $parts) {
@@ -205,7 +247,16 @@ export async function listUsbDrives(): Promise<UsbDriveInfo[]> {
           }
           if ($vol) {
             if (-not $isVtoyEfi -and $vol.SizeRemaining) { $free += [int64]$vol.SizeRemaining }
-            if ($isVtoyEfi) { $hasVentoy = $true }
+            if ($isVtoyEfi) {
+              $hasVentoy = $true
+              if ($vol.Path) {
+                $grub = Join-Path $vol.Path 'grub\\grub.cfg'
+                if (Test-Path -LiteralPath $grub) {
+                  $mVer = Select-String -LiteralPath $grub -Pattern 'VENTOY_VERSION="([^"]+)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+                  if ($mVer -and $mVer.Matches.Count -gt 0) { $ventoyVer = $mVer.Matches[0].Groups[1].Value }
+                }
+              }
+            }
             if (-not $fs -and $vol.FileSystem -and -not $isVtoyEfi) {
               $fs = [string]$vol.FileSystem
             }
@@ -215,7 +266,16 @@ export async function listUsbDrives(): Promise<UsbDriveInfo[]> {
           }
         } else {
           $vol = Get-Volume -Partition $p -ErrorAction SilentlyContinue
-          if ($vol -and ($vol.FileSystemLabel -eq 'VTOYEFI')) { $hasVentoy = $true }
+          if ($vol -and ($vol.FileSystemLabel -eq 'VTOYEFI')) {
+            $hasVentoy = $true
+            if ($vol.Path) {
+              $grub = Join-Path $vol.Path 'grub\\grub.cfg'
+              if (Test-Path -LiteralPath $grub) {
+                $mVer = Select-String -LiteralPath $grub -Pattern 'VENTOY_VERSION="([^"]+)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($mVer -and $mVer.Matches.Count -gt 0) { $ventoyVer = $mVer.Matches[0].Groups[1].Value }
+              }
+            }
+          }
         }
       }
       $out += [PSCustomObject]@{
@@ -226,6 +286,7 @@ export async function listUsbDrives(): Promise<UsbDriveInfo[]> {
         partitionStyle = [string]$d.PartitionStyle
         driveLetters = @($letters)
         hasVentoy = [bool]$hasVentoy
+        ventoyVersion = [string]$ventoyVer
         freeBytes = [int64]$free
         fileSystem = [string]$fs
         partitionCount = [int]$parts.Count
@@ -242,6 +303,7 @@ export async function listUsbDrives(): Promise<UsbDriveInfo[]> {
     return {
       ...d,
       driveLetters: Array.isArray(d.driveLetters) ? d.driveLetters : d.driveLetters ? [String(d.driveLetters)] : [],
+      ventoyVersion: d.ventoyVersion ? String(d.ventoyVersion).trim() : undefined,
       fileSystem: d.fileSystem || '',
       partitionCount: partCount,
       canNonDestructive:
@@ -330,7 +392,7 @@ export async function downloadAndLaunchVentoy(
       return { success: false, error: 'Resmi Ventoy indirme bağlantısı doğrulanamadı.' };
     }
 
-    fs.mkdirSync(verDir, { recursive: true });
+    ensureDirSync(verDir);
     const zipPath = path.join(getVentoyBaseDir(), path.basename(info.assetName || `ventoy-${info.version}-windows.zip`));
 
     onProgress({ percent: 0, status: 'İndiriliyor...' });
@@ -365,8 +427,8 @@ export async function downloadAndLaunchVentoy(
       }
     } finally {
       await new Promise<void>((resolve, reject) => {
+        out.once('error', reject);
         out.end(() => resolve());
-        out.on('error', reject);
       });
     }
 
@@ -407,7 +469,7 @@ export async function copyIsoToUsb(
   isoPath: string,
   targetDriveLetter: string,
   onProgress: (ev: IsoCopyProgress) => void
-): Promise<{ success: boolean; destPath?: string; error?: string }> {
+): Promise<{ success: boolean; destPath?: string; cancelled?: boolean; error?: string }> {
   if (!isoPath || !fs.existsSync(isoPath)) {
     return { success: false, error: 'Seçilen ISO dosyası bulunamadı.' };
   }
@@ -430,21 +492,73 @@ export async function copyIsoToUsb(
   let lastEmit = 0;
   const ctrl = new AbortController();
   activeIsoAbort = ctrl;
+  activeIsoAbortMode = 'none';
   const track = createSpeedTracker(totalBytes);
   const stopBoost = beginHighThroughputMode();
   activeUsbOpCount++;
+
+  let paused = false;
+  let readStream: fs.ReadStream | null = null;
+  let writeStream: fs.WriteStream | null = null;
+  const copyCtrl = {
+    pause: () => {
+      if (paused || !readStream || ctrl.signal.aborted) return false;
+      paused = true;
+      try {
+        readStream.pause();
+      } catch {}
+      const pct = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
+      const stats = track(copiedBytes);
+      onProgress({
+        fileName,
+        percent: pct,
+        copiedBytes,
+        totalBytes,
+        status: 'paused',
+        phase: 'usb-write',
+        targetLabel: cleanLetter,
+        ...stats,
+        speedBytesPerSec: 0,
+      });
+      return true;
+    },
+    resume: () => {
+      if (!paused || !readStream || ctrl.signal.aborted) return false;
+      paused = false;
+      const pct = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
+      onProgress({
+        fileName,
+        percent: pct,
+        copiedBytes,
+        totalBytes,
+        status: 'copying',
+        phase: 'usb-write',
+        targetLabel: cleanLetter,
+      });
+      try {
+        readStream.resume();
+      } catch {}
+      return true;
+    },
+    isPaused: () => paused,
+  };
+  activeCopyController = copyCtrl;
 
   try {
     onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes, status: 'copying', phase: 'usb-write', targetLabel: cleanLetter, elapsedSeconds: 0 });
     await new Promise<void>((resolve, reject) => {
       const read = fs.createReadStream(isoPath, { highWaterMark: CHUNK_SIZE });
       const write = fs.createWriteStream(destPath);
+      readStream = read;
+      writeStream = write;
       const onAbort = () => {
+        paused = false;
         read.destroy(new Error('ABORTED_BY_USER'));
         write.destroy();
       };
       ctrl.signal.addEventListener('abort', onAbort, { once: true });
       read.on('data', (chunk) => {
+        if (paused) return;
         copiedBytes += chunk.length;
         const now = Date.now();
         if (now - lastEmit >= 180) {
@@ -467,9 +581,21 @@ export async function copyIsoToUsb(
     return { success: true, destPath };
   } catch (err) {
     if (ctrl.signal.aborted || (err as Error).message === 'ABORTED_BY_USER') {
-      try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+      if (writeStream) {
+        await new Promise<void>((resolve) => {
+          const ws = writeStream as fs.WriteStream;
+          if (ws.closed || ws.destroyed) return resolve();
+          const t = setTimeout(() => resolve(), 1200);
+          ws.once('close', () => {
+            clearTimeout(t);
+            resolve();
+          });
+          try { ws.destroy(); } catch { clearTimeout(t); resolve(); }
+        });
+      }
+      await safeUnlinkWithRetry(destPath);
       onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'cancelled', phase: 'usb-write', targetLabel: cleanLetter });
-      return { success: false, error: 'Kopyalama kullanıcı tarafından durduruldu.' };
+      return { success: false, cancelled: true, error: 'Kopyalama kullanıcı tarafından durduruldu.' };
     }
     const msg = (err as Error).message || 'ISO kopyalama başarısız.';
     onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'error', phase: 'usb-write', targetLabel: cleanLetter, error: msg });
@@ -477,7 +603,11 @@ export async function copyIsoToUsb(
   } finally {
     activeUsbOpCount = Math.max(0, activeUsbOpCount - 1);
     stopBoost();
-    if (activeIsoAbort === ctrl) activeIsoAbort = null;
+    if (activeCopyController === copyCtrl) activeCopyController = null;
+    if (activeIsoAbort === ctrl) {
+      activeIsoAbort = null;
+      activeIsoAbortMode = 'none';
+    }
   }
 }
 
@@ -544,7 +674,7 @@ export async function ensureVentoyDownloaded(
     return { success: false, error: 'Resmi Ventoy indirme bağlantısı doğrulanamadı.' };
   }
 
-  fs.mkdirSync(verDir, { recursive: true });
+  ensureDirSync(verDir);
   const zipPath = path.join(
     getVentoyBaseDir(),
     path.basename(info.assetName || `ventoy-${info.version}-windows.zip`)
@@ -634,7 +764,7 @@ function runRobocopy(
 ): Promise<{ ok: boolean; exitCode: number }> {
   return new Promise((resolve) => {
     try {
-      fs.mkdirSync(dstDir, { recursive: true });
+      ensureDirSync(dstDir);
     } catch {}
     const proc = spawn(
       'robocopy.exe',
@@ -885,10 +1015,16 @@ export async function installVentoyToDrives(
         } catch {}
       }
 
-      await runPowerShell(
-        `Start-Process -FilePath '${escapePsString(exePath)}' -ArgumentList @(${argListPs}) -WorkingDirectory '${escapePsString(workDir)}' -Verb RunAs`,
+      const launchRes = await runPowerShell(
+        `Start-Process -FilePath '${escapePsString(exePath)}' -ArgumentList @(${argListPs}) -WorkingDirectory '${escapePsString(workDir)}' -Verb RunAs -ErrorAction Stop; Write-Output 'STARTED'`,
         { timeoutMs: 20000 }
       );
+      if (!launchRes.stdout.includes('STARTED')) {
+        return {
+          code: 'LAUNCH_FAILED',
+          rawLog: (launchRes.stderr || launchRes.stdout || 'UAC iptal edildi veya Ventoy başlatılamadı.').trim(),
+        };
+      }
 
       const startMs = Date.now();
       let code: string | null = null;
@@ -1034,7 +1170,7 @@ export async function installVentoyToDrives(
         try {
           const ventoyJsonDir = path.join(`${letter}\\`, 'ventoy');
           const ventoyJsonPath = path.join(ventoyJsonDir, 'ventoy.json');
-          fs.mkdirSync(ventoyJsonDir, { recursive: true });
+          ensureDirSync(ventoyJsonDir);
           let existingCfg: Record<string, unknown> = {};
           if (effectiveCliMode === 'update' && fs.existsSync(ventoyJsonPath)) {
             try {
@@ -1412,7 +1548,7 @@ export async function downloadWindowsOfficialTool(
   activeUsbOpCount++;
 
   try {
-    fs.mkdirSync(downloadsDir, { recursive: true });
+    ensureDirSync(downloadsDir);
     onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes: 0, status: 'copying', elapsedSeconds: 0 });
 
     const res = await fetch(url, {
@@ -1449,8 +1585,8 @@ export async function downloadWindowsOfficialTool(
       }
     } finally {
       await new Promise<void>((resolve, reject) => {
+        out.once('error', reject);
         out.end(() => resolve());
-        out.on('error', reject);
       });
     }
 
@@ -1483,11 +1619,13 @@ export async function copyIsoToMultipleUsbs(
   onProgress: (ev: IsoCopyProgress) => void
 ): Promise<{
   success: boolean;
+  cancelled?: boolean;
   copied: string[];
   failed: Array<{ drive: string; error: string }>;
 }> {
   const copied: string[] = [];
   const failed: Array<{ drive: string; error: string }> = [];
+  let cancelled = false;
   const letters = Array.from(new Set(targetDriveLetters.filter(Boolean)));
   const fileName = path.basename(isoPath || 'image.iso');
   activeUsbOpCount++;
@@ -1504,9 +1642,15 @@ export async function copyIsoToMultipleUsbs(
       });
     });
     if (r.success) copied.push(drive);
-    else failed.push({ drive, error: r.error || 'Kopyalanamadı' });
+    else {
+      if (r.cancelled || (r.error || '').includes('kullanıcı tarafından durduruldu')) {
+        cancelled = true;
+        break;
+      }
+      failed.push({ drive, error: r.error || 'Kopyalanamadı' });
+    }
   }
-  return { success: copied.length > 0 && failed.length === 0, copied, failed };
+  return { success: !cancelled && copied.length > 0 && failed.length === 0, cancelled, copied, failed };
   } finally {
     activeUsbOpCount = Math.max(0, activeUsbOpCount - 1);
   }
@@ -1529,7 +1673,7 @@ async function ensureFidoScript(): Promise<string> {
     }
   } catch {}
 
-  fs.mkdirSync(path.dirname(fidoPath), { recursive: true });
+  ensureDirSync(path.dirname(fidoPath));
   const res = await fetch('https://raw.githubusercontent.com/pbatard/Fido/master/Fido.ps1', {
     headers: { 'User-Agent': 'System-Manager-Pro' },
   });
@@ -1578,8 +1722,16 @@ const fidoUrlCache = new Map<string, { url: string; at: number }>();
 export async function downloadWindowsDirectIso(
   opts: DirectWinIsoOptions,
   onProgress: (ev: IsoCopyProgress) => void
-): Promise<{ success: boolean; filePath?: string; copiedDrives?: string[]; error?: string }> {
+): Promise<{ success: boolean; filePath?: string; copiedDrives?: string[]; paused?: boolean; error?: string }> {
+  const ctrl = new AbortController();
+  activeIsoAbort = ctrl;
+  activeIsoAbortMode = 'none';
+  const stopBoost = beginHighThroughputMode();
   activeUsbOpCount++;
+  let destPath = '';
+  let safeFileName = 'Windows ISO';
+  let copiedBytes = 0;
+  let totalBytes = 0;
   try {
     const fidoPath = await ensureFidoScript();
     const relToken =
@@ -1638,23 +1790,23 @@ export async function downloadWindowsDirectIso(
     }
 
     const rawFileName = path.basename(parsedUrl.pathname) || `Windows${opts.winVer}_${safeArch}.iso`;
-    const safeFileName = rawFileName.replace(/[<>:"/\\|?*]+/g, '_');
+    safeFileName = rawFileName.replace(/[<>:"/\\|?*]+/g, '_');
     const downloadsDir = path.join(process.env.USERPROFILE || '', 'Downloads');
-    fs.mkdirSync(downloadsDir, { recursive: true });
-    const destPath = path.join(downloadsDir, safeFileName);
+    ensureDirSync(downloadsDir);
+    destPath = path.join(downloadsDir, safeFileName);
 
     const res = await fetch(directUrl, {
       redirect: 'follow',
+      signal: ctrl.signal,
       headers: { 'User-Agent': 'System-Manager-Pro' },
     });
     if (!res.ok || !res.body) {
       return { success: false, error: `ISO indirilemedi (HTTP ${res.status}).` };
     }
 
-    const totalBytes = Number(res.headers.get('content-length')) || 0;
+    totalBytes = Number(res.headers.get('content-length')) || 0;
     const reader = res.body.getReader();
     const out = fs.createWriteStream(destPath);
-    let copiedBytes = 0;
     let lastEmit = 0;
 
     try {
@@ -1680,8 +1832,8 @@ export async function downloadWindowsDirectIso(
       }
     } finally {
       await new Promise<void>((resolve, reject) => {
+        out.once('error', reject);
         out.end(() => resolve());
-        out.on('error', reject);
       });
     }
 
@@ -1703,11 +1855,26 @@ export async function downloadWindowsDirectIso(
 
     return { success: true, filePath: destPath, copiedDrives };
   } catch (err) {
+    if (ctrl.signal.aborted || (err as Error).name === 'AbortError') {
+      if (getActiveAbortMode() === 'pause') {
+        const percent = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
+        onProgress({ fileName: safeFileName, percent, copiedBytes, totalBytes, status: 'paused' });
+        return { success: false, paused: true, error: 'İndirme duraklatıldı.' };
+      }
+      try { if (destPath && fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
+      onProgress({ fileName: safeFileName, percent: 0, copiedBytes, totalBytes, status: 'cancelled' });
+      return { success: false, error: 'İndirme kullanıcı tarafından iptal edildi.' };
+    }
     const msg = (err as Error).message || 'Windows ISO indirilemedi.';
-    onProgress({ fileName: 'Windows ISO', percent: 0, copiedBytes: 0, totalBytes: 0, status: 'error', error: msg });
+    onProgress({ fileName: safeFileName, percent: 0, copiedBytes, totalBytes, status: 'error', error: msg });
     return { success: false, error: msg };
   } finally {
     activeUsbOpCount = Math.max(0, activeUsbOpCount - 1);
+    stopBoost();
+    if (activeIsoAbort === ctrl) {
+      activeIsoAbort = null;
+      activeIsoAbortMode = 'none';
+    }
   }
 }
 
@@ -2171,7 +2338,7 @@ export async function downloadDirectIsoUrl(
     const parsedUrl = new URL(opts.url);
     const rawName = opts.fileName || decodeURIComponent(path.basename(parsedUrl.pathname)) || 'system.iso';
     safeFileName = rawName.replace(/[<>:"/\\|?*]+/g, '_');
-    fs.mkdirSync(targetDir, { recursive: true });
+    ensureDirSync(targetDir);
     destPath = path.join(targetDir, safeFileName);
     partPath = `${destPath}.part`;
     statePath = `${destPath}.smpstate.json`;
@@ -2272,7 +2439,7 @@ export async function downloadDirectIsoUrl(
             'User-Agent': 'System-Manager-Pro',
           },
         });
-        if (res.status !== 206 && res.status !== 200) {
+        if (res.status !== 206) {
           throw new Error(`HTTP ${res.status}`);
         }
         if (!res.body) throw new Error('Boş yanıt akışı');
@@ -2420,8 +2587,8 @@ export async function downloadDirectIsoUrl(
       }
     } finally {
       await new Promise<void>((resolve, reject) => {
+        out.once('error', reject);
         out.end(() => resolve());
-        out.on('error', reject);
       });
     }
 
@@ -2459,9 +2626,9 @@ export async function downloadDirectIsoUrl(
         });
         return { success: false, paused: true, error: 'İndirme duraklatıldı.' };
       }
-      try { if (destPath && fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
-      try { if (partPath && fs.existsSync(partPath)) fs.unlinkSync(partPath); } catch {}
-      try { if (statePath && fs.existsSync(statePath)) fs.unlinkSync(statePath); } catch {}
+      await safeUnlinkWithRetry(destPath);
+      await safeUnlinkWithRetry(partPath);
+      await safeUnlinkWithRetry(statePath);
       onProgress({
         fileName: safeFileName,
         percent: 0,
@@ -2741,7 +2908,7 @@ export async function saveVentoyConfig(
   try {
     for (const letter of cleanLetters) {
       const ventoyDir = path.join(`${letter}\\`, 'ventoy');
-      fs.mkdirSync(ventoyDir, { recursive: true });
+      ensureDirSync(ventoyDir);
 
       const control: Array<Record<string, string>> = [
         { VTOY_WIN11_BYPASS_CHECK: cfg.bypassWin11Check ? '1' : '0' },
@@ -2772,7 +2939,7 @@ export async function saveVentoyConfig(
 
       const hasBg = Boolean(cfg.backgroundImagePath && fs.existsSync(cfg.backgroundImagePath));
       const themeDir = path.join(ventoyDir, 'theme');
-      fs.mkdirSync(themeDir, { recursive: true });
+      ensureDirSync(themeDir);
       let bgFileName = '';
       if (hasBg) {
         const ext = path.extname(cfg.backgroundImagePath).replace('.', '').toLowerCase() || 'png';
@@ -2926,7 +3093,7 @@ function applyWin11AutoInstall(
 
 export function writePortableVentoyEditor(ventoyDir: string): void {
   try {
-    fs.mkdirSync(ventoyDir, { recursive: true });
+    ensureDirSync(ventoyDir);
     const bat = [
       '@echo off',
       'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Start-Process powershell.exe -ArgumentList \'-NoProfile\',\'-STA\',\'-ExecutionPolicy\',\'Bypass\',\'-WindowStyle\',\'Hidden\',\'-File\',\'%~dp0Ventoy-Ayar-Duzenleyici.ps1\' -WindowStyle Hidden"',

@@ -58,6 +58,21 @@ export function isRecommendedApp(name: string): boolean {
   return RECOMMENDED_APP_NAMES.has(name);
 }
 
+export interface CompanionAppPair {
+  ids: [string, string];
+  title: string;
+  reason: string;
+}
+
+export const COMPANION_APP_PAIRS: CompanionAppPair[] = [
+  {
+    ids: ['Guru3D.Afterburner', 'Guru3D.RTSS'],
+    title: 'MSI Afterburner ve RTSS Birlikte Çalışır',
+    reason:
+      'MSI Afterburner ekran kartı ayarlarını ve sensör okumalarını yapar; oyun içinde canlı FPS, GPU/CPU sıcaklığı, kullanım yüzdesi ve frametime göstergesini (OSD) ekrana yazdırmak için RivaTuner Statistics Server (RTSS) gerekir. İkisini aynı anda eklemenizi öneririz.',
+  },
+];
+
 export interface BundlePreset {
   id: string;
   name: string;
@@ -93,7 +108,8 @@ export const BUNDLE_PRESETS: BundlePreset[] = [
       'Steam',
       'Epic Games',
       'Discord',
-      'MSI Afterburner + RTSS',
+      'MSI Afterburner',
+      'RivaTuner Statistics Server (RTSS)',
       'Visual C++ 2015-2022 (x64)',
       'Visual C++ 2015-2022 (x86)',
       'Visual C++ 2013 (x64)',

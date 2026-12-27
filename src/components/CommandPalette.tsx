@@ -83,7 +83,7 @@ export const CommandPalette: React.FC<{
       {
         id: 'act-ram',
         group: actionsLabel,
-        label: 'Standart RAM Temizleyici',
+        label: lang === 'en' ? 'Standard RAM Cleaner' : 'Standart RAM Temizleyici',
         sublabel: lang === 'en' ? 'Free standby RAM now' : 'Bekleyen belleği hemen boşalt',
         icon: <Sparkles className="w-4 h-4 text-cyan-400" />,
         onSelect: async () => {
@@ -91,9 +91,11 @@ export const CommandPalette: React.FC<{
           const res = await window.smp?.monitor?.cleanRam();
           if (res?.success) {
             pushToast(
-              'RAM önbelleği temizlendi',
+              lang === 'en' ? 'RAM cache cleaned' : 'RAM önbelleği temizlendi',
               'success',
-              `${Math.round((res.freedBytes || 0) / 1048576)} MB boşaltıldı.`
+              lang === 'en'
+                ? `${Math.round((res.freedBytes || 0) / 1048576)} MB freed.`
+                : `${Math.round((res.freedBytes || 0) / 1048576)} MB boşaltıldı.`
             );
           }
         },
@@ -106,7 +108,7 @@ export const CommandPalette: React.FC<{
         onSelect: async () => {
           onClose();
           const res = await window.smp?.toolkit?.exportHtmlReport();
-          if (res?.success) pushToast('Rapor oluşturuldu', 'success', res.filePath);
+          if (res?.success) pushToast(lang === 'en' ? 'Report generated' : 'Rapor oluşturuldu', 'success', res.filePath);
         },
       },
       {

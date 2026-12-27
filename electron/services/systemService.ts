@@ -180,15 +180,24 @@ async function getStaticInfo() {
         capacityBytes = [double]$_.Capacity
         speedMhz = $spd
         ddrType = $ddr
+        memoryType = $ddr
         slot = if ($_.DeviceLocator) { $_.DeviceLocator.Trim() } else { '' }
         partNumber = if ($_.PartNumber) { $_.PartNumber.Trim() } else { '' }
       }
     })
+    $physDisks = @(Get-PhysicalDisk -ErrorAction SilentlyContinue)
     $disksModels = @(Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue | ForEach-Object {
+      $m = if ($_.Model) { $_.Model.Trim() } else { '' }
+      $iface = if ($_.InterfaceType) { $_.InterfaceType.Trim() } else { '' }
+      $pd = $physDisks | Where-Object { $_.FriendlyName -and $m -and ($_.FriendlyName -eq $m -or $m -like "*$($_.FriendlyName)*") } | Select-Object -First 1
+      $mediaType = if ($pd -and $pd.MediaType -and $pd.MediaType -ne 'Unspecified') { [string]$pd.MediaType } else { '' }
+      $busType = if ($pd -and $pd.BusType) { [string]$pd.BusType } else { $iface }
       [PSCustomObject]@{
-        model = if ($_.Model) { $_.Model.Trim() } else { '' }
+        model = $m
         sizeBytes = [double]$_.Size
-        interfaceType = if ($_.InterfaceType) { $_.InterfaceType.Trim() } else { '' }
+        interfaceType = $iface
+        mediaType = $mediaType
+        busType = $busType
       }
     })
     [PSCustomObject]@{

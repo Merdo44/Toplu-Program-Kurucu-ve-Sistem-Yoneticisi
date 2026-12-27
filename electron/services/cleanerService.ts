@@ -19,16 +19,16 @@ export interface TopFolderEntry {
   bytes: number;
 }
 
-export interface SystemFilesInfo {
-  hiberfilBytes: number;
-  pagefileAllocatedBytes: number;
-  pagefileCurrentBytes: number;
+export interface SystemFileEntry {
+  name: string;
+  path: string;
+  bytes: number;
 }
 
 export interface CleanerScanReport {
   categories: CleanerCategoryResult[];
   topFolders: TopFolderEntry[];
-  systemFiles: SystemFilesInfo;
+  systemFiles: SystemFileEntry[];
   wuActiveWarning: boolean;
 }
 
@@ -262,34 +262,36 @@ async function getRecycleBinStats(): Promise<{ bytes: number; items: number }> {
   return parsePsJson(res.stdout, { bytes: 0, items: 0 });
 }
 
-async function getSystemFilesInfo(): Promise<SystemFilesInfo> {
-  let hiberfilBytes = 0;
+async function getSystemFilesInfo(): Promise<SystemFileEntry[]> {
+  const entries: SystemFileEntry[] = [];
   try {
     if (fs.existsSync('C:\\hiberfil.sys')) {
-      hiberfilBytes = fs.statSync('C:\\hiberfil.sys').size;
+      const sz = fs.statSync('C:\\hiberfil.sys').size;
+      if (sz > 0) entries.push({ name: 'hiberfil.sys', path: 'C:\\hiberfil.sys', bytes: sz });
     }
   } catch {}
 
   const script = `
-    $alloc = 0; $curr = 0
+    $alloc = 0; $curr = 0; $pfPath = 'C:\\pagefile.sys'
     try {
       $pf = Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue
       if ($pf) {
         foreach ($p in @($pf)) {
+          if ($p.Name) { $pfPath = [string]$p.Name }
           $alloc += ([int64]$p.AllocatedBaseSize * 1MB)
           $curr += ([int64]$p.CurrentUsage * 1MB)
         }
       }
     } catch {}
-    [PSCustomObject]@{ pagefileAllocatedBytes = $alloc; pagefileCurrentBytes = $curr } | ConvertTo-Json -Compress
+    [PSCustomObject]@{ path = $pfPath; pagefileAllocatedBytes = $alloc; pagefileCurrentBytes = $curr } | ConvertTo-Json -Compress
   `;
   const res = await runPowerShell(script, { timeoutMs: 15000 });
-  const pf = parsePsJson(res.stdout, { pagefileAllocatedBytes: 0, pagefileCurrentBytes: 0 });
-  return {
-    hiberfilBytes,
-    pagefileAllocatedBytes: Number(pf.pagefileAllocatedBytes) || 0,
-    pagefileCurrentBytes: Number(pf.pagefileCurrentBytes) || 0,
-  };
+  const pf = parsePsJson(res.stdout, { path: 'C:\\pagefile.sys', pagefileAllocatedBytes: 0, pagefileCurrentBytes: 0 });
+  const pfBytes = Number(pf.pagefileAllocatedBytes) || Number(pf.pagefileCurrentBytes) || 0;
+  if (pfBytes > 0) {
+    entries.push({ name: 'pagefile.sys', path: pf.path || 'C:\\pagefile.sys', bytes: pfBytes });
+  }
+  return entries;
 }
 
 async function getFixedDrives(): Promise<string[]> {

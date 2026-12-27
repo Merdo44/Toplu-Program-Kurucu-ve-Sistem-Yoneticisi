@@ -269,7 +269,9 @@ export async function downloadAndInstallRelease(
   } catch {}
 
   try {
-    fs.mkdirSync(destDir, { recursive: true });
+    if (!/^[A-Za-z]:\\?$/.test(destDir) && !fs.existsSync(destDir)) {
+      fs.mkdirSync(destDir, { recursive: true });
+    }
     onProgress({
       fileName: safeName,
       downloadUrl,
@@ -358,8 +360,8 @@ export async function downloadAndInstallRelease(
       }
     } finally {
       await new Promise<void>((resolve, reject) => {
+        out.once('error', reject);
         out.end(() => resolve());
-        out.on('error', reject);
       });
     }
 
@@ -396,86 +398,219 @@ export async function downloadAndInstallRelease(
           const oldAppDataDir = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'System Manager Pro');
           const programFilesExe = 'C:\\Program Files\\System Manager Pro\\System Manager Pro.exe';
           const psFile = path.join(destDir, 'apply-update.ps1');
+          const dialogFile = path.join(destDir, 'update-dialog.ps1');
+          const statusFile = path.join(destDir, 'apply-update.status');
           const logFile = path.join(destDir, 'apply-update.log');
+          const verMatch = safeName.match(/(\d+\.\d+\.\d+)/);
+          const targetVer = verMatch ? verMatch[1] : '';
+          const initStatusText = targetVer
+            ? `${targetVer} sürümüne güncelleniyor, lütfen bekleyin...`
+            : 'Yeni sürüme güncelleniyor, lütfen bekleyin...';
+          const installStatusText = targetVer
+            ? `${targetVer} sürümü kuruluyor, lütfen bekleyin...`
+            : 'Güncelleme kuruluyor, lütfen bekleyin...';
+
+          const dialogContent = `
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
+$statusPath = '${escPath(statusFile)}'
+$dialogPath = '${escPath(dialogFile)}'
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'System Manager Pro Güncelleme'
+$form.ClientSize = New-Object System.Drawing.Size(430, 152)
+$form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+$form.MaximizeBox = $false
+$form.MinimizeBox = $false
+$form.TopMost = $true
+$form.BackColor = [System.Drawing.Color]::White
+$form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+
+$pic = New-Object System.Windows.Forms.PictureBox
+$pic.Size = New-Object System.Drawing.Size(38, 38)
+$pic.Location = New-Object System.Drawing.Point(20, 18)
+$pic.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::StretchImage
+$pic.Image = [System.Drawing.SystemIcons]::Information.ToBitmap()
+$form.Controls.Add($pic)
+
+$titleLbl = New-Object System.Windows.Forms.Label
+$titleLbl.Text = 'Güncelleme Yükleniyor'
+$titleLbl.Font = New-Object System.Drawing.Font('Segoe UI', 12.5, [System.Drawing.FontStyle]::Regular)
+$titleLbl.ForeColor = [System.Drawing.Color]::FromArgb(0, 51, 153)
+$titleLbl.Location = New-Object System.Drawing.Point(72, 18)
+$titleLbl.Size = New-Object System.Drawing.Size(338, 26)
+$form.Controls.Add($titleLbl)
+
+$statusLbl = New-Object System.Windows.Forms.Label
+$statusLbl.Text = '${escPath(initStatusText)}'
+$statusLbl.ForeColor = [System.Drawing.Color]::FromArgb(30, 30, 30)
+$statusLbl.Location = New-Object System.Drawing.Point(74, 48)
+$statusLbl.Size = New-Object System.Drawing.Size(336, 22)
+$form.Controls.Add($statusLbl)
+
+$bar = New-Object System.Windows.Forms.ProgressBar
+$bar.Location = New-Object System.Drawing.Point(74, 78)
+$bar.Size = New-Object System.Drawing.Size(332, 16)
+$bar.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
+$bar.MarqueeAnimationSpeed = 28
+$form.Controls.Add($bar)
+
+$footer = New-Object System.Windows.Forms.Panel
+$footer.Location = New-Object System.Drawing.Point(0, 110)
+$footer.Size = New-Object System.Drawing.Size(430, 42)
+$footer.BackColor = [System.Drawing.Color]::FromArgb(240, 240, 240)
+$form.Controls.Add($footer)
+
+$divider = New-Object System.Windows.Forms.Panel
+$divider.Location = New-Object System.Drawing.Point(0, 0)
+$divider.Size = New-Object System.Drawing.Size(430, 1)
+$divider.BackColor = [System.Drawing.Color]::FromArgb(223, 223, 223)
+$footer.Controls.Add($divider)
+
+$okBtn = New-Object System.Windows.Forms.Button
+$okBtn.Text = 'Tamam'
+$okBtn.Size = New-Object System.Drawing.Size(78, 25)
+$okBtn.Location = New-Object System.Drawing.Point(338, 9)
+$okBtn.Add_Click({ $form.Close() })
+$footer.Controls.Add($okBtn)
+
+$started = [DateTime]::UtcNow
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 250
+$timer.Add_Tick({
+  try {
+    if (([DateTime]::UtcNow - $started).TotalSeconds -gt 180) {
+      $timer.Stop()
+      $form.Close()
+      return
+    }
+    if (Test-Path -LiteralPath $statusPath) {
+      $txt = [System.IO.File]::ReadAllText($statusPath, [System.Text.Encoding]::UTF8).Trim()
+      if ($txt -like 'CLOSE*') {
+        $timer.Stop()
+        $form.Close()
+        return
+      }
+      if ($txt -and $statusLbl.Text -ne $txt) {
+        $statusLbl.Text = $txt
+      }
+    }
+  } catch {}
+})
+$timer.Start()
+
+try {
+  [void]$form.ShowDialog()
+} finally {
+  $timer.Stop()
+  $timer.Dispose()
+  Remove-Item -LiteralPath $dialogPath -Force -ErrorAction SilentlyContinue
+}
+`;
+
           const psContent = `
 $ErrorActionPreference = 'SilentlyContinue'
 function Log($m) {
   Add-Content -LiteralPath '${escPath(logFile)}' -Value ("$(Get-Date -Format 'HH:mm:ss') $m") -ErrorAction SilentlyContinue
 }
+function Set-Status($m) {
+  try {
+    [System.IO.File]::WriteAllText('${escPath(statusFile)}', $m, [System.Text.Encoding]::UTF8)
+  } catch {}
+}
 Log 'START apply-update'
-$saved = @()
+Set-Status '${escPath(initStatusText)}'
 try {
-  Add-Type -TypeDefinition @'
+  Start-Process -FilePath "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -ArgumentList '-NoProfile','-STA','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','${escPath(dialogFile)}' -WindowStyle Hidden
+} catch {
+  Log ('DIALOG_ERR ' + $_.Exception.Message)
+}
+
+try {
+  $saved = @()
+  try {
+    Add-Type -TypeDefinition @'
 ${DESKTOP_ICON_CSHARP}
 '@ -ErrorAction Stop
-  $allIcons = [DesktopIconHelper]::GetPositions()
-  if ($allIcons) {
-    $saved = @($allIcons | Where-Object { $_.name -like '*System Manager Pro*' })
+    $allIcons = [DesktopIconHelper]::GetPositions()
+    if ($allIcons) {
+      $saved = @($allIcons | Where-Object { $_.name -like '*System Manager Pro*' })
+    }
+  } catch {
+    Log ('ICON_SAVE_ERR ' + $_.Exception.Message)
   }
-} catch {
-  Log ('ICON_SAVE_ERR ' + $_.Exception.Message)
-}
 
-# Wait for running instance to exit (force stop after ~5s so NSIS never silently fails)
-for ($w = 0; $w -lt 10; $w++) {
-  if (-not (Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue)) { break }
+  # Wait for running instance to exit (force stop after ~5s so NSIS never silently fails)
+  Set-Status 'Uygulama kapatılıyor...'
+  for ($w = 0; $w -lt 10; $w++) {
+    if (-not (Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
-}
-Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
-Log 'PROC_STOPPED'
+  Log 'PROC_STOPPED'
 
-# Run installer silently (skip redundant Verb RunAs when already elevated)
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-Log ('LAUNCH_INSTALLER admin=' + $isAdmin)
-try {
-  if ($isAdmin) {
-    $proc = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S','--updated' -WorkingDirectory '${escPath(destDir)}' -Wait -PassThru
+  # Run installer silently (skip redundant Verb RunAs when already elevated)
+  Set-Status '${escPath(installStatusText)}'
+  $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  Log ('LAUNCH_INSTALLER admin=' + $isAdmin)
+  try {
+    if ($isAdmin) {
+      $proc = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S','--updated' -WorkingDirectory '${escPath(destDir)}' -Wait -PassThru
+    } else {
+      $proc = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S','--updated' -WorkingDirectory '${escPath(destDir)}' -Verb RunAs -Wait -PassThru
+    }
+    Log ('INSTALLER_EXIT code=' + $proc.ExitCode)
+  } catch {
+    Log ('INSTALLER_ERR ' + $_.Exception.Message)
+  }
+  Start-Sleep -Milliseconds 800
+
+  # Pick newly installed Program Files executable when available
+  $targetExe = '${escPath(currentExe)}'
+  if (Test-Path -LiteralPath '${escPath(programFilesExe)}') {
+    $targetExe = '${escPath(programFilesExe)}'
+    # Clean legacy per-user v5.7.x copy so auto-updater never loops back to it
+    $legacyDir = '${escPath(oldAppDataDir)}'
+    if ((Test-Path -LiteralPath $legacyDir) -and ($legacyDir -ne (Split-Path -Parent $targetExe))) {
+      Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
+
+  if ($saved.Count -gt 0) {
+    $names = @($saved | ForEach-Object { [string]$_.name })
+    $xs = @($saved | ForEach-Object { [int][Math]::Round($_.x) })
+    $ys = @($saved | ForEach-Object { [int][Math]::Round($_.y) })
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+      Start-Sleep -Milliseconds 1000
+      try {
+        $restored = [DesktopIconHelper]::SetPositions($names, $xs, $ys)
+        if ($restored -gt 0) {
+          Log ('ICONS_RESTORED count=' + $restored)
+          break
+        }
+      } catch {}
+    }
+  }
+
+  Set-Status 'Uygulama yeniden başlatılıyor...'
+  if (Test-Path -LiteralPath $targetExe) {
+    Log ('RELAUNCH ' + $targetExe)
+    Start-Process -FilePath $targetExe -WorkingDirectory (Split-Path -Parent $targetExe)
   } else {
-    $proc = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S','--updated' -WorkingDirectory '${escPath(destDir)}' -Verb RunAs -Wait -PassThru
+    Log ('TARGET_MISSING ' + $targetExe)
   }
-  Log ('INSTALLER_EXIT code=' + $proc.ExitCode)
-} catch {
-  Log ('INSTALLER_ERR ' + $_.Exception.Message)
+} finally {
+  Set-Status 'CLOSE'
+  Start-Sleep -Milliseconds 600
+  Remove-Item -LiteralPath '${escPath(statusFile)}' -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContinue
 }
-Start-Sleep -Milliseconds 800
-
-# Pick newly installed Program Files executable when available
-$targetExe = '${escPath(currentExe)}'
-if (Test-Path -LiteralPath '${escPath(programFilesExe)}') {
-  $targetExe = '${escPath(programFilesExe)}'
-  # Clean legacy per-user v5.7.x copy so auto-updater never loops back to it
-  $legacyDir = '${escPath(oldAppDataDir)}'
-  if ((Test-Path -LiteralPath $legacyDir) -and ($legacyDir -ne (Split-Path -Parent $targetExe))) {
-    Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
-  }
-}
-
-if ($saved.Count -gt 0) {
-  $names = @($saved | ForEach-Object { [string]$_.name })
-  $xs = @($saved | ForEach-Object { [int][Math]::Round($_.x) })
-  $ys = @($saved | ForEach-Object { [int][Math]::Round($_.y) })
-  for ($attempt = 0; $attempt -lt 5; $attempt++) {
-    Start-Sleep -Milliseconds 1000
-    try {
-      $restored = [DesktopIconHelper]::SetPositions($names, $xs, $ys)
-      if ($restored -gt 0) {
-        Log ('ICONS_RESTORED count=' + $restored)
-        break
-      }
-    } catch {}
-  }
-}
-
-if (Test-Path -LiteralPath $targetExe) {
-  Log ('RELAUNCH ' + $targetExe)
-  Start-Process -FilePath $targetExe -WorkingDirectory (Split-Path -Parent $targetExe)
-} else {
-  Log ('TARGET_MISSING ' + $targetExe)
-}
-Remove-Item -LiteralPath '${escPath(psFile)}' -Force -ErrorAction SilentlyContinue
 `;
-          fs.writeFileSync(psFile, psContent, 'utf8');
+          fs.writeFileSync(dialogFile, '\uFEFF' + dialogContent, 'utf8');
+          fs.writeFileSync(psFile, '\uFEFF' + psContent, 'utf8');
           const sysRoot = process.env.SystemRoot || 'C:\\Windows';
           const psExe = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
           const cmdExe = path.join(sysRoot, 'System32', 'cmd.exe');

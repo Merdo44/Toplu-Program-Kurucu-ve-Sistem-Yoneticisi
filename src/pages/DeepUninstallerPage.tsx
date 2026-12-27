@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { InstalledProgram } from '../types/smp';
 import { useApp } from '../context/AppContext';
 import { AppIcon } from '../components/AppIcon';
 import { DeepUninstallWizardModal } from '../components/DeepUninstallWizardModal';
+
+type UninstallerSort = 'recent' | 'size-desc' | 'size-asc' | 'name';
 
 export const DeepUninstallerPage: React.FC = () => {
   const { pushToast } = useApp();
@@ -11,6 +13,7 @@ export const DeepUninstallerPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<UninstallerSort>('recent');
   const [wizardApp, setWizardApp] = useState<InstalledProgram | null>(null);
 
   const loadPrograms = async (notify = false) => {
@@ -40,11 +43,35 @@ export const DeepUninstallerPage: React.FC = () => {
   const filtered = useMemo(() => {
     const safePrograms = Array.isArray(programs) ? programs : [];
     const q = query.trim().toLowerCase();
-    if (!q) return safePrograms;
-    return safePrograms.filter((p) =>
-      `${p.displayName} ${p.publisher}`.toLowerCase().includes(q)
-    );
-  }, [programs, query]);
+    const list = q
+      ? safePrograms.filter((p) =>
+          `${p.displayName} ${p.publisher}`.toLowerCase().includes(q)
+        )
+      : [...safePrograms];
+
+    list.sort((a, b) => {
+      if (sortBy === 'recent') {
+        const diff = (b.installedAtMs || 0) - (a.installedAtMs || 0);
+        if (diff !== 0) return diff;
+      } else if (sortBy === 'size-desc') {
+        const diff = (b.estimatedSizeKb || 0) - (a.estimatedSizeKb || 0);
+        if (diff !== 0) return diff;
+      } else if (sortBy === 'size-asc') {
+        const aSize = a.estimatedSizeKb || 0;
+        const bSize = b.estimatedSizeKb || 0;
+        if (aSize > 0 && bSize > 0) {
+          if (aSize !== bSize) return aSize - bSize;
+        } else if (aSize > 0) {
+          return -1;
+        } else if (bSize > 0) {
+          return 1;
+        }
+      }
+      return (a.displayName || '').localeCompare(b.displayName || '', 'tr');
+    });
+
+    return list;
+  }, [programs, query, sortBy]);
 
   const formatProgramSize = (kb: number) => {
     if (!kb || kb <= 0) return '—';
@@ -72,26 +99,71 @@ export const DeepUninstallerPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Fixed flex search bar */}
-      <div className="flex items-center gap-2.5 px-3.5 rounded-xl glass-card focus-within:ring-2 focus-within:ring-blue-500/50">
-        <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          spellCheck={false}
-          placeholder="Yüklü program veya yayıncı ara..."
-          className="w-full bg-transparent py-2.5 text-sm outline-none caret-blue-400"
-        />
-        {query && (
+      {/* Unified calm search bar + sort pills */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex-1 min-w-[220px] h-9 flex items-center gap-2 px-3 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] focus-within:border-[var(--sel-border)] transition">
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-70 shrink-0" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            spellCheck={false}
+            placeholder="Yüklü program veya yayıncı ara..."
+            className="w-full bg-transparent py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              title="Aramayı temizle"
+              className="p-0.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setQuery('')}
-            title="Aramayı temizle"
-            className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
+            data-sel-active={sortBy === 'recent' ? '1' : '0'}
+            onClick={() => setSortBy('recent')}
+            className={`h-9 px-3 rounded-xl text-xs font-medium border transition ${
+              sortBy === 'recent'
+                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+            }`}
           >
-            <X className="w-3.5 h-3.5" />
+            Son Yüklenenler
           </button>
-        )}
+          <button
+            type="button"
+            data-sel-active={sortBy === 'size-desc' || sortBy === 'size-asc' ? '1' : '0'}
+            onClick={() =>
+              setSortBy((prev) => (prev === 'size-desc' ? 'size-asc' : 'size-desc'))
+            }
+            className={`h-9 px-3 rounded-xl text-xs font-medium border inline-flex items-center gap-1.5 transition ${
+              sortBy === 'size-desc' || sortBy === 'size-asc'
+                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            <span>Boyut</span>
+            {sortBy === 'size-desc' && <ArrowDown className="w-3.5 h-3.5" />}
+            {sortBy === 'size-asc' && <ArrowUp className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            type="button"
+            data-sel-active={sortBy === 'name' ? '1' : '0'}
+            onClick={() => setSortBy('name')}
+            className={`h-9 px-3 rounded-xl text-xs font-medium border transition ${
+              sortBy === 'name'
+                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            A–Z
+          </button>
+        </div>
       </div>
 
       <div className="glass-card rounded-2xl overflow-hidden">
@@ -117,7 +189,9 @@ export const DeepUninstallerPage: React.FC = () => {
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold truncate">{p.displayName}</div>
                     <div className="text-[11px] text-[var(--text-muted)] truncate">
-                      {p.publisher || 'Bilinmeyen yayıncı'} {p.version ? `· v${p.version}` : ''}
+                      {p.publisher || 'Bilinmeyen yayıncı'}
+                      {p.version ? ` · v${p.version}` : ''}
+                      {p.installDate ? ` · ${p.installDate}` : ''}
                     </div>
                   </div>
                 </div>

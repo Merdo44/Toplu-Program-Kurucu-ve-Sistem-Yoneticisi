@@ -1,5 +1,5 @@
 import { ChildProcess } from 'child_process';
-import { app } from 'electron';
+import { app, shell } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -1082,7 +1082,7 @@ $ec = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
 `;
 
   try {
-    fs.writeFileSync(wrapperPath, script, 'utf8');
+    fs.writeFileSync(wrapperPath, '\uFEFF' + script, 'utf8');
     const registerAndRun = `
 $ErrorActionPreference = 'Stop'
 $userId = "$env:USERDOMAIN\\$env:USERNAME"
@@ -1139,7 +1139,7 @@ Write-Output 'STARTED'
     return { code: 1, stdout: '', stderr: (err as Error).message };
   } finally {
     await runPowerShell(
-      `Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction SilentlyContinue`,
+      `Stop-ScheduledTask -TaskName '${taskName}' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction SilentlyContinue`,
       { timeoutMs: 8000 }
     ).catch(() => {});
     try {
@@ -1329,8 +1329,8 @@ export async function runBatchOperation(
           }
         } finally {
           await new Promise<void>((resolve, reject) => {
+            out.once('error', reject);
             out.end(() => resolve());
-            out.on('error', reject);
           });
         }
 
@@ -1388,6 +1388,78 @@ export async function runBatchOperation(
           line: `Hata: ${reason}`,
           lineTr: `Hata: ${reason}`,
         });
+      }
+      continue;
+    }
+
+    if (!targetId && item.downloadUrl && /^https:\/\//i.test(item.downloadUrl)) {
+      const itemStartLine = `[${i + 1}/${total}] ${item.name} (Resmi Portal / Web) işleniyor...`;
+      onProgress({
+        operation,
+        status: 'item-start',
+        currentIndex: i + 1,
+        total,
+        itemName: item.name,
+        itemId: item.id,
+        itemState: 'pending',
+        itemPercent: 10,
+        percent: basePercent,
+        line: itemStartLine,
+        lineTr: itemStartLine,
+      });
+
+      if (operation === 'uninstall') {
+        const reason =
+          'Bu yazılım resmi web portalı üzerinden sunulur; kuruluysa Derin Kaldırıcı ile kaldırabilirsiniz.';
+        warnings.push({ name: item.name, reason });
+        onProgress({
+          operation,
+          status: 'item-warning',
+          currentIndex: i + 1,
+          total,
+          itemName: item.name,
+          itemId: item.id,
+          itemState: 'warning',
+          itemPercent: 100,
+          percent: donePercent,
+          line: reason,
+          lineTr: reason,
+        });
+      } else {
+        try {
+          await shell.openExternal(item.downloadUrl);
+          succeeded.push(item.name);
+          const msg = `${item.name} resmi indirme / web sürücü sayfası tarayıcıda açıldı.`;
+          onProgress({
+            operation,
+            status: 'item-done',
+            currentIndex: i + 1,
+            total,
+            itemName: item.name,
+            itemId: item.id,
+            itemState: 'done',
+            itemPercent: 100,
+            percent: donePercent,
+            line: msg,
+            lineTr: msg,
+          });
+        } catch (err) {
+          const reason = (err as Error).message || 'Resmi indirme sayfası açılamadı.';
+          failed.push({ name: item.name, reason });
+          onProgress({
+            operation,
+            status: 'item-error',
+            currentIndex: i + 1,
+            total,
+            itemName: item.name,
+            itemId: item.id,
+            itemState: 'error',
+            itemPercent: 100,
+            percent: donePercent,
+            line: `Hata: ${reason}`,
+            lineTr: `Hata: ${reason}`,
+          });
+        }
       }
       continue;
     }
@@ -2022,6 +2094,10 @@ export async function runBatchOperation(
         activeBatchProcess = null;
       }
       classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
+      if (batchCancelled) {
+        cleanupShortcutSnapshot(shortcutSnapshot);
+        break;
+      }
       if (!classification.pushToSucceeded && classification.signedCode === -2147012894) {
         classification.reason =
           'İndirme sunucusu zaman aşımına uğradı (0x80072EE2). Bağlantıyı kontrol edip tekrar deneyin.';

@@ -84,6 +84,59 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
   return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }
 
+const SmoothSpeedBar: React.FC<{
+  targetPercent: number;
+  isUpload: boolean;
+  active: boolean;
+}> = ({ targetPercent, isUpload, active }) => {
+  const barRef = useRef<HTMLDivElement>(null);
+  const currentRef = useRef(targetPercent);
+  const targetRef = useRef(targetPercent);
+
+  useEffect(() => {
+    targetRef.current = targetPercent;
+    if (targetPercent === 0 || (targetPercent < currentRef.current - 25 && active)) {
+      currentRef.current = targetPercent;
+      if (barRef.current) {
+        barRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, currentRef.current / 100))})`;
+      }
+      return;
+    }
+    let rafId = 0;
+    const step = () => {
+      const diff = targetRef.current - currentRef.current;
+      if (Math.abs(diff) > 0.03) {
+        currentRef.current += diff * 0.14;
+        if (barRef.current) {
+          barRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, currentRef.current / 100))})`;
+        }
+        rafId = requestAnimationFrame(step);
+      } else {
+        currentRef.current = targetRef.current;
+        if (barRef.current) {
+          barRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, currentRef.current / 100))})`;
+        }
+      }
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [targetPercent, active]);
+
+  return (
+    <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/5 overflow-hidden">
+      <div
+        ref={barRef}
+        className={`h-full w-full origin-left will-change-transform ${
+          isUpload
+            ? 'bg-gradient-to-r from-indigo-500 via-purple-400 to-fuchsia-400 shadow-[0_0_10px_rgba(168,85,247,0.75)]'
+            : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-teal-300 shadow-[0_0_10px_rgba(34,211,238,0.75)]'
+        }`}
+        style={{ transform: `scaleX(${Math.max(0, Math.min(1, targetPercent / 100))})` }}
+      />
+    </div>
+  );
+};
+
 const SpeedometerGauge: React.FC<{
   mbps: number;
   phase: 'idle' | SpeedTestProgressEvent['phase'];
@@ -94,24 +147,28 @@ const SpeedometerGauge: React.FC<{
 
   useEffect(() => {
     targetRef.current = mbps;
-  }, [mbps]);
-
-  useEffect(() => {
+    if (Math.abs(targetRef.current - currentRef.current) <= 0.04) {
+      if (currentRef.current !== targetRef.current) {
+        currentRef.current = targetRef.current;
+        setSmoothMbps(currentRef.current);
+      }
+      return;
+    }
     let rafId = 0;
     const tick = () => {
       const diff = targetRef.current - currentRef.current;
       if (Math.abs(diff) > 0.04) {
         currentRef.current += diff * 0.16;
         setSmoothMbps(currentRef.current);
-      } else if (currentRef.current !== targetRef.current) {
+        rafId = requestAnimationFrame(tick);
+      } else {
         currentRef.current = targetRef.current;
         setSmoothMbps(currentRef.current);
       }
-      rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [mbps]);
 
   const cx = 170;
   const cy = 154;
@@ -129,13 +186,13 @@ const SpeedometerGauge: React.FC<{
         <defs>
           <linearGradient id="speedGradDl" x1="0%" y1="100%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="#0ea5e9" />
-            <stop offset="55%" stopColor="#22d3ee" />
-            <stop offset="100%" stopColor="#5eead4" />
+            <stop offset="55%" stopColor="#38bdf8" />
+            <stop offset="100%" stopColor="#7dd3fc" />
           </linearGradient>
           <linearGradient id="speedGradUl" x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#6366f1" />
-            <stop offset="55%" stopColor="#a855f7" />
-            <stop offset="100%" stopColor="#e879f9" />
+            <stop offset="0%" stopColor="#d99b16" />
+            <stop offset="55%" stopColor="#eab338" />
+            <stop offset="100%" stopColor="#f5c451" />
           </linearGradient>
           <linearGradient id="needleGrad" x1="0%" y1="100%" x2="0%" y2="0%">
             <stop offset="0%" stopColor="rgba(148,163,184,0)" />
@@ -157,7 +214,7 @@ const SpeedometerGauge: React.FC<{
           <path
             d={activePath}
             fill="none"
-            stroke={isUpload ? '#a855f7' : '#22d3ee'}
+            stroke={isUpload ? '#f5c451' : '#38bdf8'}
             strokeWidth="26"
             strokeOpacity="0.2"
             strokeLinecap="butt"
@@ -535,6 +592,7 @@ export const NetworkPage: React.FC = () => {
               <span>{hideIp ? 'IP Göster' : 'IP Gizle'}</span>
             </button>
             <button
+              data-sel-btn=""
               onClick={handleSpeedTest}
               disabled={speedTesting}
               className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition shadow-glow"
@@ -615,20 +673,13 @@ export const NetworkPage: React.FC = () => {
           </div>
         )}
 
-        {/* Ookla-style Bottom Progress Bar */}
+        {/* Ookla-style Smooth 60fps Bottom Progress Bar */}
         {(speedTesting || (speedLive?.progressPercent ?? 0) > 0) && (
-          <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/5 overflow-hidden">
-            <div
-              className={`h-full transition-all duration-150 ${
-                gaugePhase === 'upload'
-                  ? 'bg-gradient-to-r from-indigo-500 via-purple-400 to-fuchsia-400 shadow-[0_0_10px_rgba(168,85,247,0.75)]'
-                  : 'bg-gradient-to-r from-sky-500 via-cyan-400 to-teal-300 shadow-[0_0_10px_rgba(34,211,238,0.75)]'
-              }`}
-              style={{
-                width: `${Math.min(100, Math.max(0, speedLive?.progressPercent ?? (speedTesting ? 5 : 0)))}%`,
-              }}
-            />
-          </div>
+          <SmoothSpeedBar
+            targetPercent={Math.min(100, Math.max(0, speedLive?.progressPercent ?? (speedTesting ? 5 : 0)))}
+            isUpload={gaugePhase === 'upload'}
+            active={speedTesting}
+          />
         )}
       </div>
 
@@ -657,10 +708,11 @@ export const NetworkPage: React.FC = () => {
                 key={p.id}
                 onClick={() => handleSetDns(p.id)}
                 disabled={busyDns !== null || !state?.dns.adapterName}
+                data-sel-active={active ? '1' : '0'}
                 className={`rounded-xl p-3 text-left border transition ${
                   active
-                    ? 'bg-cyan-500/15 border-cyan-500/50'
-                    : 'glass-card hover:border-cyan-500/35'
+                    ? 'bg-[var(--sel-bg)] border-[var(--sel-border)]'
+                    : 'glass-card hover:border-[var(--sel-border)]'
                 }`}
               >
                 <div className="text-xs font-semibold flex items-center justify-between gap-1">
@@ -804,7 +856,7 @@ export const NetworkPage: React.FC = () => {
           <button
             onClick={handleDiagnose}
             disabled={diagnosing}
-            className="px-3.5 py-1.5 rounded-xl bg-violet-500 hover:bg-violet-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+            className="px-3.5 py-1.5 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] border border-[var(--btn-primary-border)] text-[var(--btn-primary-fg)] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
           >
             {diagnosing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Stethoscope className="w-3.5 h-3.5" />}
             {diagnosing ? 'Taranıyor...' : 'Sorunları Tara & Öner'}
@@ -968,9 +1020,10 @@ export const NetworkPage: React.FC = () => {
               <button
                 key={st}
                 onClick={() => setConnFilter(st)}
+                data-sel-active={connFilter === st ? '1' : '0'}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
                   connFilter === st
-                    ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                    ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
                     : 'glass-card text-[var(--text-secondary)]'
                 }`}
               >
@@ -980,7 +1033,7 @@ export const NetworkPage: React.FC = () => {
             <button
               onClick={handleLoadConnections}
               disabled={loadingConns}
-              className="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] border border-[var(--btn-primary-border)] text-[var(--btn-primary-fg)] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingConns ? 'animate-spin' : ''}`} />
               Bağlantıları Tara

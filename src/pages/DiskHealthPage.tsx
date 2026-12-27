@@ -63,11 +63,12 @@ function buildTextReport(
   disks: DiskHealthInfo[],
   unit: 'C' | 'F',
   rawMode: 'hex' | 'dec',
-  hideSerial: boolean
+  hideSerial: boolean,
+  appVersion = '5.9.2'
 ): string {
   const lines: string[] = [];
   lines.push('----------------------------------------------------------------------------');
-  lines.push('System Manager Pro v2.9.0 - Disk Sağlığı & S.M.A.R.T. Raporu');
+  lines.push(`System Manager Pro v${appVersion} - Disk Sağlığı & S.M.A.R.T. Raporu`);
   lines.push(`Oluşturulma: ${new Date().toLocaleString('tr-TR')}`);
   lines.push('----------------------------------------------------------------------------');
   for (const d of disks) {
@@ -213,7 +214,8 @@ const SpecRow: React.FC<{
 );
 
 export const DiskHealthPage: React.FC = () => {
-  const { pushToast } = useApp();
+  const { pushToast, releasesReport } = useApp();
+  const appVersion = releasesReport?.currentVersion || '5.9.2';
   const [disks, setDisks] = useState<DiskHealthInfo[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -278,7 +280,7 @@ export const DiskHealthPage: React.FC = () => {
 
   const handleCopyReport = async () => {
     if (disks.length === 0) return;
-    const report = buildTextReport(disks, tempUnit, rawMode, hideSerial);
+    const report = buildTextReport(disks, tempUnit, rawMode, hideSerial, appVersion);
     try {
       await navigator.clipboard.writeText(report);
       pushToast('Rapor panoya kopyalandı', 'success', 'CrystalDiskInfo biçiminde kopyalandı.');
@@ -299,7 +301,7 @@ export const DiskHealthPage: React.FC = () => {
             null,
             2
           )
-        : buildTextReport(disks, tempUnit, rawMode, hideSerial);
+        : buildTextReport(disks, tempUnit, rawMode, hideSerial, appVersion);
     const res = await window.smp.diskHealth.export(content, ext);
     if (res?.saved) {
       pushToast('Rapor dışa aktarıldı', 'success', res.path);
@@ -461,7 +463,7 @@ export const DiskHealthPage: React.FC = () => {
                     {d.driveLetters !== '—' ? d.driveLetters : `Disk ${d.diskNumber}`}
                   </div>
                   {selected && (
-                    <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r from-blue-500 via-sky-400 to-cyan-400 rounded-full" />
+                    <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-[var(--sel-solid)] rounded-full" />
                   )}
                 </button>
               );
@@ -500,11 +502,12 @@ export const DiskHealthPage: React.FC = () => {
                         Sağlık Durumu
                       </div>
                       <div
+                        data-disk-badge={activeDisk.healthStatus}
                         className={`relative overflow-hidden rounded-lg border bg-gradient-to-b py-3.5 px-2.5 ${healthCardClasses(
                           activeDisk.healthStatus
                         )}`}
                       >
-                        <div className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/50 to-transparent pointer-events-none" />
+                        <div className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent pointer-events-none" />
                         <div className="relative text-lg font-extrabold leading-tight drop-shadow-sm">
                           {activeDisk.healthLabel}
                         </div>
@@ -545,6 +548,14 @@ export const DiskHealthPage: React.FC = () => {
                         sensorText ? ` · ${sensorText}` : ''
                       }`
                     : undefined;
+                const tempTone =
+                  activeDisk.temperatureC === null
+                    ? 'unknown'
+                    : activeDisk.temperatureC >= 60
+                    ? 'hot'
+                    : activeDisk.temperatureC >= 50
+                    ? 'warm'
+                    : 'cool';
                 return (
                   <HoverTip content={tempTip} align="left" className="w-full max-w-[164px]">
                     <div className="w-full text-center cursor-help">
@@ -552,11 +563,12 @@ export const DiskHealthPage: React.FC = () => {
                         Sıcaklık
                       </div>
                       <div
+                        data-disk-temp={tempTone}
                         className={`relative overflow-hidden rounded-full border bg-gradient-to-b py-2 px-3 ${tempPillClasses(
                           activeDisk.temperatureC
                         )}`}
                       >
-                        <div className="absolute inset-x-2 top-0 h-1/2 rounded-full bg-gradient-to-b from-white/55 to-transparent pointer-events-none" />
+                        <div className="absolute inset-x-2 top-0 h-1/2 rounded-full bg-gradient-to-b from-white/25 to-transparent pointer-events-none" />
                         <div className="relative text-lg font-extrabold tabular-nums">
                           {formatTemp(activeDisk.temperatureC, tempUnit)}
                         </div>

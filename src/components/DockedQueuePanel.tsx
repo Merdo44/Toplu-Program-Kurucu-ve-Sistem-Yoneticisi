@@ -16,10 +16,13 @@ const STORE_ID_RE = /^(9[A-Z0-9]{11}|XP[A-Z0-9]{12})$/i;
 
 function getFriendlyQueueLabel(
   source: 'winget' | 'msstore',
-  app: { storeOnly: boolean; wingetId: string; publisher: string },
+  app: { storeOnly: boolean; wingetId: string; publisher: string; downloadUrl?: string },
   version?: string
 ) {
   if (version) return `v${version}`;
+  if (!app.wingetId && !app.storeOnly && app.downloadUrl && !/\.exe$/i.test(app.downloadUrl)) {
+    return 'Resmi Portal / Web';
+  }
   if (source === 'msstore' || app.storeOnly || STORE_ID_RE.test(app.wingetId || '')) {
     return 'Microsoft Store';
   }
@@ -110,11 +113,25 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
     }
   }, [queue.length, batchRunning]);
 
+  const targetItemsForOp = (op: ConfirmOperation | null) => {
+    if (!op) return [];
+    if (op === 'upgrade') {
+      const up = queue.filter((q) => isAppUpgradable(q.app));
+      return up.length > 0 ? up : queue;
+    }
+    if (op === 'uninstall') {
+      return queue.filter((q) => isAppInstalled(q.app));
+    }
+    const notInst = queue.filter((q) => !isAppInstalled(q.app));
+    return notInst.length > 0 ? notInst : queue;
+  };
+
   const handleConfirmAction = (deepClean?: boolean) => {
     if (!confirmOp) return;
     const op = confirmOp;
+    const targets = targetItemsForOp(op);
     setConfirmOp(null);
-    runBatch(op, undefined, deepClean);
+    runBatch(op, targets, deepClean);
   };
 
   return (
@@ -127,9 +144,9 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
             animate={{ width: 320, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-            className="shrink-0 overflow-hidden sticky top-4 self-start max-h-[calc(100vh-108px)]"
+            className="shrink-0 h-full overflow-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]"
           >
-            <div className="w-[320px] glass-card rounded-2xl flex flex-col max-h-[calc(100vh-108px)] border border-[var(--border-strong)] shadow-xl">
+            <div className="w-[320px] h-full flex flex-col">
               {/* Header */}
               <div className="flex items-center justify-between gap-2 px-3.5 py-3 border-b border-[var(--border-subtle)] shrink-0">
                 <div className="min-w-0">
@@ -171,24 +188,26 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                   </div>
                 ) : (
                   <Reorder.Group axis="y" values={queue} onReorder={reorderQueue} className="space-y-1.5">
-                    {queue.map((item) => (
-                      <QueueRow
-                        key={item.app.id}
-                        item={item}
-                        progress={itemProgressMap[item.app.id]}
-                        visuals={getProgressVisuals(itemProgressMap[item.app.id])}
-                        friendlyLabel={getFriendlyQueueLabel(item.source, item.app, item.version)}
-                        batchRunning={batchRunning}
-                        compact
-                        onToggleSource={() =>
-                          setQueueItemSource(
-                            item.app.id,
-                            item.source === 'winget' ? 'msstore' : 'winget'
-                          )
-                        }
-                        onRemove={() => removeFromQueue(item.app.id)}
-                      />
-                    ))}
+                    <AnimatePresence initial={false} mode="popLayout">
+                      {queue.map((item) => (
+                        <QueueRow
+                          key={item.app.id}
+                          item={item}
+                          progress={itemProgressMap[item.app.id]}
+                          visuals={getProgressVisuals(itemProgressMap[item.app.id])}
+                          friendlyLabel={getFriendlyQueueLabel(item.source, item.app, item.version)}
+                          batchRunning={batchRunning}
+                          compact
+                          onToggleSource={() =>
+                            setQueueItemSource(
+                              item.app.id,
+                              item.source === 'winget' ? 'msstore' : 'winget'
+                            )
+                          }
+                          onRemove={() => removeFromQueue(item.app.id)}
+                        />
+                      ))}
+                    </AnimatePresence>
                   </Reorder.Group>
                 )}
 
@@ -306,7 +325,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
 
       <ConfirmActionModal
         operation={confirmOp}
-        apps={queue.map((q) => q.app)}
+        apps={targetItemsForOp(confirmOp).map((q) => q.app)}
         onConfirm={handleConfirmAction}
         onCancel={() => setConfirmOp(null)}
       />

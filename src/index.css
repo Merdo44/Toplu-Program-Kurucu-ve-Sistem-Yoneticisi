@@ -37,6 +37,23 @@
     box-sizing: border-box;
   }
 
+  *:focus {
+    outline: none;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible,
+  [role="button"]:focus-visible,
+  [role="switch"]:focus-visible,
+  [role="checkbox"]:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--focus-ring, rgba(228, 230, 235, 0.35));
+  }
+
   html,
   body,
   #root {
@@ -146,4 +163,752 @@
 .smp-card-enter {
   animation: smpCardIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: calc(var(--i, 0) * 16ms);
+}
+
+/* ===== Reversible Matte Minimal UI Style (Velvet Dark + Warm Cream Light) ===== */
+html.dark.ui-minimal {
+  --bg-base: #18181b;
+  --bg-panel: #18181b;
+  --bg-card: #1f1f23;
+  --bg-card-hover: #26262b;
+  --bg-inset: #16161a;
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --tone-green-fg: #34d399;
+  --tone-green-solid: #34d399;
+  --tone-green-bg: rgba(52, 211, 153, 0.12);
+  --tone-green-border: rgba(52, 211, 153, 0.28);
+
+  --tone-amber-fg: #f5c451;
+  --tone-amber-solid: #eab338;
+  --tone-amber-bg: rgba(245, 196, 81, 0.12);
+  --tone-amber-border: rgba(245, 196, 81, 0.28);
+
+  --tone-red-fg: #f27474;
+  --tone-red-solid: #e05c5c;
+  --tone-red-bg: rgba(242, 116, 116, 0.12);
+  --tone-red-border: rgba(242, 116, 116, 0.28);
+
+  --tone-blue-fg: #38bdf8;
+  --tone-blue-solid: #38bdf8;
+  --tone-blue-bg: rgba(56, 189, 248, 0.12);
+  --tone-blue-border: rgba(56, 189, 248, 0.28);
+
+  --tone-purple-fg: #d4d4d8;
+  --tone-purple-solid: #a1a1aa;
+  --tone-purple-bg: rgba(255, 255, 255, 0.06);
+  --tone-purple-border: rgba(255, 255, 255, 0.12);
+
+  /* Crisp BatteryHub white primary pill / CTA ("Son 24 saat" style) */
+  --sel-solid: #fafafa;
+  --sel-solid-hover: #ffffff;
+  --sel-solid-fg: #18181b;
+  /* Selected large card surface (subtle lifted zinc, never glaring white) */
+  --sel-bg: #27272d;
+  --sel-border: rgba(250, 250, 250, 0.34);
+  --sel-fg: #fafafa;
+  --focus-ring: rgba(56, 189, 248, 0.45);
+
+  --btn-primary-bg: #fafafa;
+  --btn-primary-hover: #ffffff;
+  --btn-primary-fg: #18181b;
+  --btn-primary-border: #fafafa;
+
+  --btn-secondary-bg: #27272c;
+  --btn-secondary-hover: #303037;
+  --btn-secondary-fg: #fafafa;
+  --btn-secondary-border: rgba(255, 255, 255, 0.11);
+
+  --btn-danger-bg: #362024;
+  --btn-danger-hover: #45282d;
+  --btn-danger-fg: #f27474;
+  --btn-danger-border: transparent;
+
+  --nav-active-bg: #27272d;
+  --nav-active-fg: #fafafa;
+
+  --pill-active-bg: #fafafa;
+  --pill-active-fg: #18181b;
+  --pill-active-border: #fafafa;
+
+  --switch-on-bg: #34d399;
+  --switch-off-bg: #3f3f46;
+  --switch-thumb: #fafafa;
+  --check-fg: #18181b;
+}
+
+html:not(.dark).ui-minimal {
+  --bg-base: #f4f3ef;
+  --bg-panel: #eceae4;
+  --bg-card: #faf9f6;
+  --bg-card-hover: #f0eee8;
+  --bg-inset: #eeede8;
+  --border-subtle: rgba(24, 24, 27, 0.08);
+  --border-strong: rgba(24, 24, 27, 0.16);
+  --text-primary: #27272a;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  --tone-green-fg: #059669;
+  --tone-green-solid: #10b981;
+  --tone-green-bg: rgba(16, 185, 129, 0.1);
+  --tone-green-border: rgba(16, 185, 129, 0.25);
+
+  --tone-amber-fg: #b47b0a;
+  --tone-amber-solid: #d99b16;
+  --tone-amber-bg: rgba(217, 155, 22, 0.11);
+  --tone-amber-border: rgba(217, 155, 22, 0.26);
+
+  --tone-red-fg: #c93b3b;
+  --tone-red-solid: #dc4c4c;
+  --tone-red-bg: rgba(220, 76, 76, 0.1);
+  --tone-red-border: rgba(220, 76, 76, 0.24);
+
+  --tone-blue-fg: #0284c7;
+  --tone-blue-solid: #0ea5e9;
+  --tone-blue-bg: rgba(14, 165, 233, 0.1);
+  --tone-blue-border: rgba(14, 165, 233, 0.25);
+
+  --tone-purple-fg: #52525b;
+  --tone-purple-solid: #71717a;
+  --tone-purple-bg: rgba(24, 24, 27, 0.06);
+  --tone-purple-border: rgba(24, 24, 27, 0.14);
+
+  --sel-solid: #474b54;
+  --sel-solid-hover: #3b3f47;
+  --sel-solid-fg: #fafafa;
+  --sel-bg: #e7e5de;
+  --sel-border: rgba(71, 75, 84, 0.3);
+  --sel-fg: #27272a;
+  --focus-ring: rgba(2, 132, 199, 0.35);
+
+  --btn-primary-bg: #474b54;
+  --btn-primary-hover: #3b3f47;
+  --btn-primary-fg: #fafafa;
+  --btn-primary-border: #474b54;
+
+  --btn-secondary-bg: #eae8e1;
+  --btn-secondary-hover: #dfddd4;
+  --btn-secondary-fg: #27272a;
+  --btn-secondary-border: rgba(39, 39, 42, 0.14);
+
+  --btn-danger-bg: #f6e2e2;
+  --btn-danger-hover: #eed3d3;
+  --btn-danger-fg: #b93838;
+  --btn-danger-border: transparent;
+
+  --nav-active-bg: #e4e2db;
+  --nav-active-fg: #27272a;
+
+  --pill-active-bg: #474b54;
+  --pill-active-fg: #fafafa;
+  --pill-active-border: #474b54;
+
+  --switch-on-bg: #10b981;
+  --switch-off-bg: #d4d2cb;
+  --switch-thumb: #ffffff;
+  --check-fg: #fafafa;
+}
+
+.ui-minimal .app-mesh-bg {
+  background-image: none;
+  background-color: var(--bg-base);
+}
+
+.ui-minimal .glass-panel,
+.ui-minimal .glass-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ui-minimal .shadow-glow {
+  box-shadow: none !important;
+}
+
+.ui-minimal .rounded-2xl {
+  border-radius: 14px;
+}
+
+.ui-minimal .glass-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+.ui-minimal .glass-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.ui-minimal .app-card-surface:hover {
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.22);
+}
+
+/* Soften pure-white translucent chips & meter tracks in warm cream light mode */
+html:not(.dark).ui-minimal .bg-white\/5 {
+  background-color: rgba(74, 63, 46, 0.045) !important;
+}
+
+html:not(.dark).ui-minimal .bg-white\/10 {
+  background-color: rgba(74, 63, 46, 0.11) !important;
+}
+
+html:not(.dark).ui-minimal [class*="bg-white/[0.0"] {
+  background-color: rgba(39, 39, 42, 0.035) !important;
+}
+
+html:not(.dark).ui-minimal [class~="bg-black/50"]:not(.fixed):not(.absolute):not(.inset-0),
+html:not(.dark).ui-minimal [class~="bg-black/40"]:not(.fixed):not(.absolute):not(.inset-0),
+html:not(.dark).ui-minimal [class~="bg-black/25"]:not(.fixed):not(.absolute):not(.inset-0),
+html:not(.dark).ui-minimal [class~="bg-black/20"]:not(.fixed):not(.absolute):not(.inset-0),
+html:not(.dark).ui-minimal [class~="bg-slate-900/60"]:not(.fixed):not(.absolute):not(.inset-0) {
+  background-color: var(--bg-inset) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+html:not(.dark).ui-minimal button[data-sel-btn],
+html:not(.dark).ui-minimal button[class*="bg-gradient-to-"]:not([class*="rose"]):not([class*="red"]):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+html:not(.dark).ui-minimal button.glass-card:not(.rounded-2xl):not(.text-left):not(.p-3):not(.p-3\.5):not(.p-4):not([role="switch"]):not([data-sel-btn]):not([data-auto-btn]):not([data-sel-active="1"]) {
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.12) !important;
+}
+
+html:not(.dark).ui-minimal button[data-sel-btn]:active:not(:disabled),
+html:not(.dark).ui-minimal button[class*="bg-gradient-to-"]:not([class*="rose"]):not([class*="red"]):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active:not(:disabled),
+html:not(.dark).ui-minimal button.glass-card:not(.rounded-2xl):not(.text-left):not(.p-3):not(.p-3\.5):not(.p-4):not([role="switch"]):not([data-sel-btn]):not([data-auto-btn]):not([data-sel-active="1"]):active:not(:disabled) {
+  box-shadow: inset 0 1px 2px rgba(24, 24, 27, 0.16) !important;
+}
+
+.ui-minimal main h1 {
+  font-size: 1.375rem;
+  line-height: 1.85rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ui-minimal main h1 svg {
+  color: var(--text-secondary) !important;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Hide static subtitle essays under page headings (keep dynamic ones tagged data-keep-minimal) */
+.ui-minimal main h1 + p:not([data-keep-minimal]) {
+  display: none;
+}
+
+/* Calm matte inputs & selects in both Dark & Warm Cream Light */
+.ui-minimal select,
+.ui-minimal input[type="text"]:not(.bg-transparent),
+.ui-minimal input:not([type]):not(.bg-transparent) {
+  background-color: var(--bg-inset) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+
+.ui-minimal input.bg-transparent {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: var(--text-primary) !important;
+}
+
+.ui-minimal select option {
+  background-color: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+}
+
+/* Unified primary tactile action buttons across ALL pages (crisp soft-white on dark, charcoal on light) */
+.ui-minimal button[class*="bg-gradient-to-"]:not([class*="rose"]):not([class*="red"]):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-blue-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-blue-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-violet-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-violet-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-indigo-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-indigo-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-cyan-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-cyan-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-sky-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-sky-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-emerald-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-emerald-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-teal-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-teal-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) {
+  background-image: none !important;
+  background-color: var(--btn-primary-bg) !important;
+  border: 1px solid var(--btn-primary-border) !important;
+  color: var(--btn-primary-fg) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 -1px 0 rgba(0, 0, 0, 0.14) !important;
+}
+
+.ui-minimal button[class*="bg-gradient-to-"]:not([class*="rose"]):not([class*="red"]):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-blue-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-blue-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-violet-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-violet-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-indigo-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-indigo-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-cyan-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-cyan-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-sky-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-sky-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-emerald-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-emerald-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-teal-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg,
+.ui-minimal button.bg-teal-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) svg {
+  color: var(--btn-primary-fg) !important;
+}
+
+.ui-minimal button[class*="bg-gradient-to-"]:not([class*="rose"]):not([class*="red"]):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-blue-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-blue-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-violet-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-violet-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-indigo-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-indigo-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-cyan-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-cyan-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-sky-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-sky-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-emerald-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-emerald-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-teal-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active,
+.ui-minimal button.bg-teal-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):active {
+  transform: translateY(0.5px);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25) !important;
+}
+
+/* Unified tactile secondary action buttons (raised darker surface vs flat cards, press feedback) */
+.ui-minimal button.glass-card:not(.rounded-2xl):not(.text-left):not(.p-3):not(.p-3\.5):not(.p-4):not([role="switch"]):not([data-sel-btn]):not([data-auto-btn]):not([data-sel-active="1"]) {
+  background-color: var(--btn-secondary-bg) !important;
+  border: 1px solid var(--btn-secondary-border) !important;
+  color: var(--btn-secondary-fg) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3) !important;
+}
+
+.ui-minimal button.glass-card:not(.rounded-2xl):not(.text-left):not(.p-3):not(.p-3\.5):not(.p-4):not([role="switch"]):not([data-sel-btn]):not([data-auto-btn]):not([data-sel-active="1"]):hover:not(:disabled) {
+  background-color: var(--btn-secondary-hover) !important;
+}
+
+.ui-minimal button.glass-card:not(.rounded-2xl):not(.text-left):not(.p-3):not(.p-3\.5):not(.p-4):not([role="switch"]):not([data-sel-btn]):not([data-auto-btn]):not([data-sel-active="1"]):active:not(:disabled) {
+  transform: translateY(0.5px);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.32) !important;
+}
+
+.ui-minimal button[class*="bg-gradient-to-"]:not([class*="rose"]):not([class*="red"]):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-blue-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-blue-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-violet-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-violet-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-indigo-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-indigo-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-cyan-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-cyan-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-sky-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-sky-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-emerald-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-emerald-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-teal-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover,
+.ui-minimal button.bg-teal-600:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):hover {
+  background-color: var(--btn-primary-hover) !important;
+}
+
+.ui-minimal button.bg-amber-500:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]),
+.ui-minimal button.bg-amber-400:not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]) {
+  background-image: none !important;
+  background-color: var(--tone-amber-bg) !important;
+  border: 1px solid var(--tone-amber-border) !important;
+  color: var(--tone-amber-fg) !important;
+  box-shadow: none !important;
+}
+
+.ui-minimal button[class*="from-rose"],
+.ui-minimal button[class~="bg-rose-500"],
+.ui-minimal button[class~="bg-rose-500/15"],
+.ui-minimal button[class~="bg-rose-500/20"],
+.ui-minimal button[class~="bg-rose-500/25"],
+.ui-minimal button[class~="bg-rose-600"],
+.ui-minimal button[class~="bg-rose-600/90"],
+.ui-minimal button[class~="bg-red-500"],
+.ui-minimal button[class~="bg-red-500/15"],
+.ui-minimal button[class~="bg-red-500/20"],
+.ui-minimal button[class~="bg-red-600"] {
+  background-image: none !important;
+  background-color: var(--btn-danger-bg) !important;
+  border: 1px solid var(--btn-danger-border) !important;
+  color: var(--btn-danger-fg) !important;
+  box-shadow: none !important;
+}
+
+.ui-minimal button[class*="from-rose"] svg,
+.ui-minimal button[class~="bg-rose-500"] svg,
+.ui-minimal button[class~="bg-rose-500/15"] svg,
+.ui-minimal button[class~="bg-rose-500/20"] svg,
+.ui-minimal button[class~="bg-rose-500/25"] svg,
+.ui-minimal button[class~="bg-rose-600"] svg,
+.ui-minimal button[class~="bg-rose-600/90"] svg,
+.ui-minimal button[class~="bg-red-500"] svg,
+.ui-minimal button[class~="bg-red-500/15"] svg,
+.ui-minimal button[class~="bg-red-500/20"] svg,
+.ui-minimal button[class~="bg-red-600"] svg {
+  color: var(--btn-danger-fg) !important;
+}
+
+.ui-minimal button[class*="from-rose"]:hover,
+.ui-minimal button[class~="bg-rose-500"]:hover,
+.ui-minimal button[class~="bg-rose-500/15"]:hover,
+.ui-minimal button[class~="bg-rose-500/20"]:hover,
+.ui-minimal button[class~="bg-rose-500/25"]:hover,
+.ui-minimal button[class~="bg-rose-600"]:hover,
+.ui-minimal button[class~="bg-rose-600/90"]:hover,
+.ui-minimal button[class~="bg-red-500"]:hover,
+.ui-minimal button[class~="bg-red-500/15"]:hover,
+.ui-minimal button[class~="bg-red-500/20"]:hover,
+.ui-minimal button[class~="bg-red-600"]:hover {
+  background-color: var(--btn-danger-hover) !important;
+}
+
+/* Crisp BatteryHub active pill buttons ("Son 24 saat" look) */
+.ui-minimal button[class~="bg-blue-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-indigo-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-cyan-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-cyan-500/15"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-emerald-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-emerald-500/15"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-violet-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-amber-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-amber-500/15"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[class~="bg-blue-500/15"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]),
+.ui-minimal button[data-sel-active="1"]:not(.text-left) {
+  background-color: var(--pill-active-bg) !important;
+  border-color: var(--pill-active-border) !important;
+  color: var(--pill-active-fg) !important;
+}
+
+.ui-minimal button[class~="bg-blue-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-indigo-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-cyan-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-cyan-500/15"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-emerald-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-emerald-500/15"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-violet-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-amber-500/20"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-amber-500/15"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[class~="bg-blue-500/15"]:not(.text-left):not([role="switch"]):not([data-smp-checkbox]):not([data-color-swatch]):not([data-sel-btn]):not([data-auto-btn]) svg,
+.ui-minimal button[data-sel-active="1"]:not(.text-left) svg {
+  color: var(--pill-active-fg) !important;
+}
+
+/* Monochrome matte icon containers */
+html.dark.ui-minimal div.w-9.h-9[class*="-500/15"],
+html.dark.ui-minimal div.w-10.h-10[class*="-500/"],
+html.dark.ui-minimal div.w-11.h-11[class*="-500/15"],
+html.dark.ui-minimal div.w-16.h-16[class*="-500/15"],
+html.dark.ui-minimal div.w-20.h-20[class*="-500/15"] {
+  background-image: none !important;
+  background-color: rgba(255, 255, 255, 0.045) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: none !important;
+}
+
+html:not(.dark).ui-minimal div.w-9.h-9[class*="-500/15"],
+html:not(.dark).ui-minimal div.w-10.h-10[class*="-500/"],
+html:not(.dark).ui-minimal div.w-11.h-11[class*="-500/15"],
+html:not(.dark).ui-minimal div.w-16.h-16[class*="-500/15"],
+html:not(.dark).ui-minimal div.w-20.h-20[class*="-500/15"] {
+  background-image: none !important;
+  background-color: rgba(74, 63, 46, 0.06) !important;
+  border-color: rgba(74, 63, 46, 0.1) !important;
+  box-shadow: none !important;
+}
+
+/* Soft desaturated text & icon tones — ALL Tailwind color families */
+.ui-minimal [class*="text-blue-"],
+.ui-minimal [class*="text-cyan-"],
+.ui-minimal [class*="text-sky-"] {
+  color: var(--tone-blue-fg) !important;
+}
+
+.ui-minimal [class*="text-indigo-"],
+.ui-minimal [class*="text-violet-"],
+.ui-minimal [class*="text-purple-"],
+.ui-minimal [class*="text-fuchsia-"],
+.ui-minimal [class*="text-pink-"] {
+  color: var(--tone-purple-fg) !important;
+}
+
+.ui-minimal [class*="text-emerald-"],
+.ui-minimal [class*="text-green-"],
+.ui-minimal [class*="text-teal-"],
+.ui-minimal [class*="text-lime-"] {
+  color: var(--tone-green-fg) !important;
+}
+
+.ui-minimal [class*="text-amber-"],
+.ui-minimal [class*="text-yellow-"],
+.ui-minimal [class*="text-orange-"] {
+  color: var(--tone-amber-fg) !important;
+}
+
+.ui-minimal [class*="text-rose-"],
+.ui-minimal [class*="text-red-"] {
+  color: var(--tone-red-fg) !important;
+}
+
+/* Soft tinted surfaces, badges & banners — ALL families */
+.ui-minimal :not(button)[class*="bg-blue-500/"],
+.ui-minimal :not(button)[class*="bg-cyan-500/"],
+.ui-minimal :not(button)[class*="bg-sky-500/"] {
+  background-color: var(--tone-blue-bg) !important;
+  border-color: var(--tone-blue-border) !important;
+}
+
+.ui-minimal :not(button)[class*="bg-indigo-500/"],
+.ui-minimal :not(button)[class*="bg-violet-500/"],
+.ui-minimal :not(button)[class*="bg-purple-500/"],
+.ui-minimal :not(button)[class*="bg-pink-500/"] {
+  background-color: var(--tone-purple-bg) !important;
+  border-color: var(--tone-purple-border) !important;
+}
+
+.ui-minimal :not(button)[class*="bg-emerald-500/"],
+.ui-minimal :not(button)[class*="bg-green-500/"],
+.ui-minimal :not(button)[class*="bg-teal-500/"] {
+  background-color: var(--tone-green-bg) !important;
+  border-color: var(--tone-green-border) !important;
+}
+
+.ui-minimal :not(button)[class*="bg-amber-500/"],
+.ui-minimal :not(button)[class*="bg-yellow-500/"],
+.ui-minimal :not(button)[class*="bg-orange-500/"] {
+  background-color: var(--tone-amber-bg) !important;
+  border-color: var(--tone-amber-border) !important;
+}
+
+.ui-minimal :not(button)[class*="bg-rose-500/"],
+.ui-minimal :not(button)[class*="bg-red-500/"] {
+  background-color: var(--tone-red-bg) !important;
+  border-color: var(--tone-red-border) !important;
+}
+
+.ui-minimal [class*="border-blue-"],
+.ui-minimal [class*="border-cyan-"],
+.ui-minimal [class*="border-sky-"] {
+  border-color: var(--tone-blue-border) !important;
+}
+
+.ui-minimal [class*="border-indigo-"],
+.ui-minimal [class*="border-violet-"],
+.ui-minimal [class*="border-purple-"] {
+  border-color: var(--tone-purple-border) !important;
+}
+
+.ui-minimal [class*="border-emerald-"],
+.ui-minimal [class*="border-green-"],
+.ui-minimal [class*="border-teal-"] {
+  border-color: var(--tone-green-border) !important;
+}
+
+.ui-minimal [class*="border-amber-"],
+.ui-minimal [class*="border-yellow-"],
+.ui-minimal [class*="border-orange-"] {
+  border-color: var(--tone-amber-border) !important;
+}
+
+.ui-minimal [class*="border-rose-"],
+.ui-minimal [class*="border-red-"] {
+  border-color: var(--tone-red-border) !important;
+}
+
+/* Soft desaturated progress & meter bars (every family, excluding DiskHealth hero badges) */
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-amber"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-yellow"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-orange"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div.bg-amber-400:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div.bg-amber-500:not([data-disk-badge]):not([data-disk-temp]) {
+  background-image: none !important;
+  background-color: var(--tone-amber-solid) !important;
+}
+
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-rose"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-red"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div.bg-rose-500:not([data-disk-badge]):not([data-disk-temp]) {
+  background-image: none !important;
+  background-color: var(--tone-red-solid) !important;
+}
+
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-violet"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-indigo"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-purple"]:not([data-disk-badge]):not([data-disk-temp]) {
+  background-image: none !important;
+  background-color: var(--tone-purple-solid) !important;
+}
+
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-blue"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-cyan"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-sky"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div.bg-blue-500:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div.bg-cyan-400:not([data-disk-badge]):not([data-disk-temp]) {
+  background-image: none !important;
+  background-color: var(--tone-blue-solid) !important;
+}
+
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-emerald"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-green"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div[class*="bg-gradient-to-"][class*="from-teal"]:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div.bg-emerald-400:not([data-disk-badge]):not([data-disk-temp]),
+.ui-minimal div.bg-emerald-500:not([data-disk-badge]):not([data-disk-temp]) {
+  background-image: none !important;
+  background-color: var(--tone-green-solid) !important;
+}
+
+/* BatteryHub-style switches & unified matte blue checkboxes */
+.ui-minimal button[role="switch"][aria-checked="true"] {
+  background-color: var(--switch-on-bg) !important;
+  border-color: var(--switch-on-bg) !important;
+}
+
+.ui-minimal button[role="switch"][aria-checked="false"] {
+  background-color: var(--switch-off-bg) !important;
+  border-color: var(--border-strong) !important;
+}
+
+.ui-minimal button[role="switch"] > span {
+  background-color: var(--switch-thumb) !important;
+}
+
+.ui-minimal [data-smp-checkbox][data-checked="1"] {
+  background-image: none !important;
+  background-color: var(--sel-solid) !important;
+  border-color: var(--sel-solid) !important;
+  box-shadow: none !important;
+  color: var(--sel-solid-fg) !important;
+}
+
+.ui-minimal [data-smp-checkbox][data-checked="1"] svg {
+  color: var(--sel-solid-fg) !important;
+}
+
+/* Standardized monochrome primary CTA button */
+.ui-minimal button[data-sel-btn] {
+  background-image: none !important;
+  background-color: var(--sel-solid) !important;
+  border: 1px solid var(--sel-border) !important;
+  color: var(--sel-solid-fg) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 -1px 0 rgba(0, 0, 0, 0.14) !important;
+}
+
+.ui-minimal button[data-sel-btn]:hover:not(:disabled) {
+  background-color: var(--sel-solid-hover) !important;
+}
+
+.ui-minimal button[data-sel-btn]:active:not(:disabled) {
+  transform: translateY(0.5px);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25) !important;
+}
+
+.ui-minimal button[data-sel-btn] svg {
+  color: var(--sel-solid-fg) !important;
+}
+
+.ui-minimal div[data-sel-active="1"],
+.ui-minimal button.text-left[data-sel-active="1"] {
+  background-color: var(--sel-bg) !important;
+  border-color: var(--sel-border) !important;
+  color: var(--sel-fg) !important;
+}
+
+/* DiskHealthPage balanced satin hero badges aligned with BatteryHub palette */
+.ui-minimal [data-disk-badge="good"],
+.ui-minimal [data-disk-temp="cool"] {
+  background-image: linear-gradient(180deg, #5ccbf9 0%, #2ea8e0 100%) !important;
+  border-color: rgba(125, 211, 252, 0.55) !important;
+  color: #081b26 !important;
+  box-shadow: 0 4px 14px -6px rgba(56, 189, 248, 0.45) !important;
+}
+
+.ui-minimal [data-disk-badge="caution"],
+.ui-minimal [data-disk-temp="warm"] {
+  background-image: linear-gradient(180deg, #f5c451 0%, #d99f26 100%) !important;
+  border-color: rgba(245, 196, 81, 0.5) !important;
+  color: #1f1606 !important;
+  box-shadow: 0 4px 14px -6px rgba(217, 159, 38, 0.4) !important;
+}
+
+.ui-minimal [data-disk-badge="bad"],
+.ui-minimal [data-disk-temp="hot"] {
+  background-image: linear-gradient(180deg, #f27474 0%, #d45252 100%) !important;
+  border-color: rgba(242, 116, 116, 0.5) !important;
+  color: #fff6f6 !important;
+  box-shadow: 0 4px 14px -6px rgba(212, 82, 82, 0.4) !important;
+}
+
+.ui-minimal [data-disk-badge="unknown"],
+.ui-minimal [data-disk-temp="unknown"] {
+  background-image: linear-gradient(180deg, #9aa4b2 0%, #788392 100%) !important;
+  border-color: rgba(180, 190, 204, 0.45) !important;
+  color: #0f172a !important;
+  box-shadow: none !important;
+}
+
+.ui-minimal [data-disk-badge] > *,
+.ui-minimal [data-disk-temp] > * {
+  color: inherit !important;
+}
+
+/* Preserve inline color dot swatches (Ventoy theme editor) */
+.ui-minimal button[data-color-swatch] {
+  background-image: none !important;
+  box-shadow: none;
+}
+
+/* BatteryHub Zinc harmonized "Otomatik" pill inside Ventoy color rows */
+.ui-minimal button[data-auto-btn][data-auto-active="1"] {
+  background-color: var(--pill-active-bg) !important;
+  border: 1px solid var(--pill-active-border) !important;
+  color: var(--pill-active-fg) !important;
+}
+
+.ui-minimal button[data-auto-btn][data-auto-active="0"] {
+  background-color: #27272c !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  color: #a1a1aa !important;
+}
+
+html:not(.dark).ui-minimal button[data-auto-btn][data-auto-active="1"] {
+  background-color: var(--pill-active-bg) !important;
+  border: 1px solid var(--pill-active-border) !important;
+  color: var(--pill-active-fg) !important;
+}
+
+html:not(.dark).ui-minimal button[data-auto-btn][data-auto-active="0"] {
+  background-color: var(--btn-secondary-bg) !important;
+  border: 1px solid var(--btn-secondary-border) !important;
+  color: var(--text-secondary) !important;
+}
+
+/* Neutralize leftover Tailwind blue/cyan/violet hover borders, focus rings, carets & glow shadows */
+.ui-minimal [class*="hover:border-blue-"]:hover,
+.ui-minimal [class*="hover:border-cyan-"]:hover,
+.ui-minimal [class*="hover:border-sky-"]:hover,
+.ui-minimal [class*="hover:border-violet-"]:hover,
+.ui-minimal [class*="hover:border-indigo-"]:hover {
+  border-color: var(--border-strong) !important;
+}
+
+.ui-minimal [class*="focus-within:ring-blue-"]:focus-within,
+.ui-minimal [class*="focus:ring-cyan-"]:focus,
+.ui-minimal [class*="focus:ring-blue-"]:focus {
+  --tw-ring-color: var(--focus-ring) !important;
+}
+
+.ui-minimal [class*="caret-blue-"] {
+  caret-color: var(--text-primary) !important;
+}
+
+.ui-minimal [class*="shadow-[0_0_"]:not([data-disk-badge]):not([data-disk-temp]) {
+  box-shadow: none !important;
 }

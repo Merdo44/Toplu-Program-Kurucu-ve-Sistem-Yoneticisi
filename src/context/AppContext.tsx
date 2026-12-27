@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import catalogRaw from '../data/catalog.json';
+import { COMPANION_APP_PAIRS } from '../data/presets';
 import {
   BatchItemState,
   BatchLogEntry,
@@ -19,6 +20,13 @@ import {
   UserSettings,
 } from '../types/smp';
 
+export interface CompanionPromptState {
+  clickedApp: CatalogApp;
+  companionApp: CatalogApp;
+  title: string;
+  reason: string;
+}
+
 export interface ItemProgressEntry {
   state: BatchItemState;
   percent: number;
@@ -28,6 +36,7 @@ export interface ItemProgressEntry {
 
 const DEFAULT_SETTINGS: UserSettings = {
   theme: 'dark',
+  uiStyle: 'minimal',
   defaultSource: 'winget',
   defaultArch: 'x64',
   createDesktopShortcut: true,
@@ -50,6 +59,9 @@ interface AppContextValue {
   catalogUpgradableCount: number;
   pendingDeepCleanApp: InstalledProgram | null;
   clearPendingDeepCleanApp: () => void;
+  pendingCompanionPrompt: CompanionPromptState | null;
+  resolveCompanionPrompt: (includeCompanion: boolean) => void;
+  dismissCompanionPrompt: () => void;
   queue: QueueItem[];
   isQueueOpen: boolean;
   setQueueOpen: (open: boolean) => void;
@@ -121,6 +133,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedDetailApp, setSelectedDetailApp] = useState<CatalogApp | null>(null);
   const [pendingDeepCleanApp, setPendingDeepCleanApp] = useState<InstalledProgram | null>(null);
   const clearPendingDeepCleanApp = useCallback(() => setPendingDeepCleanApp(null), []);
+  const [pendingCompanionPrompt, setPendingCompanionPrompt] = useState<CompanionPromptState | null>(null);
+  const dismissCompanionPrompt = useCallback(() => setPendingCompanionPrompt(null), []);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [releasesReport, setReleasesReport] = useState<ReleasesReport | null>(null);
   const [loadingReleases, setLoadingReleases] = useState(false);
@@ -422,11 +436,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!window.smp) return;
     window.smp.settings.load().then((loaded) => {
-      if (loaded) setSettings(loaded);
+      if (loaded) setSettings((prev) => ({ ...prev, ...loaded }));
     });
   }, []);
 
-  // Apply theme class to document root
+  // Keep live log language synced with app language
+  useEffect(() => {
+    if (settings.language === 'en' || settings.language === 'tr') {
+      setLogLang(settings.language);
+    }
+  }, [settings.language]);
+
+  // Apply theme & UI style classes to document root
   useEffect(() => {
     const root = document.documentElement;
     if (settings.theme === 'dark') {
@@ -435,6 +456,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       root.classList.remove('dark');
     }
   }, [settings.theme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add('ui-minimal');
+  }, []);
 
   const updateSettings = useCallback(async (next: Partial<UserSettings>) => {
     setSettings((prev) => ({ ...prev, ...next }));
@@ -784,14 +810,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleQueueItem = useCallback(
     (app: CatalogApp) => {
-      setQueue((prev) => {
-        if (prev.some((q) => q.app.id === app.id)) {
-          return prev.filter((q) => q.app.id !== app.id);
+      if (queue.some((q) => q.app.id === app.id)) {
+        setQueue((prev) => prev.filter((q) => q.app.id !== app.id));
+        return;
+      }
+      const pair = COMPANION_APP_PAIRS.find((p) => p.ids.includes(app.id));
+      if (pair) {
+        const companionId = pair.ids[0] === app.id ? pair.ids[1] : pair.ids[0];
+        const companionApp = catalog.find((a) => a.id === companionId);
+        if (
+          companionApp &&
+          !queue.some((q) => q.app.id === companionApp.id) &&
+          !isAppInstalled(companionApp)
+        ) {
+          setPendingCompanionPrompt({
+            clickedApp: app,
+            companionApp,
+            title: pair.title,
+            reason: pair.reason,
+          });
+          return;
         }
+      }
+      setQueue((prev) => {
+        if (prev.some((q) => q.app.id === app.id)) return prev;
         return [...prev, { app, source: getDefaultSourceForApp(app) }];
       });
     },
-    [getDefaultSourceForApp]
+    [catalog, getDefaultSourceForApp, isAppInstalled, queue]
+  );
+
+  const resolveCompanionPrompt = useCallback(
+    (includeCompanion: boolean) => {
+      const prompt = pendingCompanionPrompt;
+      setPendingCompanionPrompt(null);
+      if (!prompt) return;
+      const toAdd = includeCompanion
+        ? [prompt.clickedApp, prompt.companionApp]
+        : [prompt.clickedApp];
+      setQueue((prev) => {
+        const existing = new Set(prev.map((q) => q.app.id));
+        const additions: QueueItem[] = [];
+        for (const a of toAdd) {
+          if (!existing.has(a.id)) {
+            additions.push({ app: a, source: getDefaultSourceForApp(a) });
+            existing.add(a.id);
+          }
+        }
+        return additions.length > 0 ? [...prev, ...additions] : prev;
+      });
+      if (includeCompanion) {
+        pushToast(
+          'Birlikte kuyruğa eklendi',
+          'success',
+          `${prompt.clickedApp.name} + ${prompt.companionApp.name}`
+        );
+      }
+    },
+    [getDefaultSourceForApp, pendingCompanionPrompt, pushToast]
   );
 
   const addManyToQueue = useCallback(
@@ -890,7 +966,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('İşlem hatası', 'error', (err as Error).message);
       }
     },
-    [activePage, pushToast, queue, settings.defaultArch]
+    [activePage, pushToast, queue, settings.defaultArch, settings.createDesktopShortcut]
   );
 
   const cancelBatch = useCallback(async () => {
@@ -920,6 +996,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         catalogUpgradableCount,
         pendingDeepCleanApp,
         clearPendingDeepCleanApp,
+        pendingCompanionPrompt,
+        resolveCompanionPrompt,
+        dismissCompanionPrompt,
         queue,
         isQueueOpen,
         setQueueOpen,

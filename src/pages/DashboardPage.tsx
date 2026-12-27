@@ -3,6 +3,9 @@ import { motion } from 'framer-motion';
 import {
   Activity,
   ArrowUpCircle,
+  BatteryCharging,
+  Bluetooth,
+  CheckCircle2,
   CircuitBoard,
   Cpu,
   Fan,
@@ -10,6 +13,7 @@ import {
   HardDrive,
   Headphones,
   Keyboard,
+  Loader2,
   MemoryStick,
   Monitor,
   Mouse,
@@ -20,12 +24,13 @@ import {
   Sparkles,
   Trash2,
   Usb,
+  Volume2,
   Wifi,
   Zap,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatBytes, formatUptime } from '../data/presets';
-import { DefenderStatus, DiskHealthInfo, SensorSnapshot } from '../types/smp';
+import { DefenderStatus, DiskHealthInfo, SensorSnapshot, WirelessBatteryDevice, WirelessBatteryState } from '../types/smp';
 
 const MiniMeterBar: React.FC<{ percent: number; className: string }> = ({ percent, className }) => {
   const clamped = Math.max(0, Math.min(100, percent));
@@ -41,10 +46,12 @@ const MiniMeterBar: React.FC<{ percent: number; className: string }> = ({ percen
 };
 
 export const DashboardPage: React.FC = () => {
-  const { telemetry, catalog, setActivePage, isAppInstalled, isAppUpgradable } = useApp();
+  const { telemetry, catalog, setActivePage, isAppInstalled, isAppUpgradable, pushToast } = useApp();
   const [defender, setDefender] = useState<DefenderStatus | null>(null);
   const [diskHealth, setDiskHealth] = useState<DiskHealthInfo | null>(null);
   const [sensors, setSensors] = useState<SensorSnapshot | null>(null);
+  const [batteryState, setBatteryState] = useState<WirelessBatteryState | null>(null);
+  const [busyBattery, setBusyBattery] = useState(false);
 
   useEffect(() => {
     window.smp?.defender.status().then(setDefender).catch(() => {});
@@ -57,10 +64,57 @@ export const DashboardPage: React.FC = () => {
     const fetchSensors = () => {
       window.smp?.monitor?.sensors?.().then(setSensors).catch(() => {});
     };
+    const fetchBattery = () => {
+      window.smp?.battery?.state(false).then(setBatteryState).catch(() => {});
+    };
     fetchSensors();
+    fetchBattery();
     const timer = setInterval(fetchSensors, 3000);
-    return () => clearInterval(timer);
+    const batTimer = setInterval(fetchBattery, 10000);
+    return () => {
+      clearInterval(timer);
+      clearInterval(batTimer);
+    };
   }, []);
+
+  const renderBatteryIcon = (kind: WirelessBatteryDevice['kind'], cls = 'w-4 h-4') => {
+    switch (kind) {
+      case 'headset':
+      case 'earbuds':
+        return <Headphones className={cls} />;
+      case 'mouse':
+        return <Mouse className={cls} />;
+      case 'keyboard':
+        return <Keyboard className={cls} />;
+      case 'controller':
+        return <Gamepad2 className={cls} />;
+      case 'speaker':
+        return <Volume2 className={cls} />;
+      default:
+        return <Bluetooth className={cls} />;
+    }
+  };
+
+  const handleToggleTaskbarBattery = async () => {
+    if (!window.smp?.battery) return;
+    setBusyBattery(true);
+    try {
+      const running = Boolean(batteryState?.taskbarRunning || batteryState?.legacyRunning);
+      const next = running
+        ? await window.smp.battery.stopTaskbar()
+        : await window.smp.battery.startTaskbar();
+      setBatteryState(next);
+      if (next.error) {
+        pushToast('Pil monitörü başlatılamadı', 'error', next.error);
+      } else if (running) {
+        pushToast('Görev çubuğu pil göstergesi kapatıldı', 'info');
+      } else {
+        pushToast('Görev çubuğu pil göstergesi aktif!', 'success', 'Kulaklık/fare pil yüzdeleri artık saat yanında görünür.');
+      }
+    } finally {
+      setBusyBattery(false);
+    }
+  };
 
   const disks = Array.isArray(telemetry?.disks) ? telemetry.disks : [];
   const primaryDisk = disks[0];
@@ -94,7 +148,7 @@ export const DashboardPage: React.FC = () => {
       <div className="flex items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-display font-bold tracking-tight">Sistem Özeti</h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
+          <p data-keep-minimal="" className="text-xs text-[var(--text-secondary)] mt-1">
             {telemetry
               ? `${telemetry.hostname} · ${telemetry.osName} (Build ${telemetry.osBuild}) · Çalışma süresi: ${formatUptime(telemetry.uptimeSeconds)}`
               : 'Donanım ve sistem verileri okunuyor...'}
@@ -159,12 +213,12 @@ export const DashboardPage: React.FC = () => {
 
         <button
           onClick={() => setActivePage('monitor')}
-          className="glass-card rounded-2xl p-4 space-y-3 text-left hover:border-emerald-500/40 transition"
+          className="glass-card rounded-2xl p-4 space-y-3 text-left hover:border-[var(--border-strong)] transition"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
-                <Zap className="w-4 h-4 text-emerald-500" />
+              <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4 text-[var(--tone-blue-fg)]" />
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-bold">Ekran Kartı (GPU)</div>
@@ -174,7 +228,7 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
             <div className="text-right shrink-0">
-              <div className="text-xl font-display font-bold text-emerald-600 dark:text-emerald-400 tabular-nums leading-none">
+              <div className="text-xl font-display font-bold text-[var(--tone-blue-fg)] tabular-nums leading-none">
                 {sensors?.gpu ? `${sensors.gpu.tempC} °C` : '—'}
               </div>
               {sensors?.gpu && (
@@ -195,7 +249,7 @@ export const DashboardPage: React.FC = () => {
                     : '—'}
               </span>
             </div>
-            <MiniMeterBar percent={sensors?.gpu ? gpuUtil : (primaryDisk?.usedPercent ?? 0)} className="bg-gradient-to-r from-emerald-500 to-teal-400" />
+            <MiniMeterBar percent={sensors?.gpu ? gpuUtil : (primaryDisk?.usedPercent ?? 0)} className="bg-[var(--tone-blue-solid)]" />
           </div>
           {sensors?.gpu && (
             <div className="space-y-1">
@@ -212,12 +266,12 @@ export const DashboardPage: React.FC = () => {
 
         <button
           onClick={() => setActivePage('monitor')}
-          className="glass-card rounded-2xl p-4 space-y-3 text-left hover:border-violet-500/40 transition"
+          className="glass-card rounded-2xl p-4 space-y-3 text-left hover:border-[var(--border-strong)] transition"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
-                <MemoryStick className="w-4 h-4 text-violet-500" />
+              <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center shrink-0">
+                <MemoryStick className="w-4 h-4 text-[var(--tone-blue-fg)]" />
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-bold">Bellek (RAM)</div>
@@ -229,7 +283,7 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
             <div className="text-right shrink-0">
-              <div className="text-xl font-display font-bold text-violet-600 dark:text-violet-400 tabular-nums leading-none">
+              <div className="text-xl font-display font-bold text-[var(--tone-blue-fg)] tabular-nums leading-none">
                 %{Math.round(ramPct)}
               </div>
               {ramSpecLabel && (
@@ -246,7 +300,7 @@ export const DashboardPage: React.FC = () => {
                 {sensors ? `${Math.round(sensors.ramStandbyBytes / 1048576)} MB Önbellek` : 'Canlı'}
               </span>
             </div>
-            <MiniMeterBar percent={ramPct} className="bg-gradient-to-r from-violet-500 to-fuchsia-400" />
+            <MiniMeterBar percent={ramPct} className="bg-[var(--tone-blue-solid)]" />
           </div>
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px]">
@@ -258,6 +312,115 @@ export const DashboardPage: React.FC = () => {
             <MiniMeterBar percent={ramFreePct} className="bg-gradient-to-r from-emerald-500 to-teal-400" />
           </div>
         </button>
+      </div>
+
+      {/* Wireless Device Battery Strip (BatteryHub) */}
+      <div className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center shrink-0">
+              <BatteryCharging className="w-4 h-4 text-cyan-400" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold flex items-center gap-2">
+                <span>Kablosuz Cihaz Pilleri</span>
+                {(batteryState?.taskbarRunning || batteryState?.legacyRunning) && (
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300">
+                    Görev Çubuğunda Aktif
+                  </span>
+                )}
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)]">
+                Logitech, Razer, SteelSeries, Corsair, HyperX, DualSense, Xbox &amp; Bluetooth cihazlar (BatteryHub motoru).
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={busyBattery}
+              onClick={handleToggleTaskbarBattery}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition disabled:opacity-50 ${
+                batteryState?.taskbarRunning || batteryState?.legacyRunning
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
+                  : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/25'
+              }`}
+            >
+              {busyBattery ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <BatteryCharging className="w-3.5 h-3.5" />
+              )}
+              {batteryState?.taskbarRunning || batteryState?.legacyRunning
+                ? 'Görev Çubuğu Aktif (Kapat)'
+                : batteryState?.installed
+                  ? 'Görev Çubuğunda Göster'
+                  : 'Motoru Kur & Göster (~2.4 MB)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivePage('monitor')}
+              className="glass-card px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-[var(--text-secondary)] hover:border-cyan-500/35 transition"
+            >
+              Detay →
+            </button>
+          </div>
+        </div>
+
+        {batteryState && batteryState.devices.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {batteryState.devices.map((dev) => {
+              const pct = dev.percent;
+              const isLow = pct !== null && pct <= 20;
+              const isMid = pct !== null && pct > 20 && pct <= 40;
+              const pctCls = isLow
+                ? 'text-rose-500 dark:text-rose-400'
+                : isMid
+                  ? 'text-amber-500 dark:text-amber-300'
+                  : 'text-slate-900 dark:text-white';
+              const barCls = isLow
+                ? 'bg-rose-500'
+                : isMid
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400';
+              return (
+                <div
+                  key={dev.key}
+                  title={`${dev.name}${dev.via ? ` · ${dev.via}` : ''}${dev.detail ? ` · ${dev.detail}` : ''}`}
+                  className={`rounded-xl border px-3 py-2 flex items-center gap-2.5 min-w-[165px] transition ${
+                    dev.asleep ? 'opacity-65' : ''
+                  } ${
+                    isLow
+                      ? 'bg-rose-500/10 border-rose-500/35'
+                      : 'bg-white/[0.03] border-[var(--border-subtle)]'
+                  }`}
+                >
+                  <div className="text-[var(--text-secondary)] shrink-0">
+                    {renderBatteryIcon(dev.kind, 'w-4 h-4')}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium truncate max-w-[130px]">{dev.name}</span>
+                      <span className={`text-xs font-bold tabular-nums shrink-0 flex items-center gap-0.5 ${pctCls}`}>
+                        {pct !== null ? `${pct}%` : dev.level || '—'}
+                        {dev.charging && pct !== 100 && <Zap className="w-3 h-3 text-sky-400 fill-sky-400" />}
+                        {dev.charging && pct === 100 && <CheckCircle2 className="w-3 h-3 text-emerald-400" />}
+                      </span>
+                    </div>
+                    {pct !== null && <MiniMeterBar percent={pct} className={barCls} />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-[11px] text-[var(--text-muted)]">
+            {batteryState?.installed
+              ? 'Şu an pil bilgisi okunan aktif kablosuz cihaz algılanmadı.'
+              : 'Kulaklık, fare, klavye ve kontrolcü pil yüzdelerini görev çubuğunda görmek için "Motoru Kur & Göster" butonuna basın.'}
+          </div>
+        )}
       </div>
 
       {/* Summary Cards */}
@@ -451,14 +614,13 @@ export const DashboardPage: React.FC = () => {
       {telemetry && (
         <div className="glass-card rounded-2xl p-4 space-y-3.5">
           <div className="flex items-center gap-2">
-            <CircuitBoard className="w-4 h-4 text-violet-400" />
+            <CircuitBoard className="w-4 h-4 text-[var(--tone-blue-fg)]" />
             <h3 className="text-sm font-semibold">Donanım & Sistem Bileşenleri</h3>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {/* Motherboard */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-              <CircuitBoard className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
+              <CircuitBoard className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">Anakart</div>
                 <div
@@ -483,7 +645,7 @@ export const DashboardPage: React.FC = () => {
 
             {/* CPU */}
             <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-              <Cpu className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+              <Cpu className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">İşlemci</div>
                 <div className="text-xs font-semibold truncate" title={telemetry.cpuModel}>
@@ -497,7 +659,7 @@ export const DashboardPage: React.FC = () => {
 
             {/* GPU */}
             <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-              <Monitor className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+              <Monitor className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">Ekran Kartı</div>
                 <div className="text-xs font-semibold truncate" title={telemetry.gpuName}>
@@ -537,9 +699,9 @@ export const DashboardPage: React.FC = () => {
               return (
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
                   {isWifi ? (
-                    <Wifi className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                    <Wifi className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   ) : (
-                    <Network className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <Network className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   )}
                   <div className="min-w-0">
                     <div className="text-[11px] text-[var(--text-muted)]">Ağ / Bağlantı</div>
@@ -563,7 +725,7 @@ export const DashboardPage: React.FC = () => {
             {Array.isArray(telemetry.hardware?.coolingDevices) &&
               telemetry.hardware.coolingDevices.length > 0 && (
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5 md:col-span-2">
-                  <Fan className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                  <Fan className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] text-[var(--text-muted)]">
                       Sıvı Soğutma / RGB Denetleyici
@@ -572,7 +734,7 @@ export const DashboardPage: React.FC = () => {
                       {telemetry.hardware.coolingDevices.map((dev, i) => (
                         <span
                           key={`${dev}-${i}`}
-                          className="px-2 py-0.5 rounded-md bg-sky-500/12 border border-sky-500/25 text-[11px] font-medium text-sky-300"
+                          className="px-2 py-0.5 rounded-md bg-white/5 border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)]"
                         >
                           {dev}
                         </span>
@@ -584,75 +746,106 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           {/* RAM & Sticks */}
-          <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 space-y-2">
+          <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
-                <MemoryStick className="w-4 h-4 text-indigo-400 shrink-0" />
+                <MemoryStick className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
                 <span className="text-xs font-semibold">Bellek / RAM</span>
               </div>
-              <span className="text-xs text-[var(--text-secondary)]">
+              <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
                 {telemetry.hardware?.ramSummary || formatBytes(telemetry.ramTotalBytes)}
               </span>
             </div>
-            {Array.isArray(telemetry.hardware?.ramSticks) && telemetry.hardware.ramSticks.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {telemetry.hardware.ramSticks.map((stick, i) => (
-                  <div
-                    key={`${stick.slot}-${i}`}
-                    className="px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/25 text-[11px] flex items-center gap-1.5"
-                  >
-                    <span className="font-semibold text-indigo-300">{stick.slot || `DIMM ${i + 1}`}</span>
-                    <span className="text-[var(--text-muted)]">·</span>
-                    <span>{stick.manufacturer || 'Bilinmeyen'}</span>
-                    <span className="text-[var(--text-muted)]">·</span>
-                    <span className="font-medium tabular-nums">{formatBytes(stick.capacityBytes)}</span>
-                    {stick.memoryType && (
-                      <>
-                        <span className="text-[var(--text-muted)]">·</span>
-                        <span className="text-cyan-300">{stick.memoryType}</span>
-                      </>
-                    )}
-                    {stick.speedMhz > 0 && (
-                      <>
-                        <span className="text-[var(--text-muted)]">·</span>
-                        <span className="tabular-nums text-[var(--text-secondary)]">{stick.speedMhz} MHz</span>
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            {Array.isArray(telemetry.hardware?.ramSticks) && telemetry.hardware.ramSticks.length > 0 && (() => {
+              const sticks = telemetry.hardware.ramSticks;
+              const formatRamSlot = (slot?: string, idx = 0) =>
+                (slot || `DIMM ${idx + 1}`)
+                  .replace(/^Controller\d+-/i, '')
+                  .replace(/^DIMM([A-Z]\d+)$/i, 'DIMM $1');
+              const gridCols =
+                sticks.length >= 4
+                  ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4'
+                  : sticks.length > 1
+                  ? 'grid-cols-1 sm:grid-cols-2'
+                  : 'grid-cols-1';
+              return (
+                <div className={`grid ${gridCols} gap-2`}>
+                  {sticks.map((stick, i) => (
+                    <div
+                      key={`${stick.slot}-${i}`}
+                      className="px-3 py-2 rounded-lg bg-white/5 border border-[var(--border-subtle)] space-y-0.5 min-w-0"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="text-[11px] font-semibold text-[var(--text-primary)] truncate"
+                          title={stick.slot || `DIMM ${i + 1}`}
+                        >
+                          {formatRamSlot(stick.slot, i)}
+                        </span>
+                        <span className="text-[11px] font-mono font-semibold text-[var(--text-primary)] tabular-nums shrink-0">
+                          {formatBytes(stick.capacityBytes)}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)] truncate">
+                        {[
+                          stick.manufacturer || 'Bilinmeyen',
+                          stick.memoryType,
+                          stick.speedMhz > 0 ? `${stick.speedMhz} MHz` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Physical Storage Models */}
-          {Array.isArray(telemetry.hardware?.storageModels) && telemetry.hardware.storageModels.length > 0 && (
-            <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 space-y-2">
-              <div className="flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-xs font-semibold">Fiziksel Diskler</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {telemetry.hardware.storageModels.map((disk, i) => (
-                  <div
-                    key={`${disk.model}-${i}`}
-                    className="px-2.5 py-2 rounded-lg bg-white/5 border border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold truncate" title={disk.model}>{disk.model}</div>
-                      {(disk.busType || disk.mediaType) && (
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {[disk.mediaType, disk.busType].filter(Boolean).join(' · ')}
-                        </div>
-                      )}
+          {Array.isArray(telemetry.hardware?.storageModels) && telemetry.hardware.storageModels.length > 0 && (() => {
+            const sortedDisks = [...telemetry.hardware.storageModels].sort((a, b) => {
+              const rank = (d: typeof a) => {
+                const bus = (d.busType || '').toLowerCase();
+                const media = (d.mediaType || '').toLowerCase();
+                const model = (d.model || '').toLowerCase();
+                if (bus.includes('usb') || model.includes('usb') || model.includes('flash')) return 4;
+                if (bus.includes('nvme') || media.includes('ssd') || model.includes('ssd') || model.includes('nvme')) return 1;
+                if (media.includes('hdd')) return 2;
+                return 3;
+              };
+              const diff = rank(a) - rank(b);
+              return diff !== 0 ? diff : (b.sizeBytes || 0) - (a.sizeBytes || 0);
+            });
+            return (
+              <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 space-y-2">
+                <div className="flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+                  <span className="text-xs font-semibold">Fiziksel Diskler</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {sortedDisks.map((disk, i) => (
+                    <div
+                      key={`${disk.model}-${i}`}
+                      className="px-2.5 py-2 rounded-lg bg-white/5 border border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate" title={disk.model}>{disk.model}</div>
+                        {(disk.busType || disk.mediaType) && (
+                          <div className="text-[10px] text-[var(--text-muted)]">
+                            {[disk.mediaType, disk.busType].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                      <span className="font-mono text-[var(--text-secondary)] shrink-0 tabular-nums">
+                        {formatBytes(disk.sizeBytes)}
+                      </span>
                     </div>
-                    <span className="font-mono text-[var(--text-secondary)] shrink-0 tabular-nums">
-                      {formatBytes(disk.sizeBytes)}
-                    </span>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -705,7 +898,7 @@ export const DashboardPage: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {/* Monitörler */}
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-                  <Monitor className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                  <Monitor className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] text-[var(--text-muted)]">Monitörler</div>
                     {monitorDetails.length > 0 ? (
@@ -730,7 +923,7 @@ export const DashboardPage: React.FC = () => {
                                 {fullLabel}
                               </span>
                               {m.isPrimary && (
-                                <span className="shrink-0 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+                                <span className="shrink-0 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white/5 text-[var(--text-secondary)] border border-[var(--border-subtle)]">
                                   Ana
                                 </span>
                               )}
@@ -754,7 +947,7 @@ export const DashboardPage: React.FC = () => {
 
                 {/* Klavye */}
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-                  <Keyboard className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                  <Keyboard className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] text-[var(--text-muted)]">Klavye</div>
                     {keyboards.length > 0 ? (
@@ -773,7 +966,7 @@ export const DashboardPage: React.FC = () => {
 
                 {/* Fare */}
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-                  <Mouse className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
+                  <Mouse className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] text-[var(--text-muted)]">Fare</div>
                     {mice.length > 0 ? (
@@ -794,7 +987,7 @@ export const DashboardPage: React.FC = () => {
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
                   <Gamepad2
                     className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      gamepads.length > 0 ? 'text-emerald-400' : 'text-[var(--text-muted)]'
+                      gamepads.length > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'
                     }`}
                   />
                   <div className="min-w-0 flex-1">
@@ -815,7 +1008,7 @@ export const DashboardPage: React.FC = () => {
 
                 {/* Ses & Mikrofon */}
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5">
-                  <Headphones className="w-4 h-4 text-pink-400 shrink-0 mt-0.5" />
+                  <Headphones className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] text-[var(--text-muted)]">Ses & Mikrofon</div>
                     {audioDevices.length > 0 ? (
@@ -835,21 +1028,15 @@ export const DashboardPage: React.FC = () => {
                 {/* Ağ & Modem */}
                 <div className="rounded-xl bg-white/5 border border-[var(--border-subtle)] p-3 flex items-start gap-2.5 md:col-span-2">
                   {isWifi ? (
-                    <Wifi className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                    <Wifi className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   ) : (
-                    <Network className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <Network className="w-4 h-4 text-[var(--text-secondary)] shrink-0 mt-0.5" />
                   )}
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="text-[11px] text-[var(--text-muted)]">Ağ & Modem</div>
                       {connectionPill && (
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                            isWifi
-                              ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-                              : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                          }`}
-                        >
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-white/5 text-[var(--text-secondary)] border-[var(--border-subtle)]">
                           {connectionPill}
                         </span>
                       )}
@@ -869,12 +1056,12 @@ export const DashboardPage: React.FC = () => {
                         </span>
                       )}
                       {gatewayIp && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/25 font-mono text-emerald-300">
+                        <span className="px-2 py-0.5 rounded-md bg-white/5 border border-[var(--border-subtle)] font-mono">
                           Ağ Geçidi: {gatewayIp}
                         </span>
                       )}
                       {dnsServers.length > 0 && (
-                        <span className="px-2 py-0.5 rounded-md bg-blue-500/12 border border-blue-500/25 font-mono text-blue-300">
+                        <span className="px-2 py-0.5 rounded-md bg-white/5 border border-[var(--border-subtle)] font-mono">
                           DNS: {dnsServers.join(', ')}
                         </span>
                       )}

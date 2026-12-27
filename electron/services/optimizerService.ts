@@ -697,7 +697,7 @@ export async function getOptimizerState(): Promise<OptimizerState> {
     function Get-PowerAcHex([string]$sub, [string]$set) {
       try {
         $q = (powercfg /q SCHEME_CURRENT $sub $set 2>$null) -join "\`n"
-        if ($q -match 'Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)') {
+        if ($q -match 'Current AC Power Setting Index:\\s*0x([0-9a-fA-F]+)') {
           return [Convert]::ToInt32($matches[1], 16)
         }
       } catch {}

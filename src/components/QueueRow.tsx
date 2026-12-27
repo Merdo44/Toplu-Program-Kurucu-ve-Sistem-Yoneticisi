@@ -39,6 +39,11 @@ export const QueueRow: React.FC<QueueRowProps> = ({
   return (
     <Reorder.Item
       value={item}
+      layout
+      initial={{ opacity: 0, x: 24, scale: 0.94 }}
+      animate={{ opacity: 1, x: 0, scale: 1 }}
+      exit={{ opacity: 0, x: 28, scale: 0.92, transition: { duration: 0.16, ease: 'easeIn' } }}
+      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
       dragListener={false}
       dragControls={dragControls}
       title={progress?.reason || undefined}
@@ -127,7 +132,7 @@ export const QueueRow: React.FC<QueueRowProps> = ({
         onClick={onRemove}
         disabled={batchRunning}
         title="Kuyruktan çıkar"
-        className={`relative z-20 rounded-lg text-[var(--text-muted)] hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-500/15 transition disabled:opacity-40 shrink-0 cursor-pointer ${
+        className={`relative z-20 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition disabled:opacity-40 shrink-0 cursor-pointer ${
           compact ? 'p-1.5' : 'p-1.5'
         }`}
       >

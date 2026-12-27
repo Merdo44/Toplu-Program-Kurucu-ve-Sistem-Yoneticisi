@@ -1,25 +1,44 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CustomCheckbox } from '../components/CustomCheckbox';
+import { InfoHint } from '../components/InfoHint';
 import { motion } from 'framer-motion';
 import {
   Activity,
+  BatteryCharging,
+  Bluetooth,
+  CheckCircle2,
   Cpu,
+  ExternalLink,
   Fan,
   FolderOpen,
+  Gamepad2,
   HardDrive,
+  Headphones,
+  Keyboard,
   Loader2,
   MemoryStick,
+  Mouse,
   Pause,
   Play,
   RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Thermometer,
   Trash2,
+  Volume2,
   Zap,
 } from 'lucide-react';
-import { ProcessEntry, RamCleanResult, SensorSnapshot } from '../types/smp';
+import {
+  ProcessEntry,
+  RamCleanResult,
+  SensorSnapshot,
+  WirelessBatteryDevice,
+  WirelessBatterySettings,
+  WirelessBatteryState,
+} from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 import { SkeletonLoader } from '../components/SkeletonLoader';
@@ -102,8 +121,16 @@ function formatUptime(sec: number): string {
 }
 
 export const MonitorPage: React.FC = () => {
-  const { pushToast } = useApp();
-  const [tab, setTab] = useState<'sensors' | 'processes'>('sensors');
+  const { pushToast, settings } = useApp();
+  const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
+  const [tab, setTab] = useState<'sensors' | 'processes' | 'wireless'>('sensors');
+  const [batteryState, setBatteryState] = useState<WirelessBatteryState | null>(null);
+  const [batterySettings, setBatterySettings] = useState<WirelessBatterySettings | null>(null);
+  const [batterySettingsTab, setBatterySettingsTab] = useState<'look' | 'alerts' | 'overlay'>('look');
+  const [savingBatterySettings, setSavingBatterySettings] = useState(false);
+  const [batteryOffsetDraft, setBatteryOffsetDraft] = useState('0');
+  const [loadingBattery, setLoadingBattery] = useState(false);
+  const [busyBatteryAction, setBusyBatteryAction] = useState<'install' | 'toggle' | 'auto' | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [sensors, setSensors] = useState<SensorSnapshot | null>(null);
   const [cpuHist, setCpuHist] = useState<number[]>([]);
@@ -179,11 +206,142 @@ export const MonitorPage: React.FC = () => {
     return () => clearInterval(t);
   }, [autoRefresh, loadSensors]);
 
+  const loadBattery = useCallback(async (forceCliRefresh = false) => {
+    if (!window.smp?.battery?.state) return;
+    if (forceCliRefresh) setLoadingBattery(true);
+    try {
+      const st = await window.smp.battery.state(forceCliRefresh);
+      setBatteryState(st);
+    } catch {
+      if (forceCliRefresh) pushToast('Kablosuz pil verisi alınamadı', 'error');
+    } finally {
+      if (forceCliRefresh) setLoadingBattery(false);
+    }
+  }, [pushToast]);
+
+  const loadBatterySettings = useCallback(async () => {
+    if (!window.smp?.battery?.getSettings) return;
+    try {
+      const s = await window.smp.battery.getSettings();
+      setBatterySettings(s);
+      setBatteryOffsetDraft(String(s.taskbarOffset));
+    } catch {}
+  }, []);
+
+  const handleUpdateBatterySetting = useCallback(
+    async (patch: Partial<WirelessBatterySettings>) => {
+      if (!window.smp?.battery?.saveSettings) return;
+      setBatterySettings((prev) => (prev ? { ...prev, ...patch } : prev));
+      if (patch.taskbarOffset !== undefined) {
+        setBatteryOffsetDraft(String(patch.taskbarOffset));
+      }
+      setSavingBatterySettings(true);
+      try {
+        const res = await window.smp.battery.saveSettings(patch);
+        setBatterySettings(res.settings);
+        setBatteryOffsetDraft(String(res.settings.taskbarOffset));
+        if (!res.success) {
+          pushToast('BatteryHub ayarı kaydedilemedi', 'error', res.error);
+        }
+      } catch {
+        pushToast('BatteryHub ayarı kaydedilemedi', 'error');
+        void loadBatterySettings();
+      } finally {
+        setSavingBatterySettings(false);
+      }
+    },
+    [pushToast, loadBatterySettings]
+  );
+
   useEffect(() => {
     if (tab === 'processes') {
       loadProcesses();
     }
-  }, [tab, loadProcesses]);
+    if (tab === 'wireless') {
+      void loadBattery(false);
+      void loadBatterySettings();
+      const t = setInterval(() => void loadBattery(false), 5000);
+      return () => clearInterval(t);
+    }
+  }, [tab, loadProcesses, loadBattery, loadBatterySettings]);
+
+  const handleInstallBattery = async () => {
+    if (!window.smp?.battery?.install) return;
+    setBusyBatteryAction('install');
+    try {
+      const res = await window.smp.battery.install();
+      if (res.success) {
+        pushToast('BatteryHub kuruldu/güncellendi!', 'success', `v${res.version} hazır.`);
+        await loadBattery(true);
+        await loadBatterySettings();
+      } else {
+        pushToast('BatteryHub kurulamadı', 'error', res.error);
+      }
+    } finally {
+      setBusyBatteryAction(null);
+    }
+  };
+
+  const handleToggleBatteryTaskbar = async () => {
+    if (!window.smp?.battery) return;
+    setBusyBatteryAction('toggle');
+    try {
+      const running = Boolean(batteryState?.taskbarRunning || batteryState?.legacyRunning);
+      const next = running
+        ? await window.smp.battery.stopTaskbar()
+        : await window.smp.battery.startTaskbar();
+      setBatteryState(next);
+      if (next.error) {
+        pushToast('Pil göstergesi başlatılamadı', 'error', next.error);
+      } else {
+        pushToast(
+          running ? 'Görev çubuğu göstergesi kapatıldı' : 'Görev çubuğu göstergesi aktif!',
+          running ? 'info' : 'success'
+        );
+      }
+    } finally {
+      setBusyBatteryAction(null);
+    }
+  };
+
+  const handleToggleBatteryAutoStart = async (enabled: boolean) => {
+    if (!window.smp?.battery?.setAutoStart) return;
+    setBusyBatteryAction('auto');
+    try {
+      const res = await window.smp.battery.setAutoStart(enabled);
+      if (res.success) {
+        setBatteryState((prev) =>
+          prev ? { ...prev, autoStartWithWindows: res.autoStartWithWindows } : prev
+        );
+        pushToast(
+          enabled ? 'Windows ile otomatik başlatma açıldı' : 'Otomatik başlatma kapatıldı',
+          'success'
+        );
+      } else {
+        pushToast('Başlangıç ayarı güncellenemedi', 'error', res.error);
+      }
+    } finally {
+      setBusyBatteryAction(null);
+    }
+  };
+
+  const renderDeviceIcon = (kind: WirelessBatteryDevice['kind'], cls = 'w-5 h-5') => {
+    switch (kind) {
+      case 'headset':
+      case 'earbuds':
+        return <Headphones className={cls} />;
+      case 'mouse':
+        return <Mouse className={cls} />;
+      case 'keyboard':
+        return <Keyboard className={cls} />;
+      case 'controller':
+        return <Gamepad2 className={cls} />;
+      case 'speaker':
+        return <Volume2 className={cls} />;
+      default:
+        return <Bluetooth className={cls} />;
+    }
+  };
 
   const handleCleanRam = async () => {
     if (!window.smp?.monitor) return;
@@ -306,8 +464,9 @@ export const MonitorPage: React.FC = () => {
       <div className="flex items-center gap-2">
         {(
           [
-            { id: 'sensors', label: 'Sensörler & Sıcaklık', icon: Thermometer },
-            { id: 'processes', label: 'Süreçler & Bellek', icon: MemoryStick },
+            { id: 'sensors', label: isMinimal ? 'Sensörler' : 'Sensörler & Sıcaklık', icon: Thermometer },
+            { id: 'processes', label: isMinimal ? 'Süreçler' : 'Süreçler & Bellek', icon: MemoryStick },
+            { id: 'wireless', label: 'Kablosuz Piller', icon: BatteryCharging },
           ] as const
         ).map((t) => {
           const Icon = t.icon;
@@ -375,7 +534,7 @@ export const MonitorPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <Sparkline data={cpuHist} color="#3b82f6" />
+                  <Sparkline data={cpuHist} color="var(--tone-blue-solid)" />
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px]">
@@ -425,14 +584,14 @@ export const MonitorPage: React.FC = () => {
                 <div className="glass-card rounded-2xl p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
-                        <Zap className="w-4 h-4 text-emerald-500" />
+                      <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center shrink-0">
+                        <Zap className="w-4 h-4 text-[var(--tone-blue-fg)]" />
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-bold flex items-center gap-1.5">
                           Ekran Kartı (GPU)
                           {sensors.gpu?.pState && (
-                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300">
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
                               {sensors.gpu.pState}
                             </span>
                           )}
@@ -443,7 +602,7 @@ export const MonitorPage: React.FC = () => {
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-xl font-display font-bold text-emerald-600 dark:text-emerald-400 tabular-nums leading-none">
+                      <div className="text-xl font-display font-bold text-[var(--tone-blue-fg)] tabular-nums leading-none">
                         {sensors.gpu ? `${sensors.gpu.tempC} °C` : '—'}
                       </div>
                       {sensors.gpu && stats && (
@@ -454,7 +613,7 @@ export const MonitorPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <Sparkline data={gpuUtilHist} color="#10b981" />
+                  <Sparkline data={gpuUtilHist} color="var(--tone-blue-solid)" />
 
                   {sensors.gpu ? (
                     <>
@@ -465,7 +624,7 @@ export const MonitorPage: React.FC = () => {
                             %{sensors.gpu.utilPercent} (Maks %{stats?.gpuMaxPct ?? sensors.gpu.utilPercent})
                           </span>
                         </div>
-                        <MeterBar percent={sensors.gpu.utilPercent} className="bg-gradient-to-r from-emerald-500 to-teal-400" />
+                        <MeterBar percent={sensors.gpu.utilPercent} className="bg-[var(--tone-blue-solid)]" />
                       </div>
 
                       <div className="space-y-1.5">
@@ -511,8 +670,8 @@ export const MonitorPage: React.FC = () => {
                 <div className="glass-card rounded-2xl p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
-                        <MemoryStick className="w-4 h-4 text-violet-500" />
+                      <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center shrink-0">
+                        <MemoryStick className="w-4 h-4 text-[var(--tone-blue-fg)]" />
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-bold">Bellek (RAM)</div>
@@ -522,7 +681,7 @@ export const MonitorPage: React.FC = () => {
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-xl font-display font-bold text-violet-600 dark:text-violet-400 tabular-nums leading-none">
+                      <div className="text-xl font-display font-bold text-[var(--tone-blue-fg)] tabular-nums leading-none">
                         %{sensors.ramUsedPercent}
                       </div>
                       <div className="text-[10px] text-[var(--text-muted)] mt-0.5 tabular-nums">
@@ -531,7 +690,7 @@ export const MonitorPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <Sparkline data={ramHist} color="#8b5cf6" />
+                  <Sparkline data={ramHist} color="var(--tone-blue-solid)" />
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px]">
@@ -540,7 +699,7 @@ export const MonitorPage: React.FC = () => {
                         {formatBytes(sensors.ramUsedBytes)}
                       </span>
                     </div>
-                    <MeterBar percent={sensors.ramUsedPercent} className="bg-gradient-to-r from-violet-500 to-fuchsia-400" />
+                    <MeterBar percent={sensors.ramUsedPercent} className="bg-[var(--tone-blue-solid)]" />
                   </div>
 
                   <div className="space-y-1.5">
@@ -552,7 +711,7 @@ export const MonitorPage: React.FC = () => {
                     </div>
                     <MeterBar
                       percent={sensors.ramTotalBytes > 0 ? (sensors.ramStandbyBytes / sensors.ramTotalBytes) * 100 : 0}
-                      className="bg-gradient-to-r from-indigo-500 to-cyan-400"
+                      className="bg-[var(--tone-amber-solid)]"
                     />
                   </div>
 
@@ -626,7 +785,7 @@ export const MonitorPage: React.FC = () => {
             </>
           )}
         </div>
-      ) : (
+      ) : tab === 'processes' ? (
         <div className="glass-card rounded-2xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="relative flex-1 min-w-[200px] max-w-sm">
@@ -768,6 +927,638 @@ export const MonitorPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === 'wireless' && (
+        <div className="space-y-4">
+          <div className="glass-card rounded-2xl p-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
+                  <BatteryCharging className="w-4 h-4 text-cyan-400" />
+                  <span>Kablosuz Cihaz Pil Monitörü (BatteryHub)</span>
+                  {isMinimal && (
+                    <InfoHint text="Üretici yazılımına (G HUB, Synapse, GG vb.) gerek kalmadan kablosuz kulaklık, fare, klavye ve kontrolcü pil yüzdelerini görev çubuğunda gösterir (~2 MB RAM)." />
+                  )}
+                  {batteryState?.installedVersion && (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300">
+                      v{batteryState.installedVersion}
+                      {!batteryState.hasUpdate ? ' · Güncel' : ''}
+                    </span>
+                  )}
+                  {(batteryState?.taskbarRunning || batteryState?.legacyRunning) && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+                      Görev Çubuğunda Aktif
+                    </span>
+                  )}
+                </div>
+                {!isMinimal && (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Üretici yazılımına (G HUB, Synapse, GG vb.) gerek kalmadan kablosuz kulaklık, fare, klavye ve kontrolcü pil yüzdelerini görev çubuğunda gösterir (~2 MB RAM).
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={loadingBattery}
+                onClick={() => void loadBattery(true)}
+                className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-cyan-500/40 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingBattery ? 'animate-spin' : ''}`} />
+                Yenile
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busyBatteryAction !== null}
+                onClick={handleToggleBatteryTaskbar}
+                className={`px-4 py-2 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50 transition ${
+                  batteryState?.taskbarRunning || batteryState?.legacyRunning
+                    ? 'bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500'
+                    : 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500'
+                }`}
+              >
+                {busyBatteryAction === 'toggle' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <BatteryCharging className="w-3.5 h-3.5" />
+                )}
+                {batteryState?.taskbarRunning || batteryState?.legacyRunning
+                  ? 'Görev Çubuğundan Kaldır'
+                  : 'Görev Çubuğunda Göster'}
+              </button>
+
+              {!batteryState?.installed ? (
+                <button
+                  type="button"
+                  disabled={busyBatteryAction !== null}
+                  onClick={handleInstallBattery}
+                  className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-cyan-500/40 disabled:opacity-50"
+                >
+                  {busyBatteryAction === 'install' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  Motoru Kur (~2.4 MB)
+                </button>
+              ) : batteryState.hasUpdate ? (
+                <button
+                  type="button"
+                  disabled={busyBatteryAction !== null}
+                  onClick={handleInstallBattery}
+                  className="px-3.5 py-2 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 shadow-glow disabled:opacity-50 transition"
+                >
+                  {busyBatteryAction === 'install' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  Sürümü Güncelle (v{batteryState.latestVersion})
+                </button>
+              ) : null}
+
+              {batteryState?.installed && (
+                <button
+                  type="button"
+                  onClick={() => window.smp?.battery?.reportDevice()}
+                  className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40"
+                >
+                  Desteklenmeyen Cihaz Bildir
+                </button>
+              )}
+
+              <label className="ml-auto flex items-center gap-2 text-xs cursor-pointer select-none">
+                <CustomCheckbox
+                  checked={Boolean(batteryState?.autoStartWithWindows)}
+                  disabled={busyBatteryAction !== null}
+                  onChange={(next) => void handleToggleBatteryAutoStart(next)}
+                  tone="cyan"
+                />
+                <span>Windows başlangıcında başlat</span>
+              </label>
+            </div>
+
+            {batteryState?.legacyRunning && !batteryState.taskbarRunning && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+                Sisteminizde eski bağımsız <strong>WirelessBattery.exe</strong> çalışıyor. Canlı değerler okunuyor; &ldquo;Görev Çubuğundan Kaldır&rdquo; veya yeni sürüm için &ldquo;Motoru Kur&rdquo; diyebilirsiniz.
+              </div>
+            )}
+          </div>
+
+          {batteryState && batteryState.devices.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {batteryState.devices.map((dev) => {
+                const pct = dev.percent;
+                const isLow = pct !== null && pct <= 20;
+                const isMid = pct !== null && pct > 20 && pct <= 40;
+                const pctColor = isLow
+                  ? 'text-rose-500 dark:text-rose-400'
+                  : isMid
+                    ? 'text-amber-500 dark:text-amber-300'
+                    : 'text-emerald-600 dark:text-emerald-400';
+                const barCls = isLow
+                  ? 'bg-gradient-to-r from-rose-500 to-red-400'
+                  : isMid
+                    ? 'bg-gradient-to-r from-amber-500 to-yellow-400'
+                    : 'bg-gradient-to-r from-emerald-500 to-cyan-400';
+                return (
+                  <div
+                    key={dev.key}
+                    className={`glass-card rounded-2xl p-4 space-y-3 ${dev.asleep ? 'opacity-70' : ''} ${
+                      isLow ? 'border-rose-500/40' : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-white/5 border border-[var(--border-subtle)] flex items-center justify-center shrink-0 text-[var(--text-secondary)]">
+                          {renderDeviceIcon(dev.kind, 'w-5 h-5')}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate" title={dev.name}>{dev.name}</div>
+                          <div className="text-[10px] text-[var(--text-muted)] truncate">
+                            {dev.via || 'Kablosuz'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className={`text-xl font-display font-bold tabular-nums shrink-0 flex items-center gap-1 ${pctColor}`}>
+                        <span>{pct !== null ? `${pct}%` : dev.level || '—'}</span>
+                        {dev.charging && pct !== 100 && <Zap className="w-4 h-4 text-sky-400 fill-sky-400" />}
+                        {dev.charging && pct === 100 && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                      </div>
+                    </div>
+
+                    {pct !== null && <MeterBar percent={pct} className={barCls} />}
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      {dev.charging && (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-600 dark:text-sky-300 font-semibold">
+                          {pct === 100 ? 'Tam Şarj' : 'Şarj Oluyor'}
+                        </span>
+                      )}
+                      {dev.asleep && (
+                        <span className="px-2 py-0.5 rounded-full bg-slate-500/15 border border-slate-500/30 text-[var(--text-muted)] font-semibold">
+                          Uyku Modu
+                        </span>
+                      )}
+                      {!dev.connected && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-300 font-semibold">
+                          Bağlı Değil
+                        </span>
+                      )}
+                      {dev.millivolts && (
+                        <span className="font-mono text-[var(--text-muted)]">{dev.millivolts} mV</span>
+                      )}
+                      {dev.detail && (
+                        <span className="text-[var(--text-muted)] truncate" title={dev.detail}>
+                          {dev.detail}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="glass-card rounded-2xl p-6 text-center space-y-1.5">
+              <div className="text-xs font-semibold">Algılanan kablosuz pil verisi yok</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {batteryState?.installed
+                  ? 'Kablosuz cihazınızı uyandırıp "Yenile" butonuna tıklayın veya desteklenmeyen cihaz bildirimi gönderin.'
+                  : 'Önce "Motoru Kur (~2.4 MB)" veya "Görev Çubuğunda Göster" butonuna tıklayın.'}
+              </div>
+            </div>
+          )}
+
+          {/* BatteryHub In-App Settings */}
+          {batterySettings && (
+            <div className="glass-card rounded-2xl p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sliders className="w-4 h-4 text-[var(--tone-blue-fg)] shrink-0" />
+                  <h3 className="text-sm font-semibold">BatteryHub Ayarları</h3>
+                  <InfoHint text="Bu ayarlar doğrudan HKCU\Software\WirelessBattery kayıt anahtarına yazılır; görev çubuğu göstergesi açıksa değişiklikler anında yeniden başlatılarak uygulanır." />
+                </div>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {savingBatterySettings ? 'Kaydediliyor...' : 'Görev çubuğuna anında uygulanır'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['look', 'Görünüm & Görev Çubuğu'],
+                    ['alerts', 'Uyarılar & Güç'],
+                    ['overlay', 'Oyun Overlay'],
+                  ] as const
+                ).map(([id, label]) => {
+                  const active = batterySettingsTab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      data-sel-active={active ? '1' : '0'}
+                      onClick={() => setBatterySettingsTab(id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                        active
+                          ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                          : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {batterySettingsTab === 'look' && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">Gösterim Modu</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          [true, 'Görev Çubuğu Şeridi'],
+                          [false, 'Sadece Bildirim Alanı (Tray)'],
+                        ] as const
+                      ).map(([val, label]) => {
+                        const active = batterySettings.taskbarWidget === val;
+                        return (
+                          <button
+                            key={String(val)}
+                            type="button"
+                            data-sel-active={active ? '1' : '0'}
+                            disabled={savingBatterySettings}
+                            onClick={() => void handleUpdateBatterySetting({ taskbarWidget: val })}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-50 ${
+                              active
+                                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {batterySettings.taskbarWidget && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-medium text-[var(--text-secondary)]">Pil Stili</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            [0, 'Simge + Yüzde'],
+                            [1, 'Sıkışık Yüzde'],
+                            [2, 'Halka'],
+                            [3, 'Sıkışık Çubuk'],
+                          ] as const
+                        ).map(([val, label]) => {
+                          const active = batterySettings.widgetStyle === val;
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              data-sel-active={active ? '1' : '0'}
+                              disabled={savingBatterySettings}
+                              onClick={() => void handleUpdateBatterySetting({ widgetStyle: val })}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-50 ${
+                                active
+                                  ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                                  : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        ['showPercentSign', 'Yüzde işaretini göster (%)'],
+                        ['showLevelBar', 'Yüzde altında seviye çubuğu'],
+                        ['brandColors', 'Marka renklerini kullan'],
+                        ['otherTaskbars', 'Tüm monitör görev çubuklarında göster'],
+                        ['smallTaskbarIcons', 'Küçük görev çubuğu simgeleri'],
+                        ['moveToTrayWhenEmpty', 'Cihaz yokken bildirim alanına taşı'],
+                      ] as const
+                    ).map(([key, label]) => {
+                      const on = Boolean(batterySettings[key]);
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-xl bg-white/5 border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-3"
+                        >
+                          <span className="text-xs font-medium">{label}</span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={on}
+                            disabled={savingBatterySettings}
+                            onClick={() => void handleUpdateBatterySetting({ [key]: !on })}
+                            className="relative inline-flex h-5 w-9 shrink-0 rounded-full border transition-colors disabled:opacity-50"
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 rounded-full transition-transform mt-[1px] ${
+                                on ? 'translate-x-[17px]' : 'translate-x-[1px]'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      Bildirim alanına uzaklık (px)
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[-12, 0, 12, 24, 48].map((px) => {
+                        const active = batterySettings.taskbarOffset === px;
+                        return (
+                          <button
+                            key={px}
+                            type="button"
+                            data-sel-active={active ? '1' : '0'}
+                            disabled={savingBatterySettings}
+                            onClick={() => void handleUpdateBatterySetting({ taskbarOffset: px })}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium border transition disabled:opacity-50 ${
+                              active
+                                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {px} px
+                          </button>
+                        );
+                      })}
+                      <div className="flex items-center gap-1.5 ml-1">
+                        <input
+                          type="number"
+                          min={-200}
+                          max={400}
+                          value={batteryOffsetDraft}
+                          onChange={(e) => setBatteryOffsetDraft(e.target.value)}
+                          className="w-20 h-7 px-2 rounded-lg bg-[var(--bg-inset)] border border-[var(--border-strong)] text-xs font-mono outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingBatterySettings}
+                          onClick={() => {
+                            const n = Math.max(-200, Math.min(400, Math.trunc(Number(batteryOffsetDraft) || 0)));
+                            void handleUpdateBatterySetting({ taskbarOffset: n });
+                          }}
+                          className="glass-card px-2.5 h-7 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          Uygula
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {batterySettingsTab === 'alerts' && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">Düşük Pil Uyarı Eşiği</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          [-1, 'Kapalı'],
+                          [10, '%10'],
+                          [15, '%15'],
+                          [20, '%20'],
+                          [25, '%25'],
+                          [30, '%30'],
+                        ] as const
+                      ).map(([val, label]) => {
+                        const active = batterySettings.defaultAlertThreshold === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            data-sel-active={active ? '1' : '0'}
+                            disabled={savingBatterySettings}
+                            onClick={() => void handleUpdateBatterySetting({ defaultAlertThreshold: val })}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-50 ${
+                              active
+                                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      Şarj Koruma Sınırı Bildirimi
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          [0, 'Kapalı'],
+                          [80, '%80'],
+                          [85, '%85'],
+                          [90, '%90'],
+                          [95, '%95'],
+                        ] as const
+                      ).map(([val, label]) => {
+                        const active = batterySettings.chargeLimitAlert === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            data-sel-active={active ? '1' : '0'}
+                            disabled={savingBatterySettings}
+                            onClick={() => void handleUpdateBatterySetting({ chargeLimitAlert: val })}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-50 ${
+                              active
+                                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">Pil Okuma Sıklığı</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          [15, '15 sn'],
+                          [30, '30 sn'],
+                          [60, '60 sn'],
+                          [120, '120 sn'],
+                          [300, '300 sn'],
+                        ] as const
+                      ).map(([val, label]) => {
+                        const active = batterySettings.pollIntervalSeconds === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            data-sel-active={active ? '1' : '0'}
+                            disabled={savingBatterySettings}
+                            onClick={() => void handleUpdateBatterySetting({ pollIntervalSeconds: val })}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-50 ${
+                              active
+                                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      Boştaki Bluetooth Kumandayı Kes
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          [0, 'Kapalı'],
+                          [5, '5 dk'],
+                          [10, '10 dk'],
+                          [15, '15 dk'],
+                          [30, '30 dk'],
+                        ] as const
+                      ).map(([val, label]) => {
+                        const active = batterySettings.idleControllerDisconnectMinutes === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            data-sel-active={active ? '1' : '0'}
+                            disabled={savingBatterySettings}
+                            onClick={() =>
+                              void handleUpdateBatterySetting({ idleControllerDisconnectMinutes: val })
+                            }
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-50 ${
+                              active
+                                ? 'bg-[var(--pill-active-bg)] border-[var(--pill-active-border)] text-[var(--pill-active-fg)]'
+                                : 'glass-card text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        ['chargedAlert', 'Tam şarj olduğunda bildir'],
+                        ['idleAwarePolling', 'Bilgisayar boştayken okumayı duraklat'],
+                        ['dimSleepingDevices', 'Uyku modundaki cihazları soluklaştır'],
+                        ['keepMouseLastKnown', 'Farelerde son bilinen pili koru'],
+                        ['recordBatteryHistory', 'Pil geçmişini kaydet'],
+                      ] as const
+                    ).map(([key, label]) => {
+                      const on = Boolean(batterySettings[key]);
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-xl bg-white/5 border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-3"
+                        >
+                          <span className="text-xs font-medium">{label}</span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={on}
+                            disabled={savingBatterySettings}
+                            onClick={() => void handleUpdateBatterySetting({ [key]: !on })}
+                            className="relative inline-flex h-5 w-9 shrink-0 rounded-full border transition-colors disabled:opacity-50"
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 rounded-full transition-transform mt-[1px] ${
+                                on ? 'translate-x-[17px]' : 'translate-x-[1px]'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {batterySettingsTab === 'overlay' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {(
+                    [
+                      ['gameOverlay', 'Oyun içi pil göstergesi (Overlay)'],
+                      ['overlayNames', "Overlay'de cihaz adlarını göster"],
+                      ['overlayLowOnly', 'Yalnızca düşük pilli cihazları göster'],
+                    ] as const
+                  ).map(([key, label]) => {
+                    const on = Boolean(batterySettings[key]);
+                    return (
+                      <div
+                        key={key}
+                        className="rounded-xl bg-white/5 border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-3"
+                      >
+                        <span className="text-xs font-medium">{label}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={on}
+                          disabled={savingBatterySettings}
+                          onClick={() => void handleUpdateBatterySetting({ [key]: !on })}
+                          className="relative inline-flex h-5 w-9 shrink-0 rounded-full border transition-colors disabled:opacity-50"
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 rounded-full transition-transform mt-[1px] ${
+                              on ? 'translate-x-[17px]' : 'translate-x-[1px]'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--text-muted)] px-1">
+            <span>
+              Kaynak motor: <strong className="text-[var(--text-secondary)]">BatteryHub</strong> (GPL-3.0, ayrı taşınabilir yürütülebilir olarak indirilir)
+              {batteryState?.source && batteryState.source !== 'none' ? ` · Veri: ${batteryState.source}` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                window.smp?.system.openExternal('https://github.com/krisgfx9/Wireless-Device-Battery-Monitor')
+              }
+              className="inline-flex items-center gap-1 hover:text-cyan-400 transition"
+            >
+              GitHub <ExternalLink className="w-3 h-3" />
+            </button>
           </div>
         </div>
       )}

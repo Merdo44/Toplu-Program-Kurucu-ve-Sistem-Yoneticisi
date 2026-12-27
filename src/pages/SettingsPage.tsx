@@ -24,6 +24,7 @@ import {
 } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
+import { InfoHint } from '../components/InfoHint';
 
 function fmtDuration(sec?: number): string {
   if (sec === undefined || !Number.isFinite(sec) || sec < 0) return '--:--';
@@ -60,6 +61,7 @@ export const SettingsPage: React.FC = () => {
   } = useApp();
   const [showHistory, setShowHistory] = useState(false);
   const [expandedTag, setExpandedTag] = useState<string | null>(null);
+  const isMinimal = true;
 
   const loadReleases = (notify = false) => refreshReleases(notify);
 
@@ -98,8 +100,8 @@ export const SettingsPage: React.FC = () => {
       <div className="glass-card rounded-2xl p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500/20 to-cyan-500/20 border border-blue-500/30 flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5 text-blue-400" />
+            <div className="w-10 h-10 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5 text-[var(--text-secondary)]" />
             </div>
             <div className="min-w-0">
               <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
@@ -404,309 +406,360 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Theme */}
-      <div className="glass-card rounded-2xl p-4 space-y-3">
-        <div className="text-sm font-semibold">Tema Görünümü</div>
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={() => updateSettings({ theme: 'dark' })}
-            className={`py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition ${
-              settings.theme === 'dark'
-                ? 'bg-blue-500/20 border-blue-500/50 text-blue-300'
-                : 'border-[var(--border-subtle)] hover:bg-white/5'
-            }`}
-          >
-            <Moon className="w-4 h-4" /> Koyu (Fluent Dark)
-          </button>
-          <button
-            onClick={() => updateSettings({ theme: 'light' })}
-            className={`py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition ${
-              settings.theme === 'light'
-                ? 'bg-blue-500/20 border-blue-500/50 text-blue-600'
-                : 'border-[var(--border-subtle)] hover:bg-white/5'
-            }`}
-          >
-            <Sun className="w-4 h-4" /> Açık (Fluent Light)
-          </button>
-        </div>
-      </div>
-
-      {/* Default Source */}
-      <div className="glass-card rounded-2xl p-4 space-y-3">
-        <div className="text-sm font-semibold">Varsayılan Kurulum Kaynağı</div>
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={() => updateSettings({ defaultSource: 'winget' })}
-            className={`py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition ${
-              settings.defaultSource === 'winget'
-                ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300'
-                : 'border-[var(--border-subtle)] hover:bg-white/5'
-            }`}
-          >
-            <Globe className="w-4 h-4" /> WinGet / Web
-          </button>
-          <button
-            onClick={() => updateSettings({ defaultSource: 'msstore' })}
-            className={`py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition ${
-              settings.defaultSource === 'msstore'
-                ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-300'
-                : 'border-[var(--border-subtle)] hover:bg-white/5'
-            }`}
-          >
-            <Store className="w-4 h-4" /> Microsoft Store
-          </button>
-        </div>
-      </div>
-
-      {/* Architecture */}
-      <div className="glass-card rounded-2xl p-4 space-y-3">
-        <div className="text-sm font-semibold">Varsayılan Mimari</div>
-        {(() => {
-          const recommendedArch: string = releasesReport?.currentArch || 'x64';
-          return (
-            <div className="grid grid-cols-4 gap-2">
-              {([
-                ['x64', recommendedArch === 'x64' ? 'x64 (Önerilen)' : 'x64'],
-                ['x86', recommendedArch === 'x86' ? 'x86 (32-bit · Önerilen)' : 'x86 (32-bit)'],
-                ['arm64', recommendedArch === 'arm64' ? 'ARM64 (Önerilen)' : 'ARM64'],
-                ['', 'Otomatik'],
-              ] as const).map(([val, label]) => (
-                <button
-                  key={val || 'auto'}
-                  onClick={() => updateSettings({ defaultArch: val })}
-                  className={`py-2 px-2 rounded-xl border text-[11px] font-medium transition ${
-                    settings.defaultArch === val
-                      ? 'bg-blue-500/20 border-blue-500/50 text-blue-300'
-                      : 'border-[var(--border-subtle)] hover:bg-white/5'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+      {/* General Settings — BatteryHub-style 2-column layout in minimal mode */}
+      <div className={isMinimal ? 'grid grid-cols-1 lg:grid-cols-2 gap-4 items-start' : 'space-y-4'}>
+        <div className="space-y-4">
+          {isMinimal && (
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] px-1 -mb-2">
+              Görünüm &amp; Kurulum
             </div>
-          );
-        })()}
-      </div>
+          )}
 
-      {/* Always Run As Admin */}
-      <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0 mt-0.5">
-            <ShieldCheck className="w-4 h-4 text-amber-400" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold">Her Zaman Yönetici Olarak Başlat</div>
-            <div className="text-xs text-[var(--text-muted)] mt-0.5">
-              Uygulama açılışında otomatik olarak Yönetici yetkisi (UAC) talep eder.
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={Boolean(settings.alwaysRunAsAdmin)}
-          onClick={async () => {
-            const nextVal = !settings.alwaysRunAsAdmin;
-            await updateSettings({
-              alwaysRunAsAdmin: nextVal,
-              adminPromptDismissed: nextVal ? false : settings.adminPromptDismissed,
-            });
-            if (nextVal && !telemetry?.isAdmin) {
-              const ok = await window.smp?.system.relaunchAdmin();
-              if (!ok) pushToast('Yönetici yükseltme iptal edildi', 'warning');
-            }
-          }}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-            settings.alwaysRunAsAdmin
-              ? 'bg-blue-500 border-blue-400'
-              : 'bg-white/10 border-[var(--border-subtle)]'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-              settings.alwaysRunAsAdmin ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
-      </div>
-
-      {/* Language, System Tray & Auto-Maintenance */}
-      <div className="glass-card rounded-2xl p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-sm font-semibold">Uygulama Dili (TR / EN)</div>
-            <div className="text-xs text-[var(--text-muted)] mt-0.5">Menü ve hızlı komut paleti dilini seçin.</div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {(['tr', 'en'] as const).map((lng) => (
+          {/* Theme */}
+          <div className="glass-card rounded-2xl p-4 space-y-3">
+            <div className="text-sm font-semibold">Tema Görünümü</div>
+            <div className="grid grid-cols-2 gap-3">
               <button
-                key={lng}
-                onClick={() => updateSettings({ language: lng })}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
-                  (settings.language || 'tr') === lng
-                    ? 'bg-blue-500/20 border-blue-500/50 text-blue-500 dark:text-blue-300'
-                    : 'border-[var(--border-subtle)] hover:bg-white/5'
+                onClick={() => updateSettings({ theme: 'dark' })}
+                data-sel-active={settings.theme === 'dark' ? '1' : '0'}
+                className={`py-2.5 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition ${
+                  settings.theme === 'dark'
+                    ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                    : 'border-[var(--border-subtle)] hover:bg-white/5 text-[var(--text-secondary)]'
                 }`}
               >
-                {lng === 'tr' ? 'Türkçe' : 'English'}
+                <Moon className="w-4 h-4" /> Koyu (Fluent Dark)
               </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">
-          <div>
-            <div className="text-sm font-semibold">ISO İndirme Hızı Limiti</div>
-            <div className="text-xs text-[var(--text-muted)] mt-0.5">
-              Araç Kutusu doğrudan ISO indirmeleri için maksimum hız sınırı (0 = sınırsız).
+              <button
+                onClick={() => updateSettings({ theme: 'light' })}
+                data-sel-active={settings.theme === 'light' ? '1' : '0'}
+                className={`py-2.5 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition ${
+                  settings.theme === 'light'
+                    ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                    : 'border-[var(--border-subtle)] hover:bg-white/5 text-[var(--text-secondary)]'
+                }`}
+              >
+                <Sun className="w-4 h-4" /> Açık (Fluent Light)
+              </button>
             </div>
           </div>
-          <select
-            value={settings.isoSpeedLimitMBps || 0}
-            onChange={(e) => updateSettings({ isoSpeedLimitMBps: Number(e.target.value) || 0 })}
-            className="glass-card px-3 py-1.5 rounded-lg text-xs font-semibold outline-none bg-transparent"
-          >
-            <option value={0} className="bg-slate-900 text-white">Sınırsız</option>
-            <option value={2} className="bg-slate-900 text-white">2 MB/sn</option>
-            <option value={5} className="bg-slate-900 text-white">5 MB/sn</option>
-            <option value={10} className="bg-slate-900 text-white">10 MB/sn</option>
-            <option value={25} className="bg-slate-900 text-white">25 MB/sn</option>
-            <option value={50} className="bg-slate-900 text-white">50 MB/sn</option>
-          </select>
-        </div>
 
-        <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">
-          <div>
-            <div className="text-sm font-semibold">Kapatırken Sistem Tepsisine Küçült</div>
-            <div className="text-xs text-[var(--text-muted)] mt-0.5">
-              Çarpıya basıldığında tepsi simgesi üzerinden arka planda çalışmaya devam eder.
+          {/* Default Source */}
+          <div className="glass-card rounded-2xl p-4 space-y-3">
+            <div className="text-sm font-semibold">Varsayılan Kurulum Kaynağı</div>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={() => updateSettings({ defaultSource: 'winget' })}
+                data-sel-active={settings.defaultSource === 'winget' ? '1' : '0'}
+                className={`py-2.5 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition ${
+                  settings.defaultSource === 'winget'
+                    ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                    : 'border-[var(--border-subtle)] hover:bg-white/5 text-[var(--text-secondary)]'
+                }`}
+              >
+                <Globe className="w-4 h-4" /> WinGet / Web
+              </button>
+              <button
+                onClick={() => updateSettings({ defaultSource: 'msstore' })}
+                data-sel-active={settings.defaultSource === 'msstore' ? '1' : '0'}
+                className={`py-2.5 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition ${
+                  settings.defaultSource === 'msstore'
+                    ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                    : 'border-[var(--border-subtle)] hover:bg-white/5 text-[var(--text-secondary)]'
+                }`}
+              >
+                <Store className="w-4 h-4" /> Microsoft Store
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={Boolean(settings.minimizeToTray)}
-            onClick={() => updateSettings({ minimizeToTray: !settings.minimizeToTray })}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-              settings.minimizeToTray
-                ? 'bg-emerald-500 border-emerald-400'
-                : 'bg-white/10 border-[var(--border-subtle)]'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                settings.minimizeToTray ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </button>
+
+          {/* Architecture */}
+          <div className="glass-card rounded-2xl p-4 space-y-3">
+            <div className="text-sm font-semibold">Varsayılan Mimari</div>
+            {(() => {
+              const recommendedArch: string = releasesReport?.currentArch || 'x64';
+              return (
+                <div className="grid grid-cols-4 gap-2">
+                  {([
+                    ['x64', recommendedArch === 'x64' ? 'x64 (Önerilen)' : 'x64'],
+                    ['x86', recommendedArch === 'x86' ? 'x86 (32-bit · Önerilen)' : 'x86 (32-bit)'],
+                    ['arm64', recommendedArch === 'arm64' ? 'ARM64 (Önerilen)' : 'ARM64'],
+                    ['', 'Otomatik'],
+                  ] as const).map(([val, label]) => (
+                    <button
+                      key={val || 'auto'}
+                      onClick={() => updateSettings({ defaultArch: val })}
+                      data-sel-active={settings.defaultArch === val ? '1' : '0'}
+                      className={`py-2 px-2 rounded-xl border text-[11px] font-medium transition ${
+                        settings.defaultArch === val
+                          ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                          : 'border-[var(--border-subtle)] hover:bg-white/5 text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
         </div>
 
-        <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold">Zamanlanmış Otomatik Bakım</div>
-              <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                Belirlenen aralıkta güvenli Temp ve küçük resim önbelleklerini otomatik temizler.
+        <div className="space-y-4">
+          {isMinimal && (
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] px-1 -mb-2">
+              Sistem &amp; Dil
+            </div>
+          )}
+
+          {/* Always Run As Admin */}
+          <div className="glass-card rounded-2xl px-4 py-3.5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 text-[var(--tone-amber-fg)]" />
+              </div>
+              <div className="text-sm font-semibold leading-none flex items-center gap-1.5 min-w-0">
+                <span className="truncate">Her Zaman Yönetici Olarak Başlat</span>
+                <InfoHint text="Uygulama açılışında otomatik olarak Yönetici yetkisi (UAC) talep eder." />
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={settings.autoMaintenance?.intervalDays || 7}
-                onChange={(e) =>
-                  updateSettings({
-                    autoMaintenance: {
-                      enabled: settings.autoMaintenance?.enabled ?? false,
-                      intervalDays: Number(e.target.value) as 7 | 14 | 30,
-                      cleanTemp: settings.autoMaintenance?.cleanTemp ?? true,
-                      checkUpdates: settings.autoMaintenance?.checkUpdates ?? true,
-                      lastRunAt: settings.autoMaintenance?.lastRunAt,
-                    },
-                  })
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(settings.alwaysRunAsAdmin)}
+              onClick={async () => {
+                const nextVal = !settings.alwaysRunAsAdmin;
+                await updateSettings({
+                  alwaysRunAsAdmin: nextVal,
+                  adminPromptDismissed: nextVal ? false : settings.adminPromptDismissed,
+                });
+                if (nextVal && !telemetry?.isAdmin) {
+                  const ok = await window.smp?.system.relaunchAdmin();
+                  if (!ok) pushToast('Yönetici yükseltme iptal edildi', 'warning');
                 }
-                className="glass-card px-2.5 py-1 rounded-lg text-xs outline-none bg-transparent"
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                settings.alwaysRunAsAdmin
+                  ? 'bg-blue-500 border-blue-400'
+                  : 'bg-white/10 border-[var(--border-subtle)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  settings.alwaysRunAsAdmin ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Language, System Tray & Auto-Maintenance */}
+          <div className="glass-card rounded-2xl divide-y divide-[var(--border-subtle)]">
+            <div className="p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold flex items-center gap-1.5">
+                  <span>Uygulama Dili (TR / EN)</span>
+                  {isMinimal && (
+                    <InfoHint text="Menü ve hızlı komut paleti dilini seçin." />
+                  )}
+                </div>
+                {!isMinimal && (
+                  <div className="text-xs text-[var(--text-muted)] mt-0.5">Menü ve hızlı komut paleti dilini seçin.</div>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {(['tr', 'en'] as const).map((lng) => (
+                  <button
+                    key={lng}
+                    onClick={() => updateSettings({ language: lng })}
+                    data-sel-active={(settings.language || 'tr') === lng ? '1' : '0'}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                      (settings.language || 'tr') === lng
+                        ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                        : 'border-[var(--border-subtle)] hover:bg-white/5 text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {lng === 'tr' ? 'Türkçe' : 'English'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-sm font-semibold flex items-center gap-1.5">
+                  <span>ISO İndirme Hızı Limiti</span>
+                  {isMinimal && (
+                    <InfoHint text="Doğrudan ISO indirmeleri için maksimum hız sınırı (0 = sınırsız)." />
+                  )}
+                </div>
+                {!isMinimal && (
+                  <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Araç Kutusu doğrudan ISO indirmeleri için maksimum hız sınırı (0 = sınırsız).
+                  </div>
+                )}
+              </div>
+              <select
+                value={settings.isoSpeedLimitMBps || 0}
+                onChange={(e) => updateSettings({ isoSpeedLimitMBps: Number(e.target.value) || 0 })}
+                className="glass-card px-3 py-1.5 rounded-lg text-xs font-semibold outline-none bg-transparent"
               >
-                <option value={7} className="bg-slate-900 text-white">7 günde bir</option>
-                <option value={14} className="bg-slate-900 text-white">14 günde bir</option>
-                <option value={30} className="bg-slate-900 text-white">30 günde bir</option>
+                <option value={0} className="bg-slate-900 text-white">Sınırsız</option>
+                <option value={2} className="bg-slate-900 text-white">2 MB/sn</option>
+                <option value={5} className="bg-slate-900 text-white">5 MB/sn</option>
+                <option value={10} className="bg-slate-900 text-white">10 MB/sn</option>
+                <option value={25} className="bg-slate-900 text-white">25 MB/sn</option>
+                <option value={50} className="bg-slate-900 text-white">50 MB/sn</option>
               </select>
+            </div>
+
+            <div className="p-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-sm font-semibold flex items-center gap-1.5">
+                  <span>Kapatırken Sistem Tepsisine Küçült</span>
+                  {isMinimal && (
+                    <InfoHint text="Çarpıya basıldığında tepsi simgesi üzerinden arka planda çalışmaya devam eder." />
+                  )}
+                </div>
+                {!isMinimal && (
+                  <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Çarpıya basıldığında tepsi simgesi üzerinden arka planda çalışmaya devam eder.
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 role="switch"
-                aria-checked={Boolean(settings.autoMaintenance?.enabled)}
-                onClick={() =>
-                  updateSettings({
-                    autoMaintenance: {
-                      enabled: !(settings.autoMaintenance?.enabled ?? false),
-                      intervalDays: settings.autoMaintenance?.intervalDays || 7,
-                      cleanTemp: true,
-                      checkUpdates: true,
-                      lastRunAt: settings.autoMaintenance?.lastRunAt,
-                    },
-                  })
-                }
+                aria-checked={Boolean(settings.minimizeToTray)}
+                onClick={() => updateSettings({ minimizeToTray: !settings.minimizeToTray })}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-                  settings.autoMaintenance?.enabled
+                  settings.minimizeToTray
                     ? 'bg-emerald-500 border-emerald-400'
                     : 'bg-white/10 border-[var(--border-subtle)]'
                 }`}
               >
                 <span
                   className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                    settings.autoMaintenance?.enabled ? 'translate-x-6' : 'translate-x-1'
+                    settings.minimizeToTray ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </button>
             </div>
+
+            <div className="p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold flex items-center gap-1.5">
+                    <span>Zamanlanmış Otomatik Bakım</span>
+                    {isMinimal && (
+                      <InfoHint text="Belirlenen aralıkta güvenli Temp ve küçük resim önbelleklerini otomatik temizler." />
+                    )}
+                  </div>
+                  {!isMinimal && (
+                    <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Belirlenen aralıkta güvenli Temp ve küçük resim önbelleklerini otomatik temizler.
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={settings.autoMaintenance?.intervalDays || 7}
+                    onChange={(e) =>
+                      updateSettings({
+                        autoMaintenance: {
+                          enabled: settings.autoMaintenance?.enabled ?? false,
+                          intervalDays: Number(e.target.value) as 7 | 14 | 30,
+                          cleanTemp: settings.autoMaintenance?.cleanTemp ?? true,
+                          checkUpdates: settings.autoMaintenance?.checkUpdates ?? true,
+                          lastRunAt: settings.autoMaintenance?.lastRunAt,
+                        },
+                      })
+                    }
+                    className="glass-card px-2.5 py-1 rounded-lg text-xs outline-none bg-transparent"
+                  >
+                    <option value={7} className="bg-slate-900 text-white">7 günde bir</option>
+                    <option value={14} className="bg-slate-900 text-white">14 günde bir</option>
+                    <option value={30} className="bg-slate-900 text-white">30 günde bir</option>
+                  </select>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(settings.autoMaintenance?.enabled)}
+                    onClick={() =>
+                      updateSettings({
+                        autoMaintenance: {
+                          enabled: !(settings.autoMaintenance?.enabled ?? false),
+                          intervalDays: settings.autoMaintenance?.intervalDays || 7,
+                          cleanTemp: true,
+                          checkUpdates: true,
+                          lastRunAt: settings.autoMaintenance?.lastRunAt,
+                        },
+                      })
+                    }
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                      settings.autoMaintenance?.enabled
+                        ? 'bg-emerald-500 border-emerald-400'
+                        : 'bg-white/10 border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                        settings.autoMaintenance?.enabled ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span>
+                  Son çalışma:{' '}
+                  {settings.autoMaintenance?.lastRunAt
+                    ? new Date(settings.autoMaintenance.lastRunAt).toLocaleString('tr-TR')
+                    : 'Henüz çalışmadı'}
+                </span>
+                <button
+                  onClick={async () => {
+                    const res = await window.smp?.toolkit?.runMaintenance();
+                    if (res?.success) {
+                      pushToast('Otomatik bakım tamamlandı', 'success', `${formatBytes(res.freedBytes)} temizlendi.`);
+                      updateSettings({
+                        autoMaintenance: {
+                          enabled: settings.autoMaintenance?.enabled ?? false,
+                          intervalDays: settings.autoMaintenance?.intervalDays || 7,
+                          cleanTemp: true,
+                          checkUpdates: true,
+                          lastRunAt: res.ranAt,
+                        },
+                      });
+                    }
+                  }}
+                  className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:border-cyan-500/40"
+                >
+                  Şimdi Çalıştır
+                </button>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-            <span>
-              Son çalışma:{' '}
-              {settings.autoMaintenance?.lastRunAt
-                ? new Date(settings.autoMaintenance.lastRunAt).toLocaleString('tr-TR')
-                : 'Henüz çalışmadı'}
-            </span>
+
+          {/* About */}
+          <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
+            <div>
+              <div className="text-sm font-semibold">System Manager Pro v{releasesReport?.currentVersion || '5.9.2'}</div>
+              <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                Electron + React + TypeScript + Tailwind + Framer Motion
+              </div>
+            </div>
             <button
-              onClick={async () => {
-                const res = await window.smp?.toolkit?.runMaintenance();
-                if (res?.success) {
-                  pushToast('Otomatik bakım tamamlandı', 'success', `${formatBytes(res.freedBytes)} temizlendi.`);
-                  updateSettings({
-                    autoMaintenance: {
-                      enabled: settings.autoMaintenance?.enabled ?? false,
-                      intervalDays: settings.autoMaintenance?.intervalDays || 7,
-                      cleanTemp: true,
-                      checkUpdates: true,
-                      lastRunAt: res.ranAt,
-                    },
-                  });
-                }
-              }}
-              className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:border-cyan-500/40"
+              onClick={() =>
+                window.smp?.system.openExternal(
+                  'https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi'
+                )
+              }
+              className="glass-card px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40 shrink-0"
             >
-              Şimdi Çalıştır
+              <ExternalLink className="w-3.5 h-3.5" /> GitHub
             </button>
           </div>
         </div>
-      </div>
-
-      {/* About */}
-      <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
-        <div>
-          <div className="text-sm font-semibold">System Manager Pro v{releasesReport?.currentVersion || '5.9.2'}</div>
-          <div className="text-xs text-[var(--text-muted)] mt-0.5">
-            Electron + React + TypeScript + Tailwind + Framer Motion
-          </div>
-        </div>
-        <button
-          onClick={() =>
-            window.smp?.system.openExternal(
-              'https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi'
-            )
-          }
-          className="glass-card px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40 shrink-0"
-        >
-          <ExternalLink className="w-3.5 h-3.5" /> GitHub
-        </button>
       </div>
     </div>
   );

@@ -58,14 +58,17 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
   const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport, pageActivity } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
-  const curVer = releasesReport?.currentVersion || '5.9.2';
+  const curVer = releasesReport?.currentVersion || '5.10.0';
   const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
+  const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
 
   return (
     <motion.aside
-      animate={{ width: collapsed ? 72 : 228 }}
+      animate={{ width: collapsed ? 68 : isMinimal ? 212 : 228 }}
       transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-      className="shrink-0 min-h-0 overflow-hidden flex flex-col gap-2 p-2.5 border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] backdrop-blur-xl select-none z-20"
+      className={`shrink-0 min-h-0 overflow-hidden flex flex-col gap-2 p-2.5 bg-[var(--bg-panel)] select-none z-20 ${
+        isMinimal ? 'border-r-0' : 'border-r border-[var(--border-subtle)] backdrop-blur-xl'
+      }`}
     >
       <nav className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5 pr-0.5">
         {NAV_ITEMS.map((item) => {
@@ -78,7 +81,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
               title={collapsed ? translate(lang, `nav.${item.id}`) : undefined}
               className={`relative shrink-0 flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors ${
                 active
-                  ? 'text-blue-700 dark:text-blue-400'
+                  ? 'text-[var(--nav-active-fg)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5'
               }`}
             >
@@ -86,10 +89,10 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
                 <motion.div
                   layoutId="activeNavPill"
                   transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                  className="absolute inset-0 rounded-xl bg-blue-500/15 border border-blue-500/25 shadow-sm"
+                  className="absolute inset-0 rounded-xl bg-[var(--nav-active-bg)]"
                 />
               )}
-              <Icon className="w-[18px] h-[18px] shrink-0 relative z-10" />
+              <Icon className={`${isMinimal ? 'w-4 h-4' : 'w-[18px] h-[18px]'} shrink-0 relative z-10`} />
               {!collapsed && (
                 <span className="relative z-10 truncate flex-1 text-left">
                   {translate(lang, `nav.${item.id}`)}
@@ -116,23 +119,19 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
                 }
                 if (act.status === 'running') {
                   return (
-                    <span className="relative z-10 inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-600 dark:text-blue-300 border border-blue-500/35 shrink-0">
-                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                    <span className="relative z-10 inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-blue-600 dark:text-blue-300 shrink-0">
+                      <Loader2 className="w-3 h-3 animate-spin" />
                       {act.percent !== undefined ? `%${act.percent}` : ''}
                     </span>
                   );
                 }
                 if (act.status === 'done') {
                   return (
-                    <span className="relative z-10 inline-flex items-center px-1 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shrink-0">
-                      <CheckCircle2 className="w-3 h-3" />
-                    </span>
+                    <CheckCircle2 className="relative z-10 w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   );
                 }
                 return (
-                  <span className="relative z-10 inline-flex items-center px-1 py-0.5 rounded-full bg-rose-500/15 text-rose-500 border border-rose-500/30 shrink-0">
-                    <AlertCircle className="w-3 h-3" />
-                  </span>
+                  <AlertCircle className="relative z-10 w-3.5 h-3.5 text-rose-500 shrink-0" />
                 );
               })()}
             </button>
@@ -141,12 +140,17 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
       </nav>
 
       <div className="shrink-0 pt-2 pb-0 border-t border-[var(--border-subtle)] space-y-1">
+        {isMinimal && !collapsed && (
+          <p className="px-2.5 pb-1 text-[10.5px] text-[var(--text-muted)]">
+            {lang === 'en' ? 'Changes apply immediately.' : 'Değişiklikler anında uygulanır.'}
+          </p>
+        )}
         <button
           onClick={() => setActivePage('settings')}
           title={
             hasAppUpdate
-              ? `Yeni sürüm mevcut: v${releasesReport?.latestVersion}`
-              : `v${curVer} · Güncel`
+              ? `${translate(lang, 'sidebar.newVersion')}: v${releasesReport?.latestVersion}`
+              : `v${curVer} · ${translate(lang, 'sidebar.upToDate')}`
           }
           className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
             collapsed ? 'justify-center' : ''
@@ -164,8 +168,8 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
           {!collapsed && (
             <span className="truncate">
               {hasAppUpdate
-                ? `v${releasesReport?.latestVersion} Mevcut`
-                : `v${curVer} · Güncel`}
+                ? `v${releasesReport?.latestVersion} ${translate(lang, 'topbar.updateAvail')}`
+                : `v${curVer} · ${translate(lang, 'sidebar.upToDate')}`}
             </span>
           )}
         </button>

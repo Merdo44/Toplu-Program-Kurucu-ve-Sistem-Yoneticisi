@@ -70,7 +70,7 @@ export const StartupPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-display font-bold tracking-tight">Başlangıç Yöneticisi</h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
+          <p data-keep-minimal="" className="text-xs text-[var(--text-secondary)] mt-1">
             {loading
               ? 'Başlangıç uygulamaları taranıyor...'
               : `${visibleItems.length} başlangıç uygulaması gösteriliyor${
@@ -131,17 +131,22 @@ export const StartupPage: React.FC = () => {
                 </div>
 
                 <button
+                  type="button"
+                  role="switch"
+                  aria-checked={item.enabled}
                   onClick={() => handleToggle(item)}
                   disabled={busyId === item.id}
-                  className={`relative w-12 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                    item.enabled ? 'bg-blue-500' : 'bg-slate-600/60'
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                    item.enabled
+                      ? 'bg-[var(--switch-on-bg)] border-[var(--switch-on-bg)]'
+                      : 'bg-[var(--switch-off-bg)] border-[var(--border-strong)]'
                   }`}
                 >
                   <motion.span
                     layout
                     transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-                    className={`block w-5 h-5 rounded-full bg-white shadow ${
-                      item.enabled ? 'ml-auto' : 'mr-auto'
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow ${
+                      item.enabled ? 'translate-x-6' : 'translate-x-1'
                     }`}
                   />
                 </button>

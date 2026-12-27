@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckSquare,
@@ -13,6 +13,7 @@ import { InstalledProgram, LeftoverItem } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 import { AppIcon } from './AppIcon';
+import { CustomCheckbox } from './CustomCheckbox';
 
 type WizardStep = 1 | 2 | 3 | 4;
 
@@ -59,8 +60,11 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
     deletedRegKeys: 0,
   });
 
+  const scanSeqRef = useRef(0);
+
   const scanAndAdvance = async (app: InstalledProgram) => {
     if (!window.smp) return;
+    const seq = ++scanSeqRef.current;
     setScanning(true);
     try {
       const found = await window.smp.uninstaller.scanLeftovers(
@@ -68,6 +72,7 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
         app.publisher,
         app.installLocation
       );
+      if (scanSeqRef.current !== seq) return;
       const safeFound = Array.isArray(found) ? found : [];
       const files = safeFound.filter((f) => f.type !== 'registry');
       const regs = safeFound.filter((f) => f.type === 'registry');
@@ -77,15 +82,17 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
       setSelectedRegs(new Set(regs.map((r) => r.path)));
       setStep(2);
     } catch {
+      if (scanSeqRef.current !== seq) return;
       pushToast('Kalıntı taraması başarısız', 'error');
       setStep(2);
     } finally {
-      setScanning(false);
+      if (scanSeqRef.current === seq) setScanning(false);
     }
   };
 
   useEffect(() => {
     if (!program) return;
+    scanSeqRef.current++;
     setStep(initialStep);
     setScanning(false);
     setBusy(false);
@@ -98,6 +105,9 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
     if (initialStep === 2) {
       scanAndAdvance(program);
     }
+    return () => {
+      scanSeqRef.current++;
+    };
   }, [program?.registryKey, program?.id, initialStep]);
 
   const selectedFilesBytes = useMemo(
@@ -355,8 +365,7 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
                         key={l.path}
                         className="flex items-center gap-2.5 p-2 rounded-xl glass-card cursor-pointer text-xs hover:bg-white/5"
                       >
-                        <input
-                          type="checkbox"
+                        <CustomCheckbox
                           checked={checked}
                           onChange={() => {
                             const next = new Set(selectedFiles);
@@ -364,6 +373,7 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
                             else next.add(l.path);
                             setSelectedFiles(next);
                           }}
+                          tone="cyan"
                         />
                         {l.type === 'folder' ? (
                           <Folder className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
@@ -445,8 +455,7 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
                         key={l.path}
                         className="flex items-center gap-2.5 p-2 rounded-xl glass-card cursor-pointer text-xs hover:bg-white/5"
                       >
-                        <input
-                          type="checkbox"
+                        <CustomCheckbox
                           checked={checked}
                           onChange={() => {
                             const next = new Set(selectedRegs);
@@ -454,6 +463,7 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
                             else next.add(l.path);
                             setSelectedRegs(next);
                           }}
+                          tone="violet"
                         />
                         <KeyRound className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                         <span className="truncate flex-1 font-mono text-[11px]">{l.path}</span>

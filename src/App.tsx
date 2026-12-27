@@ -3,10 +3,13 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUp, Download, Loader2, Pause, Play, Square, X } from 'lucide-react';
 import { formatBytes } from './data/presets';
 import { AppProvider, useApp } from './context/AppContext';
+import { installDomTranslator } from './i18n/domTranslator';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { QueueDrawer } from './components/QueueDrawer';
 import { AppDetailModal } from './components/AppDetailModal';
+import { CompanionAppModal } from './components/CompanionAppModal';
+import { DockedQueuePanel } from './components/DockedQueuePanel';
 import { AdminPromptModal } from './components/AdminPromptModal';
 import { AdminRequiredBanner } from './components/AdminRequiredBanner';
 import { BatchSummaryModal } from './components/BatchSummaryModal';
@@ -32,6 +35,9 @@ import { SettingsPage } from './pages/SettingsPage';
 const Shell: React.FC = () => {
   const {
     activePage,
+    settings,
+    queue,
+    batchRunning,
     pendingDeepCleanApp,
     clearPendingDeepCleanApp,
     refreshInstalledStatus,
@@ -62,9 +68,24 @@ const Shell: React.FC = () => {
       : `${Math.round(bps / 1024)} KB/sn`;
   };
   const [collapsed, setCollapsed] = useState(false);
+  const [catalogDockCollapsed, setCatalogDockCollapsed] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
+
+  useEffect(() => {
+    if (queue.length > 0 || batchRunning) {
+      setCatalogDockCollapsed(false);
+    }
+  }, [queue.length, batchRunning]);
+
+  const showCatalogDock =
+    activePage === 'catalog' && (queue.length > 0 || batchRunning) && !catalogDockCollapsed;
+
+  useEffect(() => {
+    return installDomTranslator(settings.language || 'tr');
+  }, [settings.language]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -127,32 +148,55 @@ const Shell: React.FC = () => {
         <main
           ref={mainRef}
           onScroll={(e) => setShowScrollTop(e.currentTarget.scrollTop > 260)}
-          className="flex-1 overflow-y-auto px-6 pt-5 pb-20"
+          className={`flex-1 overflow-y-auto ${
+            isMinimal
+              ? `${showCatalogDock ? 'px-5' : 'px-7'} pt-6 pb-16`
+              : 'px-6 pt-5 pb-20'
+          }`}
         >
-          {/* Keep CatalogPage permanently mounted for 0ms instant switching */}
-          <div className={activePage === 'catalog' ? 'block' : 'hidden'}>
-            <ErrorBoundary resetKey="catalog">
-              <CatalogPage />
-            </ErrorBoundary>
-          </div>
-
-          {activePage !== 'catalog' && (
-            <motion.div
-              key={activePage}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.14, ease: 'easeOut' }}
-            >
-              <AdminRequiredBanner />
-              <ErrorBoundary resetKey={activePage}>
-                {renderPage()}
+          <div
+            className={
+              isMinimal
+                ? showCatalogDock
+                  ? 'max-w-[1360px] mx-auto w-full'
+                  : 'max-w-[1160px] mx-auto w-full'
+                : ''
+            }
+          >
+            {/* Keep CatalogPage permanently mounted for 0ms instant switching */}
+            <div className={activePage === 'catalog' ? 'block' : 'hidden'}>
+              <ErrorBoundary resetKey="catalog">
+                <CatalogPage
+                  showDockedPanel={showCatalogDock}
+                  dockCollapsed={catalogDockCollapsed}
+                  onExpandDock={() => setCatalogDockCollapsed(false)}
+                />
               </ErrorBoundary>
-            </motion.div>
-          )}
+            </div>
+
+            {activePage !== 'catalog' && (
+              <motion.div
+                key={activePage}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.14, ease: 'easeOut' }}
+              >
+                <AdminRequiredBanner />
+                <ErrorBoundary resetKey={activePage}>
+                  {renderPage()}
+                </ErrorBoundary>
+              </motion.div>
+            )}
+          </div>
         </main>
+        <DockedQueuePanel
+          open={showCatalogDock}
+          onCollapse={() => setCatalogDockCollapsed(true)}
+        />
       </div>
       <QueueDrawer />
       <AppDetailModal />
+      <CompanionAppModal />
       <AdminPromptModal />
       <BatchSummaryModal />
       <DeepUninstallWizardModal
@@ -312,7 +356,11 @@ const Shell: React.FC = () => {
             whileTap={{ scale: 0.94 }}
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="fixed bottom-6 right-6 z-40 w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 text-white shadow-lg shadow-blue-500/35 border border-white/25 flex items-center justify-center cursor-pointer"
+            className={
+              isMinimal
+                ? 'fixed bottom-6 right-6 z-40 w-10 h-10 rounded-full bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-card-hover)] shadow-md flex items-center justify-center cursor-pointer transition-colors'
+                : 'fixed bottom-6 right-6 z-40 w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 text-white shadow-lg shadow-blue-500/35 border border-white/25 flex items-center justify-center cursor-pointer'
+            }
           >
             <ArrowUp className="w-5 h-5" />
           </motion.button>

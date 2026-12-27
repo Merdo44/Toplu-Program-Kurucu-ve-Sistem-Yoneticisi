@@ -15,16 +15,19 @@ export interface DriverEntry {
 }
 
 export interface BiosHealthInfo {
+  vendor: string;
   version: string;
   releaseDate: string;
-  ageDays: number;
-  advisory: boolean;
+  ageYears: number;
+  isOutdated: boolean;
 }
 
 export interface ErrorDeviceEntry {
-  name: string;
-  pnpClass: string;
+  deviceName: string;
+  deviceClass: string;
+  status: string;
   errorCode: number;
+  instanceId: string;
 }
 
 export interface PendingDriverUpdate {
@@ -35,8 +38,9 @@ export interface PendingDriverUpdate {
 }
 
 export interface DriverHealthAndUpdates {
+  checkedAt: string;
   bios: BiosHealthInfo;
-  errorDevices: ErrorDeviceEntry[];
+  problemDevices: ErrorDeviceEntry[];
   pendingUpdates: PendingDriverUpdate[];
 }
 
@@ -70,22 +74,24 @@ export async function getSystemDrivers(): Promise<DriverEntry[]> {
 export async function getDriverHealthAndUpdates(): Promise<DriverHealthAndUpdates> {
   const script = `
     # BIOS info
-    $biosObj = [PSCustomObject]@{ version = ''; releaseDate = ''; ageDays = 0; advisory = $false }
+    $biosObj = [PSCustomObject]@{ vendor = ''; version = ''; releaseDate = ''; ageYears = 0; isOutdated = $false }
     try {
       $b = Get-CimInstance Win32_BIOS -ErrorAction Stop | Select-Object -First 1
       if ($b) {
+        $vendor = if ($b.Manufacturer) { [string]$b.Manufacturer } else { '' }
         $ver = [string]$b.SMBIOSBIOSVersion
         if (-not $ver) { $ver = [string]$b.Version }
         $rd = ''
-        $age = 0
-        $adv = $false
+        $ageYears = 0
+        $outdated = $false
         if ($b.ReleaseDate) {
           $dt = [datetime]$b.ReleaseDate
           $rd = $dt.ToString('yyyy-MM-dd')
-          $age = [math]::Max(0, [int]((Get-Date) - $dt).TotalDays)
-          $adv = ($age -gt 730)
+          $ageDays = [math]::Max(0, ((Get-Date) - $dt).TotalDays)
+          $ageYears = [math]::Round($ageDays / 365.25, 1)
+          $outdated = ($ageDays -gt 730)
         }
-        $biosObj = [PSCustomObject]@{ version = $ver; releaseDate = $rd; ageDays = $age; advisory = [bool]$adv }
+        $biosObj = [PSCustomObject]@{ vendor = $vendor; version = $ver; releaseDate = $rd; ageYears = $ageYears; isOutdated = [bool]$outdated }
       }
     } catch {}
 
@@ -94,9 +100,11 @@ export async function getDriverHealthAndUpdates(): Promise<DriverHealthAndUpdate
     try {
       $rawErr = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
         Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -ne 0 } |
-        Select-Object @{n='name';e={[string]$_.Name}},
-                      @{n='pnpClass';e={if ($_.PNPClass) {[string]$_.PNPClass} else {'OTHER'}}},
-                      @{n='errorCode';e={[int]$_.ConfigManagerErrorCode}}
+        Select-Object @{n='deviceName';e={[string]$_.Name}},
+                      @{n='deviceClass';e={if ($_.PNPClass) {[string]$_.PNPClass} else {'OTHER'}}},
+                      @{n='status';e={if ($_.Status) {[string]$_.Status} else {'Error'}}},
+                      @{n='errorCode';e={[int]$_.ConfigManagerErrorCode}},
+                      @{n='instanceId';e={[string]$_.PNPDeviceID}}
       $errDevs = @($rawErr)
     } catch {}
 
@@ -118,27 +126,29 @@ export async function getDriverHealthAndUpdates(): Promise<DriverHealthAndUpdate
 
     [PSCustomObject]@{
       bios = $biosObj
-      errorDevices = @($errDevs)
+      problemDevices = @($errDevs)
       pendingUpdates = @($pending)
     } | ConvertTo-Json -Depth 4 -Compress
   `;
 
   const fallback: DriverHealthAndUpdates = {
-    bios: { version: '', releaseDate: '', ageDays: 0, advisory: false },
-    errorDevices: [],
+    checkedAt: new Date().toISOString(),
+    bios: { vendor: '', version: '', releaseDate: '', ageYears: 0, isOutdated: false },
+    problemDevices: [],
     pendingUpdates: [],
   };
 
   const res = await runPowerShell(script, { timeoutMs: 60000 });
-  const parsed = parsePsJson<DriverHealthAndUpdates | null>(res.stdout, fallback);
+  const parsed = parsePsJson<Partial<DriverHealthAndUpdates> | null>(res.stdout, fallback);
   if (!parsed) return fallback;
 
   return {
+    checkedAt: new Date().toISOString(),
     bios: parsed.bios ?? fallback.bios,
-    errorDevices: Array.isArray(parsed.errorDevices)
-      ? parsed.errorDevices
-      : parsed.errorDevices
-        ? [parsed.errorDevices]
+    problemDevices: Array.isArray(parsed.problemDevices)
+      ? parsed.problemDevices
+      : parsed.problemDevices
+        ? [parsed.problemDevices]
         : [],
     pendingUpdates: Array.isArray(parsed.pendingUpdates)
       ? parsed.pendingUpdates
@@ -323,7 +333,9 @@ export async function backupDrivers(
   const dateStamp = new Date().toISOString().slice(0, 10);
   const targetDir = path.join(base, `SMP-DriverBackup-${dateStamp}`);
   try {
-    fs.mkdirSync(targetDir, { recursive: true });
+    if (!/^[A-Za-z]:\\?$/.test(targetDir) && !fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
   } catch (err) {
     return {
       success: false,
@@ -395,7 +407,8 @@ export async function restoreDrivers(
   }
 
   onLog(`Sürücü yedeği taranıyor: ${src}`);
-  const escapedSrc = src.replace(/'/g, "''");
+  const cleanSrc = src.replace(/[\\/]+$/, '');
+  const escapedSrc = escapePsString(cleanSrc);
   const script = `
     $ErrorActionPreference = 'Continue'
     $infs = @(Get-ChildItem -LiteralPath '${escapedSrc}' -Filter '*.inf' -Recurse -File -ErrorAction SilentlyContinue)
@@ -404,7 +417,7 @@ export async function restoreDrivers(
       exit 1
     }
     Write-Output "FOUND_INF:$($infs.Count)"
-    pnputil /add-driver "${src.replace(/"/g, '')}\\*.inf" /subdirs /install
+    & pnputil.exe /add-driver '${escapedSrc}\\*.inf' /subdirs /install
   `;
 
   const res = await runPowerShell(script, {

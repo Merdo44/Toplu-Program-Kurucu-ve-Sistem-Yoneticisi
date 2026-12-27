@@ -204,6 +204,9 @@ export async function setDnsPreset(
   if (!adapterName) {
     return { success: false, error: 'Aktif ağ bağdaştırıcısı bulunamadı.' };
   }
+  if (preset !== 'auto' && !(preset in DNS_PRESET_SERVERS)) {
+    return { success: false, error: 'Geçersiz DNS ön ayarı.' };
+  }
   const escaped = escapePsString(adapterName);
   const script =
     preset === 'auto'
@@ -512,7 +515,7 @@ export async function runSpeedTest(
     const dlTicker = setInterval(() => {
       const now = performance.now();
       const elapsedMs = now - dlStart;
-      const pct = Math.min(55, Math.round(10 + (elapsedMs / dlDurationMs) * 45));
+      const pct = Math.min(55, 10 + (elapsedMs / dlDurationMs) * 45);
       const cutoff = now - 2500;
       while (samples.length > 0 && samples[0].t < cutoff) samples.shift();
       const windowBytes = samples.reduce((acc, s) => acc + s.bytes, 0);
@@ -526,7 +529,7 @@ export async function runSpeedTest(
         downloadMbps = Number(emaMbps.toFixed(2));
       }
       emit('download', downloadMbps, pct);
-    }, 120);
+    }, 60);
 
     const runDlWorker = async (workerId: number) => {
       let urlIdx = workerId % dlUrls.length;
@@ -569,10 +572,12 @@ export async function runSpeedTest(
       }
     };
 
-    await Promise.all(Array.from({ length: DL_STREAMS }, (_, i) => runDlWorker(i)));
-
-    clearTimeout(dlCapTimer);
-    clearInterval(dlTicker);
+    try {
+      await Promise.all(Array.from({ length: DL_STREAMS }, (_, i) => runDlWorker(i)));
+    } finally {
+      clearTimeout(dlCapTimer);
+      clearInterval(dlTicker);
+    }
     const dlTotalMs = performance.now() - dlStart;
     const steadySec = (dlTotalMs - DL_WARMUP_MS) / 1000;
     if (steadyBytes > 0 && steadySec >= 2) {
@@ -605,7 +610,7 @@ export async function runSpeedTest(
     const upTicker = setInterval(() => {
       const now = performance.now();
       const elapsedMs = now - upStart;
-      const pct = Math.min(98, Math.round(55 + (elapsedMs / upDurationMs) * 43));
+      const pct = Math.min(98, 55 + (elapsedMs / upDurationMs) * 43);
       const cutoff = now - 3000;
       while (upSamples.length > 0 && upSamples[0].t < cutoff) upSamples.shift();
       const windowBytes = upSamples.reduce((acc, s) => acc + s.bytes, 0);
@@ -619,7 +624,7 @@ export async function runSpeedTest(
         uploadMbps = Number(emaUpMbps.toFixed(2));
       }
       emit('upload', uploadMbps, pct);
-    }, 150);
+    }, 60);
 
     const runUlWorker = async () => {
       while (!upCtrl.signal.aborted && performance.now() - upStart < upDurationMs) {
@@ -647,10 +652,12 @@ export async function runSpeedTest(
       }
     };
 
-    await Promise.all(Array.from({ length: UL_STREAMS }, () => runUlWorker()));
-
-    clearTimeout(upCapTimer);
-    clearInterval(upTicker);
+    try {
+      await Promise.all(Array.from({ length: UL_STREAMS }, () => runUlWorker()));
+    } finally {
+      clearTimeout(upCapTimer);
+      clearInterval(upTicker);
+    }
     const upTotalMs = performance.now() - upStart;
     const steadyUpSec = (upTotalMs - UL_WARMUP_MS) / 1000;
     if (steadyUpBytes > 0 && steadyUpSec >= 2) {

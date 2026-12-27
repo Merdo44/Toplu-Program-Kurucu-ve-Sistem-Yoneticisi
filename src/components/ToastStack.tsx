@@ -4,7 +4,8 @@ import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export const ToastStack: React.FC = () => {
-  const { toasts, dismissToast } = useApp();
+  const { toasts, dismissToast, settings } = useApp();
+  const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
 
   return (
     <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none">
@@ -33,7 +34,19 @@ export const ToastStack: React.FC = () => {
               initial={{ opacity: 0, x: 40, scale: 0.94 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: 40, scale: 0.94 }}
-              className={`pointer-events-auto glass-panel rounded-xl px-3.5 py-2.5 min-w-[260px] max-w-[340px] border shadow-xl flex items-start gap-2.5 ${color}`}
+              className={
+                isMinimal
+                  ? `pointer-events-auto rounded-xl px-3.5 py-2.5 min-w-[260px] max-w-[340px] bg-[var(--bg-card)] border border-[var(--border-strong)] shadow-xl flex items-start gap-2.5 ${
+                      t.kind === 'success'
+                        ? 'text-emerald-500'
+                        : t.kind === 'warning'
+                          ? 'text-amber-400'
+                          : t.kind === 'error'
+                            ? 'text-rose-400'
+                            : 'text-slate-400'
+                    }`
+                  : `pointer-events-auto glass-panel rounded-xl px-3.5 py-2.5 min-w-[260px] max-w-[340px] border shadow-xl flex items-start gap-2.5 ${color}`
+              }
             >
               <Icon className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="min-w-0 flex-1">

@@ -47,6 +47,7 @@ export interface AutoMaintenanceSettings {
 
 export interface UserSettings {
   theme: 'dark' | 'light';
+  uiStyle?: 'minimal' | 'classic';
   defaultSource: 'winget' | 'msstore';
   defaultArch: '' | 'x64' | 'x86' | 'arm64';
   createDesktopShortcut: boolean;
@@ -293,7 +294,7 @@ export interface DriverProblemDevice {
   instanceId?: string;
 }
 
-export interface BiosInfo {
+export interface DriverBiosInfo {
   vendor?: string;
   version?: string;
   releaseDate?: string;
@@ -305,7 +306,7 @@ export interface DriverUpdateReport {
   checkedAt: string;
   pendingUpdates: PendingDriverUpdate[];
   problemDevices?: DriverProblemDevice[];
-  bios?: BiosInfo;
+  bios?: DriverBiosInfo;
   error?: string;
 }
 
@@ -335,6 +336,8 @@ export interface InstalledProgram {
   registryKey: string;
   displayIcon?: string;
   exePath?: string;
+  installedAtMs?: number;
+  installDate?: string;
 }
 
 export interface LeftoverItem {
@@ -722,6 +725,59 @@ export interface DriverRestoreResult {
   error?: string;
 }
 
+export interface WirelessBatteryDevice {
+  key: string;
+  name: string;
+  via: string;
+  kind: 'headset' | 'mouse' | 'keyboard' | 'controller' | 'earbuds' | 'speaker' | 'other';
+  percent: number | null;
+  level: string;
+  detail: string;
+  charging: boolean;
+  asleep: boolean;
+  connected: boolean;
+  millivolts: number | null;
+}
+
+export interface WirelessBatteryState {
+  installed: boolean;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  exePath: string | null;
+  taskbarRunning: boolean;
+  legacyRunning: boolean;
+  autoStartWithWindows: boolean;
+  source: 'status-json' | 'cli-json' | 'windows-bt' | 'none';
+  devices: WirelessBatteryDevice[];
+  updatedAt: string;
+  error?: string;
+}
+
+export interface WirelessBatterySettings {
+  taskbarWidget: boolean;
+  widgetStyle: 0 | 1 | 2 | 3;
+  showPercentSign: boolean;
+  showLevelBar: boolean;
+  brandColors: boolean;
+  otherTaskbars: boolean;
+  smallTaskbarIcons: boolean;
+  moveToTrayWhenEmpty: boolean;
+  taskbarOffset: number;
+  defaultAlertThreshold: number;
+  chargedAlert: boolean;
+  chargeLimitAlert: number;
+  pollIntervalSeconds: number;
+  idleAwarePolling: boolean;
+  dimSleepingDevices: boolean;
+  keepMouseLastKnown: boolean;
+  recordBatteryHistory: boolean;
+  idleControllerDisconnectMinutes: number;
+  gameOverlay: boolean;
+  overlayNames: boolean;
+  overlayLowOnly: boolean;
+}
+
 export interface UsbDriveInfo {
   diskNumber: number;
   model: string;
@@ -730,6 +786,7 @@ export interface UsbDriveInfo {
   partitionStyle: string;
   driveLetters: string[];
   hasVentoy: boolean;
+  ventoyVersion?: string;
   freeBytes: number;
   fileSystem?: string;
   partitionCount?: number;
@@ -1069,12 +1126,14 @@ declare global {
           error?: string;
         }>;
         pauseIsoDownload: () => Promise<boolean>;
+        resumeIsoCopy: () => Promise<boolean>;
         cancelIsoDownload: () => Promise<boolean>;
         onVentoyProgress: (cb: (ev: { percent: number; status: string }) => void) => () => void;
         pickIso: () => Promise<string | null>;
-        copyIso: (isoPath: string, targetDriveLetter: string) => Promise<{ success: boolean; destPath?: string; error?: string }>;
+        copyIso: (isoPath: string, targetDriveLetter: string) => Promise<{ success: boolean; destPath?: string; cancelled?: boolean; error?: string }>;
         copyIsoMulti: (isoPath: string, targetDriveLetters: string[]) => Promise<{
           success: boolean;
+          cancelled?: boolean;
           copied: string[];
           failed: Array<{ drive: string; error: string }>;
         }>;
@@ -1138,6 +1197,21 @@ declare global {
         createFullBackup: (includeDrivers: boolean, installedAppIds: string[]) => Promise<FullBackupResult & { cancelled?: boolean }>;
         restoreFullBackup: () => Promise<FullRestoreResult & { cancelled?: boolean }>;
         runMaintenance: () => Promise<{ success: boolean; freedBytes: number; ranAt: string }>;
+      };
+      battery: {
+        state: (forceRefresh?: boolean) => Promise<WirelessBatteryState>;
+        install: () => Promise<{ success: boolean; version?: string; exePath?: string; error?: string }>;
+        startTaskbar: () => Promise<WirelessBatteryState>;
+        stopTaskbar: () => Promise<WirelessBatteryState>;
+        setAutoStart: (enabled: boolean) => Promise<{ success: boolean; autoStartWithWindows: boolean; error?: string }>;
+        reportDevice: () => Promise<boolean>;
+        getSettings: () => Promise<WirelessBatterySettings>;
+        saveSettings: (patch: Partial<WirelessBatterySettings>) => Promise<{
+          success: boolean;
+          settings: WirelessBatterySettings;
+          restarted: boolean;
+          error?: string;
+        }>;
       };
     };
   }

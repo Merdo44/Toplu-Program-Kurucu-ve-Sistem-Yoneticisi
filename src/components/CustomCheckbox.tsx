@@ -27,6 +27,8 @@ export const CustomCheckbox: React.FC<CustomCheckboxProps> = ({
       type="button"
       role="checkbox"
       aria-checked={checked}
+      data-smp-checkbox=""
+      data-checked={checked ? '1' : '0'}
       disabled={disabled}
       onClick={(e) => {
         e.preventDefault();

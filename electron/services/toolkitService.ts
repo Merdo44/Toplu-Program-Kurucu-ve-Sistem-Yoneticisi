@@ -166,7 +166,7 @@ $res = [SmpLockFinder]::WhoIsLocking('${escapePsString(targetPath)}')
 if ($res) { @($res) | ConvertTo-Json -Compress } else { '[]' }
 `;
   try {
-    fs.writeFileSync(tmpFile, script, 'utf8');
+    fs.writeFileSync(tmpFile, '\uFEFF' + script, 'utf8');
     const res = await runPowerShell(`& '${tmpFile.replace(/'/g, "''")}'`, { timeoutMs: 15000 });
     const parsed = parsePsJson<FileLockerEntry[] | FileLockerEntry | null>(res.stdout, []);
     return Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
@@ -278,7 +278,7 @@ export async function toggleContextMenuItem(
     `
     : `
       try {
-        New-ItemProperty -Path '${safePath}' -Name 'LegacyDisable' -Value '' -PropertyType String -Force -ErrorAction Stop | Out-Null
+        New-ItemProperty -LiteralPath '${safePath}' -Name 'LegacyDisable' -Value '' -PropertyType String -Force -ErrorAction Stop | Out-Null
         Write-Output 'OK'
       } catch { Write-Output "ERR:$($_.Exception.Message)" }
     `;
@@ -468,7 +468,9 @@ export async function createFullBackupBundle(
   const dateStamp = new Date().toISOString().slice(0, 10);
   const bundleDir = path.join(destDir, `SMP-FullBackup-${dateStamp}`);
   try {
-    fs.mkdirSync(bundleDir, { recursive: true });
+    if (!/^[A-Za-z]:\\?$/.test(bundleDir) && !fs.existsSync(bundleDir)) {
+      fs.mkdirSync(bundleDir, { recursive: true });
+    }
     const privacy = await getPrivacyState();
     const manifest = {
       createdAt: new Date().toISOString(),

@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Disc3,
   Download,
   ExternalLink,
   FileText,
@@ -43,6 +44,7 @@ import {
   VentoyReleaseInfo,
 } from '../types/smp';
 import { CustomCheckbox } from '../components/CustomCheckbox';
+import { InfoHint } from '../components/InfoHint';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 
@@ -58,6 +60,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
     return `${r} sn`;
   };
   const { pushToast, catalog, isAppInstalled, addManyToQueue, settings, updateSettings, setActivePage, releasesReport } = useApp();
+  const isMinimal = true;
   const [toolkitTab, setTab] = useState<'lock' | 'context' | 'backup' | 'firstSetup'>('lock');
   const tab: 'usb' | 'lock' | 'context' | 'backup' | 'firstSetup' = mode === 'usb' ? 'usb' : toolkitTab;
   const [dismissedHints, setDismissedHints] = useState<Set<number>>(() => new Set());
@@ -156,6 +159,16 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
   const [uninstallingVentoy, setUninstallingVentoy] = useState(false);
   const [launchingVentoy, setLaunchingVentoy] = useState(false);
   const [isoProgress, setIsoProgress] = useState<IsoCopyProgress | null>(null);
+  const [copyingIso, setCopyingIso] = useState(false);
+  const osLoadSeqRef = useRef(0);
+  const activeDownloadOptRef = useRef<{
+    url: string;
+    label: string;
+    copyToUsbLetters: string[];
+    directToUsb: boolean;
+    customDownloadDir?: string;
+    maxSpeedMBps: number;
+  } | null>(null);
 
   // Rufus + Ventoy native install options (Multi-boot smart profiles + auto NTFS)
   type TargetOsPreset = 'multi' | 'legacy';
@@ -277,8 +290,24 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
     [usbDrives, selectedDisks]
   );
   const primaryUsb = selectedDriveList[0] || null;
+  const compareSemver = (a: string, b: string): number => {
+    const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  };
+
   const allSelectedHaveVentoy =
     selectedDriveList.length > 0 && selectedDriveList.every((d) => d.hasVentoy);
+  const allSelectedVentoyUpToDate =
+    allSelectedHaveVentoy &&
+    Boolean(ventoyInfo?.version) &&
+    selectedDriveList.every(
+      (d) => Boolean(d.ventoyVersion) && compareSemver(d.ventoyVersion!, ventoyInfo!.version) >= 0
+    );
   const allSelectedCanNonDest =
     selectedDriveList.length > 0 && selectedDriveList.every((d) => Boolean(d.canNonDestructive));
   const selectedUsbLetters = useMemo(
@@ -339,10 +368,10 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
     gfxMode: '1920x1080',
     menuTitle: 'System Manager Pro Boot',
     subtitleText: 'Multi-Boot Kurulum Menüsü',
-    bgColor: '#0f172a',
-    titleColor: '#e2e8f0',
+    bgColor: '#18181b',
+    titleColor: '#fafafa',
     accentColor: '#38bdf8',
-    itemColor: '#cbd5e1',
+    itemColor: '#a1a1aa',
     selectedItemColor: '#ffffff',
     backgroundImagePath: '',
     menuAliases: [],
@@ -600,53 +629,72 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
 
   const loadOtherOsIsos = useCallback(async (os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint') => {
     if (!window.smp?.usb?.listOtherOsIsos) return;
+    const seq = ++osLoadSeqRef.current;
     setLoadingOtherIsos(true);
     setOtherIsoOptions([]);
     setSelectedOtherIsoId('');
     try {
       const list = await window.smp.usb.listOtherOsIsos(os);
+      if (osLoadSeqRef.current !== seq) return;
       const safe = Array.isArray(list) ? list : [];
       setOtherIsoOptions(safe);
       if (safe.length > 0) setSelectedOtherIsoId(safe[0].id);
     } finally {
-      setLoadingOtherIsos(false);
+      if (osLoadSeqRef.current === seq) setLoadingOtherIsos(false);
     }
   }, []);
 
-  const handleDownloadOtherIso = async () => {
+  const handleDownloadOtherIso = async (resume = false) => {
     if (!window.smp?.usb?.downloadDirectIsoUrl) return;
-    const picked = otherIsoOptions.find((o) => o.id === selectedOtherIsoId) || otherIsoOptions[0];
-    if (!picked) {
-      pushToast('Sürüm seçin', 'warning', 'Önce indirilecek bir ISO sürümü seçin.');
-      return;
-    }
-    const useDirect = effectiveDirectToUsb;
-    const copyLetters = canWriteIsoToUsb && (useDirect || autoCopyToUsb) ? selectedUsbLetters : [];
-    const customDir = !useDirect && customIsoDir.trim() ? customIsoDir.trim() : undefined;
-    const targetLabel = useDirect
-      ? selectedUsbLetters[0]
-      : customDir
-        ? customDir.split(/[\\/]/).filter(Boolean).pop() || customDir
-        : 'İndirilenler';
-    setDownloadingOs(true);
-    setIsoProgress({
-      fileName: picked.label,
-      percent: 0,
-      copiedBytes: 0,
-      totalBytes: 0,
-      status: 'copying',
-      phase: 'download',
-      targetLabel,
-    });
-    try {
-      const res = await window.smp.usb.downloadDirectIsoUrl({
+    let reqOpts = activeDownloadOptRef.current;
+    if (!resume || !reqOpts) {
+      const picked = otherIsoOptions.find((o) => o.id === selectedOtherIsoId) || otherIsoOptions[0];
+      if (!picked) {
+        pushToast('Sürüm seçin', 'warning', 'Önce indirilecek bir ISO sürümü seçin.');
+        return;
+      }
+      const useDirect = effectiveDirectToUsb;
+      const copyLetters = canWriteIsoToUsb && (useDirect || autoCopyToUsb) ? selectedUsbLetters : [];
+      const customDir = !useDirect && customIsoDir.trim() ? customIsoDir.trim() : undefined;
+      reqOpts = {
         url: picked.downloadUrl,
+        label: picked.label,
         copyToUsbLetters: copyLetters,
         directToUsb: useDirect,
         customDownloadDir: customDir,
         maxSpeedMBps: settings.isoSpeedLimitMBps || 0,
+      };
+      activeDownloadOptRef.current = reqOpts;
+    }
+    const targetLabel = reqOpts.directToUsb
+      ? reqOpts.copyToUsbLetters[0]
+      : reqOpts.customDownloadDir
+        ? reqOpts.customDownloadDir.split(/[\\/]/).filter(Boolean).pop() || reqOpts.customDownloadDir
+        : 'İndirilenler';
+    setDownloadingOs(true);
+    setIsoProgress((prev) =>
+      resume && prev
+        ? { ...prev, status: 'copying' }
+        : {
+            fileName: reqOpts!.label,
+            percent: 0,
+            copiedBytes: 0,
+            totalBytes: 0,
+            status: 'copying',
+            phase: 'download',
+            targetLabel,
+          }
+    );
+    try {
+      const res = await window.smp.usb.downloadDirectIsoUrl({
+        url: reqOpts.url,
+        copyToUsbLetters: reqOpts.copyToUsbLetters,
+        directToUsb: reqOpts.directToUsb,
+        customDownloadDir: reqOpts.customDownloadDir,
+        maxSpeedMBps: reqOpts.maxSpeedMBps,
       });
       if (res.success) {
+        activeDownloadOptRef.current = null;
         pushToast(
           'ISO indirildi!',
           'success',
@@ -657,6 +705,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
       } else if (res.paused) {
         pushToast('İndirme duraklatıldı', 'info', 'İstediğiniz zaman "Devam Et" ile kaldığınız yerden sürdürebilirsiniz.');
       } else {
+        activeDownloadOptRef.current = null;
         pushToast('ISO indirilemedi', 'error', res.error);
       }
     } finally {
@@ -687,10 +736,15 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
     if (tab === 'usb') {
       loadUsb();
       loadDefenderStatus();
-      loadOtherOsIsos(osChoice);
     }
     if (tab === 'context') loadContextMenu();
-  }, [tab, loadUsb, loadDefenderStatus, loadContextMenu, loadOtherOsIsos, osChoice]);
+  }, [tab, loadUsb, loadDefenderStatus, loadContextMenu]);
+
+  useEffect(() => {
+    if (tab === 'usb') {
+      loadOtherOsIsos(osChoice);
+    }
+  }, [tab, osChoice, loadOtherOsIsos]);
 
   const isDefenderLockError = Boolean(
     ventoyErrorDetail && /ErrCode:5|Defender|kilit|engelledi/i.test(ventoyErrorDetail)
@@ -1015,15 +1069,25 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
     }
     const isoPath = await window.smp.usb.pickIso();
     if (!isoPath) return;
-    const res = await window.smp.usb.copyIsoMulti(isoPath, targetLetters);
-    if (res.success) {
-      pushToast('ISO tüm seçili USB belleklere kopyalandı', 'success', res.copied.join(', '));
-    } else {
-      pushToast(
-        res.copied.length > 0 ? 'Kısmi kopyalama' : 'Kopyalama başarısız',
-        res.copied.length > 0 ? 'warning' : 'error',
-        res.failed.map((f) => `${f.drive}: ${f.error}`).join(' · ')
-      );
+    setCopyingIso(true);
+    try {
+      const res = await window.smp.usb.copyIsoMulti(isoPath, targetLetters);
+      if (res.success) {
+        pushToast('ISO tüm seçili USB belleklere kopyalandı', 'success', res.copied.join(', '));
+      } else if (
+        res.cancelled ||
+        res.failed.some((f) => /kullanıcı tarafından durduruldu/i.test(f.error))
+      ) {
+        pushToast('Kopyalama iptal edildi', 'info');
+      } else {
+        pushToast(
+          res.copied.length > 0 ? 'Kısmi kopyalama' : 'Kopyalama başarısız',
+          res.copied.length > 0 ? 'warning' : 'error',
+          res.failed.map((f) => `${f.drive}: ${f.error}`).join(' · ')
+        );
+      }
+    } finally {
+      setCopyingIso(false);
     }
   };
 
@@ -1313,10 +1377,11 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
+                data-sel-active={tab === t.id ? '1' : '0'}
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border transition ${
                   tab === t.id
-                    ? 'bg-amber-500/20 border-amber-500/40 text-amber-700 dark:text-amber-300'
-                    : 'glass-card text-[var(--text-secondary)] hover:border-amber-500/30'
+                    ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                    : 'glass-card text-[var(--text-secondary)] hover:border-[var(--sel-border)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -1384,15 +1449,16 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                           .flatMap((u) => u.driveLetters)[0];
                         if (firstLetter) void loadUsbIsos(firstLetter);
                       }}
+                      data-sel-active={checked ? '1' : '0'}
                       className={`rounded-xl border p-3 flex items-center gap-3 cursor-pointer transition ${
                         checked
-                          ? 'bg-emerald-500/10 border-emerald-500/40'
-                          : 'bg-white/[0.03] border-[var(--border-subtle)] hover:border-emerald-500/30'
+                          ? 'bg-[var(--sel-bg)] border-[var(--sel-border)]'
+                          : 'bg-white/[0.03] border-[var(--border-subtle)] hover:border-[var(--sel-border)]'
                       }`}
                     >
                       <CustomCheckbox
                         checked={checked}
-                        tone="emerald"
+                        tone="cyan"
                         onChange={() => {
                           const next = new Set(selectedDisks);
                           if (checked) next.delete(d.diskNumber);
@@ -1410,7 +1476,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                           </span>
                           {d.hasVentoy && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 shrink-0">
-                              Ventoy Kurulu
+                              {d.ventoyVersion ? `Ventoy v${d.ventoyVersion}` : 'Ventoy Kurulu'}
                             </span>
                           )}
                         </div>
@@ -1443,7 +1509,17 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
             {selectedDisks.size > 0 && !lastInstallSuccess && !dismissedHints.has(1) && (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
                 <span className="text-amber-700 dark:text-amber-300 font-medium">
-                  <strong>{selectedPrimaryLabel}</strong> seçildi — şimdi <strong>2. Adım: Ventoy Kurulumu</strong>&apos;na geçin.
+                  {allSelectedVentoyUpToDate ? (
+                    <>
+                      Ventoy zaten güncel (v{primaryUsb?.ventoyVersion}) — doğrudan{' '}
+                      <strong>3. Adım: İşletim Sistemi .ISO</strong>&apos;ya geçebilirsiniz.
+                    </>
+                  ) : (
+                    <>
+                      <strong>{selectedPrimaryLabel}</strong> seçildi — şimdi{' '}
+                      <strong>2. Adım: Ventoy Kurulumu</strong>&apos;na geçin.
+                    </>
+                  )}
                 </span>
                 <button
                   type="button"
@@ -1464,15 +1540,20 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                 <div className="text-sm font-semibold flex items-center gap-2">
                   <Usb className="w-4 h-4 text-cyan-400" />
                   <span>2. Adım: Ventoy Kurulumu</span>
+                  {isMinimal && (
+                    <InfoHint text="Seçili USB belleğin durumuna göre en doğru kurulum otomatik hazırlanır. Bir kez kurulduktan sonra sıfırlamadan istediğiniz kadar ISO ve belge ekleyebilirsiniz." />
+                  )}
                   {ventoyInfo && (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300">
                       {ventoyInfo.tagName}
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Seçili USB belleğin durumuna göre en doğru kurulum otomatik hazırlanır. Bir kez kurulduktan sonra sıfırlamadan istediğiniz kadar Windows/Linux ISO&apos;su ve belge ekleyebilirsiniz.
-                </p>
+                {!isMinimal && (
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    Seçili USB belleğin durumuna göre en doğru kurulum otomatik hazırlanır. Bir kez kurulduktan sonra sıfırlamadan istediğiniz kadar Windows/Linux ISO&apos;su ve belge ekleyebilirsiniz.
+                  </p>
+                )}
               </div>
               <button
                 onClick={handleLaunchVentoy}
@@ -1492,10 +1573,26 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
               <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-200 leading-relaxed">
                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <div className="font-semibold">Ventoy Zaten Kurulu ({primaryUsb.model})</div>
-                  <p className="text-[11px] opacity-90 mt-0.5">
-                    Bellek: <strong>{primaryUsb.fileSystem || 'NTFS'} · {primaryUsb.partitionStyle}</strong>. Verilerinizi silmeden tek tıkla Ventoy&apos;u güncelleyebilir veya doğrudan <strong>3. Adım</strong>&apos;dan yeni Windows/Linux ISO ekleyebilirsiniz.
-                  </p>
+                  <div className="font-semibold">
+                    {allSelectedVentoyUpToDate
+                      ? isMinimal
+                        ? `Ventoy Zaten En Güncel Sürümde (v${primaryUsb.ventoyVersion}) · ${primaryUsb.fileSystem || 'NTFS'} · ${primaryUsb.partitionStyle}`
+                        : `Ventoy Zaten En Güncel Sürümde (v${primaryUsb.ventoyVersion})`
+                      : `Ventoy Zaten Kurulu (${primaryUsb.model})`}
+                  </div>
+                  {!isMinimal && (
+                    <p className="text-[11px] opacity-90 mt-0.5">
+                      {allSelectedVentoyUpToDate ? (
+                        <>
+                          Bellek: <strong>{primaryUsb.fileSystem || 'NTFS'} · {primaryUsb.partitionStyle}</strong>. Güncelleme gerekmiyor; doğrudan <strong>3. Adım</strong>&apos;dan yeni Windows/Linux ISO ekleyebilirsiniz.
+                        </>
+                      ) : (
+                        <>
+                          Bellek: <strong>{primaryUsb.fileSystem || 'NTFS'} · {primaryUsb.partitionStyle}</strong>. Verilerinizi silmeden tek tıkla Ventoy&apos;u güncelleyebilir veya doğrudan <strong>3. Adım</strong>&apos;dan yeni Windows/Linux ISO ekleyebilirsiniz.
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1561,26 +1658,30 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
 
             {/* Compact Primary Action Row */}
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleInstallVentoy}
-                disabled={installingVentoy || selectedDisks.size === 0}
-                className={`px-3.5 py-2 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-glow disabled:opacity-45 transition ${
-                  ventoyMode === 'update'
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500'
-                    : backupAndRestore
-                      ? 'bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500'
-                      : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500'
-                }`}
-              >
-                {installingVentoy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Usb className="w-3.5 h-3.5" />}
-                {selectedDisks.size === 0
-                  ? 'Önce USB Seçin'
-                  : ventoyMode === 'update'
-                    ? "Ventoy'u Güncelle"
-                    : backupAndRestore
-                      ? 'Yedekle & Ventoy Kur'
-                      : 'Sıfırla & Ventoy Kur'}
-              </button>
+              {ventoyMode === 'update' && allSelectedVentoyUpToDate ? null : (
+                <button
+                  onClick={handleInstallVentoy}
+                  disabled={installingVentoy || selectedDisks.size === 0}
+                  className={`px-3.5 py-2 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-glow disabled:opacity-45 transition ${
+                    ventoyMode === 'update'
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500'
+                      : backupAndRestore
+                        ? 'bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500'
+                        : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500'
+                  }`}
+                >
+                  {installingVentoy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Usb className="w-3.5 h-3.5" />}
+                  {selectedDisks.size === 0
+                    ? 'Önce USB Seçin'
+                    : ventoyMode === 'update'
+                      ? ventoyInfo?.version
+                        ? `Ventoy'u Güncelle (→ v${ventoyInfo.version})`
+                        : "Ventoy'u Güncelle"
+                      : backupAndRestore
+                        ? 'Yedekle & Ventoy Kur'
+                        : 'Sıfırla & Ventoy Kur'}
+                </button>
+              )}
 
               {allSelectedHaveVentoy && (
                 <button
@@ -1938,10 +2039,18 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
           {/* Step 3: Unified OS Selector & Direct ISO Download / Multi-USB Copy */}
           <div className="glass-card rounded-2xl p-4 space-y-4">
             <div>
-              <div className="text-sm font-semibold">3. Adım: İşletim Sistemi Seç &amp; .ISO İndir / USB&apos;ye Kopyala</div>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                Kurmak istediğiniz işletim sistemini seçin. İndirdiğiniz .ISO dosyasını doğrudan seçili Ventoy USB belleklerine kopyalayabilirsiniz.
-              </p>
+              <div className="text-sm font-semibold flex items-center gap-2">
+                <Disc3 className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span>3. Adım: İşletim Sistemi Seç &amp; .ISO İndir / USB&apos;ye Kopyala</span>
+                {isMinimal && (
+                  <InfoHint text="Kurmak istediğiniz işletim sistemini seçin. İndirdiğiniz .ISO dosyasını doğrudan seçili Ventoy USB belleklerine kopyalayabilirsiniz." />
+                )}
+              </div>
+              {!isMinimal && (
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Kurmak istediğiniz işletim sistemini seçin. İndirdiğiniz .ISO dosyasını doğrudan seçili Ventoy USB belleklerine kopyalayabilirsiniz.
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -1985,13 +2094,24 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                           ? 'Windows 10'
                           : OS_DOWNLOAD_META[osChoice].label}
                     </span>
+                    {isMinimal && (
+                      <InfoHint
+                        text={
+                          osChoice === 'win11' || osChoice === 'win10'
+                            ? 'Doğrudan Archive.org üzerinden Türkçe/İngilizce .ISO indirip seçili Ventoy USB belleğine aktarabilirsiniz.'
+                            : OS_DOWNLOAD_META[osChoice].description
+                        }
+                      />
+                    )}
                     {loadingOtherIsos && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    {osChoice === 'win11' || osChoice === 'win10'
-                      ? 'Doğrudan Archive.org üzerinden Sentinel engeli olmadan Türkçe/İngilizce .ISO indirip seçili Ventoy USB belleğine aktarabilirsiniz. İsterseniz alttan Resmi Microsoft Aracı veya Microsoft sayfasını da kullanabilirsiniz.'
-                      : OS_DOWNLOAD_META[osChoice].description}
-                  </p>
+                  {!isMinimal && (
+                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                      {osChoice === 'win11' || osChoice === 'win10'
+                        ? 'Doğrudan Archive.org üzerinden Sentinel engeli olmadan Türkçe/İngilizce .ISO indirip seçili Ventoy USB belleğine aktarabilirsiniz. İsterseniz alttan Resmi Microsoft Aracı veya Microsoft sayfasını da kullanabilirsiniz.'
+                        : OS_DOWNLOAD_META[osChoice].description}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-end justify-start gap-6">
@@ -2188,9 +2308,10 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
 
                 <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
                   <button
-                    onClick={handleDownloadOtherIso}
-                    disabled={downloadingOs || loadingOtherIsos || otherIsoOptions.length === 0}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
+                    data-sel-btn=""
+                    onClick={() => void handleDownloadOtherIso(false)}
+                    disabled={downloadingOs || copyingIso || loadingOtherIsos || otherIsoOptions.length === 0}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50 transition"
                   >
                     {downloadingOs ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2205,7 +2326,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                       <button
                         onClick={handleDownloadMsTool}
                         disabled={downloadingMsTool}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                        className="glass-card px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
                       >
                         {downloadingMsTool ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
                         Resmi Microsoft Aracı ile İndir
@@ -2256,10 +2377,11 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                 </p>
               </div>
               <button
+                data-sel-btn=""
                 onClick={handleCopyIso}
-                disabled={!canWriteIsoToUsb}
+                disabled={!canWriteIsoToUsb || copyingIso || downloadingOs}
                 title={!canWriteIsoToUsb ? "Önce 2. Adım'dan Ventoy kurun" : undefined}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 shrink-0"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 shrink-0 transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 Hazır .ISO Seç &amp; USB&apos;ye Kopyala
@@ -2353,21 +2475,20 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
 
                     {isoProgress.status === 'copying' ? (
                       <>
-                        {!isUsbWrite && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await window.smp?.usb?.pauseIsoDownload();
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-sans font-semibold flex items-center gap-1 transition"
-                          >
-                            <Pause className="w-2.5 h-2.5 fill-current" />
-                            Duraklat
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={async () => {
+                            await window.smp?.usb?.pauseIsoDownload();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-sans font-semibold flex items-center gap-1 transition"
+                        >
+                          <Pause className="w-2.5 h-2.5 fill-current" />
+                          Duraklat
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            activeDownloadOptRef.current = null;
                             await window.smp?.usb?.cancelIsoDownload();
                             pushToast(isUsbWrite ? 'Yazma iptal ediliyor...' : 'İndirme iptal ediliyor...', 'info');
                           }}
@@ -2381,7 +2502,13 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                       <>
                         <button
                           type="button"
-                          onClick={() => void handleDownloadOtherIso()}
+                          onClick={() => {
+                            if (isUsbWrite) {
+                              void window.smp?.usb?.resumeIsoCopy?.();
+                            } else {
+                              void handleDownloadOtherIso(true);
+                            }
+                          }}
                           className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-sans font-semibold flex items-center gap-1 transition"
                         >
                           <Play className="w-2.5 h-2.5 fill-current" />
@@ -2390,6 +2517,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                         <button
                           type="button"
                           onClick={async () => {
+                            activeDownloadOptRef.current = null;
                             await window.smp?.usb?.cancelIsoDownload();
                             setIsoProgress(null);
                           }}
@@ -2455,15 +2583,20 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="text-sm font-semibold flex items-center gap-2">
-                  <Palette className="w-4 h-4 text-violet-400" />
+                  <Palette className="w-4 h-4 text-amber-400 shrink-0" />
                   <span>4. Adım (Opsiyonel): Ventoy Tema &amp; Menü Ayarları</span>
+                  {isMinimal && (
+                    <InfoHint text="USB belleği sıfırlamadan Ventoy açılış menüsünün dilini, arka plan görselini, başlığını, çözünürlüğünü ve Windows 11 bypass ayarlarını düzenleyin." />
+                  )}
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/30 text-violet-700 dark:text-violet-300">
                     ventoy.json
                   </span>
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  USB belleği sıfırlamadan Ventoy açılış menüsünün dilini, arka plan görselini, başlığını, çözünürlüğünü ve Windows 11 bypass ayarlarını görsel olarak düzenleyin.
-                </p>
+                {!isMinimal && (
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    USB belleği sıfırlamadan Ventoy açılış menüsünün dilini, arka plan görselini, başlığını, çözünürlüğünü ve Windows 11 bypass ayarlarını görsel olarak düzenleyin.
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
@@ -2507,195 +2640,405 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
             )}
 
             <div className={`space-y-4 ${!allSelectedHaveVentoy ? 'opacity-55 pointer-events-none select-none' : ''}`}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">Menü Dili</label>
-                <select
-                  value={ventoyCfg.menuLanguage}
-                  onChange={(e) =>
-                    setVentoyCfg((c) => ({ ...c, menuLanguage: e.target.value === 'en_US' ? 'en_US' : 'tr_TR' }))
-                  }
-                  className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none bg-transparent"
-                >
-                  <option value="tr_TR" className="bg-slate-900 text-white">Türkçe (tr_TR)</option>
-                  <option value="en_US" className="bg-slate-900 text-white">English (en_US)</option>
-                </select>
-              </div>
+              {(() => {
+                const DEFAULT_COLORS = {
+                  bgColor: '#18181b',
+                  titleColor: '#fafafa',
+                  accentColor: '#38bdf8',
+                  itemColor: '#a1a1aa',
+                  selectedItemColor: '#ffffff',
+                };
+                const THEME_PRESETS: Array<{
+                  id: string;
+                  label: string;
+                  colors: typeof DEFAULT_COLORS;
+                }> = [
+                  { id: 'batteryhub', label: 'Varsayılan Zinc', colors: DEFAULT_COLORS },
+                  {
+                    id: 'noir',
+                    label: 'Koyu Siyah',
+                    colors: {
+                      bgColor: '#0f1012',
+                      titleColor: '#fafafa',
+                      accentColor: '#d4d4d8',
+                      itemColor: '#a1a1aa',
+                      selectedItemColor: '#ffffff',
+                    },
+                  },
+                  {
+                    id: 'mint',
+                    label: 'Yeşil Vurgu',
+                    colors: {
+                      bgColor: '#18181b',
+                      titleColor: '#fafafa',
+                      accentColor: '#34d399',
+                      itemColor: '#a1a1aa',
+                      selectedItemColor: '#ffffff',
+                    },
+                  },
+                  {
+                    id: 'amber',
+                    label: 'Sıcak Kehribar',
+                    colors: {
+                      bgColor: '#18181b',
+                      titleColor: '#fafafa',
+                      accentColor: '#f5c451',
+                      itemColor: '#a1a1aa',
+                      selectedItemColor: '#ffffff',
+                    },
+                  },
+                  {
+                    id: 'cream',
+                    label: 'Açık Tema',
+                    colors: {
+                      bgColor: '#f4f3ef',
+                      titleColor: '#18181b',
+                      accentColor: '#0284c7',
+                      itemColor: '#52525b',
+                      selectedItemColor: '#18181b',
+                    },
+                  },
+                ];
+                const BG_SWATCHES = ['#0f1012', '#18181b', '#1f1f23', '#27272d', '#141c19', '#1f181a', '#171c26', '#f4f3ef'];
+                const FG_SWATCHES = ['#f27474', '#f59e42', '#f5c451', '#34d399', '#38bdf8', '#a1a1aa', '#d4d4d8', '#fafafa'];
+                const COLOR_ROWS: Array<{
+                  key: keyof typeof DEFAULT_COLORS;
+                  label: string;
+                  swatches: string[];
+                }> = [
+                  { key: 'bgColor', label: 'Arka Plan Rengi', swatches: BG_SWATCHES },
+                  { key: 'titleColor', label: 'Başlık Rengi', swatches: FG_SWATCHES },
+                  { key: 'accentColor', label: 'Vurgu / Alt Yazı', swatches: FG_SWATCHES },
+                  { key: 'itemColor', label: 'Menü Yazı Rengi', swatches: FG_SWATCHES },
+                  { key: 'selectedItemColor', label: 'Seçili Satır', swatches: FG_SWATCHES },
+                ];
+                const bgFileName = ventoyCfg.backgroundImagePath
+                  ? ventoyCfg.backgroundImagePath.split(/[\\/]/).pop() || ventoyCfg.backgroundImagePath
+                  : '';
+                const isLightPreview =
+                  ventoyCfg.bgColor.toLowerCase() === '#f3efe6' ||
+                  ventoyCfg.bgColor.toLowerCase() === '#ffffff' ||
+                  ventoyCfg.bgColor.toLowerCase() === '#f9f6ef';
+                const rowBtnBase =
+                  'px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-[var(--border-strong)] bg-[var(--bg-card)] hover:bg-[var(--bg-card-hover)] text-[var(--text-primary)] transition shrink-0 disabled:opacity-40';
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">Çözünürlük</label>
-                <select
-                  value={ventoyCfg.gfxMode}
-                  onChange={(e) =>
-                    setVentoyCfg((c) => ({ ...c, gfxMode: e.target.value as VentoyConfigOptions['gfxMode'] }))
-                  }
-                  className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none bg-transparent"
-                >
-                  <option value="1920x1080" className="bg-slate-900 text-white">1920×1080 (Full HD)</option>
-                  <option value="1280x720" className="bg-slate-900 text-white">1280×720 (HD)</option>
-                  <option value="1024x768" className="bg-slate-900 text-white">1024×768 (Klasik)</option>
-                  <option value="max" className="bg-slate-900 text-white">Maksimum (Otomatik)</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">Görüntü Modu</label>
-                <select
-                  value={ventoyCfg.displayMode}
-                  onChange={(e) =>
-                    setVentoyCfg((c) => ({ ...c, displayMode: e.target.value === 'CLI' ? 'CLI' : 'GUI' }))
-                  }
-                  className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none bg-transparent"
-                >
-                  <option value="GUI" className="bg-slate-900 text-white">GUI (Grafik Tema)</option>
-                  <option value="CLI" className="bg-slate-900 text-white">CLI (Sade Metin)</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">Zaman Aşımı (sn)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={300}
-                  value={ventoyCfg.menuTimeoutSec}
-                  onChange={(e) => setVentoyCfg((c) => ({ ...c, menuTimeoutSec: Math.max(0, Number(e.target.value) || 0) }))}
-                  className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none"
-                  placeholder="0 = Kapalı"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">Özel Menü Başlığı</label>
-                <input
-                  type="text"
-                  value={ventoyCfg.menuTitle}
-                  onChange={(e) => setVentoyCfg((c) => ({ ...c, menuTitle: e.target.value }))}
-                  placeholder="Örn: Multi-Boot Kurulum Menüsü"
-                  className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none"
-                />
-                <span className="text-[10px] text-[var(--text-muted)] block">Açılış ekranının üst kısmında görünen ana başlık.</span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">Karşılama / Alt Başlık Yazısı</label>
-                <input
-                  type="text"
-                  value={ventoyCfg.subtitleText}
-                  onChange={(e) => setVentoyCfg((c) => ({ ...c, subtitleText: e.target.value }))}
-                  placeholder="Örn: Multi-Boot Kurulum Menüsü"
-                  className="w-full glass-card px-3 py-1.5 rounded-lg text-xs outline-none"
-                />
-                <span className="text-[10px] text-[var(--text-muted)] block">Başlığın altında ortalanmış karşılama metni.</span>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">Arka Plan Görseli (.png / .jpg)</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={ventoyCfg.backgroundImagePath}
-                  placeholder="Varsayılan düz renk arka plan kullanılır"
-                  className="flex-1 glass-card px-3 py-1.5 rounded-lg text-xs outline-none text-[var(--text-muted)] truncate"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const img = await window.smp?.usb?.pickImage?.();
-                    if (img) setVentoyCfg((c) => ({ ...c, backgroundImagePath: img }));
-                  }}
-                  className="glass-card px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 hover:border-violet-500/40 shrink-0"
-                >
-                  <ImageIcon className="w-3.5 h-3.5 text-violet-400" />
-                  Seç
-                </button>
-                {ventoyCfg.backgroundImagePath && (
-                  <button
-                    type="button"
-                    onClick={() => setVentoyCfg((c) => ({ ...c, backgroundImagePath: '' }))}
-                    className="p-1.5 rounded-lg hover:bg-white/10 text-[var(--text-muted)]"
-                    title="Temizle"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-              <span className="text-[10px] text-[var(--text-muted)] block">Seçildiğinde otomatik olarak USB içindeki <code>/ventoy/theme/</code> klasörüne kopyalanır.</span>
-            </div>
-
-            {/* Color Pickers */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-              {([
-                ['bgColor', 'Arka Plan Rengi'],
-                ['titleColor', 'Başlık Rengi'],
-                ['accentColor', 'Vurgu / Alt Yazı'],
-                ['itemColor', 'Menü Yazı Rengi'],
-                ['selectedItemColor', 'Seçili Satır'],
-              ] as const).map(([key, label]) => (
-                <div key={key} className="glass-card rounded-xl p-2 space-y-1">
-                  <span className="text-[10px] font-semibold text-[var(--text-secondary)] block truncate">{label}</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={ventoyCfg[key]}
-                      onChange={(e) => setVentoyCfg((c) => ({ ...c, [key]: e.target.value }))}
-                      className="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0 shrink-0"
-                    />
-                    <input
-                      type="text"
-                      value={ventoyCfg[key]}
-                      onChange={(e) => setVentoyCfg((c) => ({ ...c, [key]: e.target.value }))}
-                      className="w-full text-[10px] font-mono bg-transparent outline-none uppercase"
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Live Ventoy Menu Preview */}
-            <div
-              className="rounded-xl border border-white/15 p-4 space-y-2.5 transition-colors"
-              style={{ backgroundColor: ventoyCfg.bgColor || '#0f172a' }}
-            >
-              <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider opacity-60" style={{ color: ventoyCfg.itemColor }}>
-                <span>Canlı Ventoy Önizleme ({ventoyCfg.displayMode} · {ventoyCfg.gfxMode})</span>
-                <span>{ventoyCfg.menuLanguage === 'tr_TR' ? 'Türkçe (tr_TR)' : 'English (en_US)'}</span>
-              </div>
-              <div className="text-center space-y-0.5 py-1">
-                <div className="text-sm font-bold" style={{ color: ventoyCfg.titleColor }}>
-                  {ventoyCfg.menuTitle || 'System Manager Pro Boot'}
-                </div>
-                {ventoyCfg.subtitleText && (
-                  <div className="text-[11px] font-medium" style={{ color: ventoyCfg.accentColor }}>
-                    {ventoyCfg.subtitleText}
-                  </div>
-                )}
-              </div>
-              <div className="max-w-md mx-auto space-y-1 py-1 font-mono text-[11px]">
-                {(usbIsoFiles.length > 0 ? usbIsoFiles.slice(0, 3) : ['/Windows11_26H2_TR.iso', '/Ubuntu_24.04.iso']).map((img, idx) => {
-                  const found = ventoyCfg.menuAliases.find((a) => a.image === img);
-                  const display = found?.alias?.trim() || img.split('/').pop() || img;
-                  return (
-                    <div
-                      key={img}
-                      className={`px-3 py-1 rounded ${idx === 0 ? 'bg-white/10 font-bold' : ''}`}
-                      style={{ color: idx === 0 ? ventoyCfg.selectedItemColor : ventoyCfg.itemColor }}
-                    >
-                      {idx === 0 ? `▸ ${display}` : `  ${display}`}
+                return (
+                  <>
+                    {/* Quick Theme Presets */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {THEME_PRESETS.map((preset) => {
+                        const isMatch =
+                          ventoyCfg.bgColor.toLowerCase() === preset.colors.bgColor.toLowerCase() &&
+                          ventoyCfg.accentColor.toLowerCase() === preset.colors.accentColor.toLowerCase() &&
+                          ventoyCfg.titleColor.toLowerCase() === preset.colors.titleColor.toLowerCase();
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setVentoyCfg((c) => ({ ...c, ...preset.colors }))}
+                            data-sel-active={isMatch ? '1' : '0'}
+                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-medium flex items-center gap-2 transition ${
+                              isMatch
+                                ? 'bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)]'
+                                : 'bg-[var(--bg-inset)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            <span className="flex items-center -space-x-1 shrink-0">
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-white/20"
+                                style={{ backgroundColor: preset.colors.bgColor }}
+                              />
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-white/20"
+                                style={{ backgroundColor: preset.colors.accentColor }}
+                              />
+                            </span>
+                            <span>{preset.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
-              <div className="text-center text-[9px] font-mono pt-1" style={{ color: ventoyCfg.accentColor }}>
-                {ventoyCfg.menuLanguage === 'tr_TR'
-                  ? 'F1: Yardım  ·  F2: Gözat  ·  F4: Yerel Önyükleme  ·  F6: Ekstra Menü'
-                  : 'F1: Help  ·  F2: Browse  ·  F4: Localboot  ·  F6: ExMenu'}
-              </div>
-            </div>
+
+                    {/* BatteryHub-style Grouped Appearance & Color Rows */}
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] divide-y divide-[var(--border-subtle)] overflow-hidden">
+                      {/* Title row */}
+                      <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs font-medium text-[var(--text-primary)] shrink-0">Menü Başlığı</span>
+                        <div className="flex items-center gap-2 flex-1 max-w-md justify-end">
+                          <input
+                            type="text"
+                            value={ventoyCfg.menuTitle}
+                            onChange={(e) => setVentoyCfg((c) => ({ ...c, menuTitle: e.target.value }))}
+                            placeholder="System Manager Pro Boot"
+                            className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-xs outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={ventoyCfg.menuTitle === 'System Manager Pro Boot'}
+                            onClick={() => setVentoyCfg((c) => ({ ...c, menuTitle: 'System Manager Pro Boot' }))}
+                            className={rowBtnBase}
+                          >
+                            Sıfırla
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Subtitle row */}
+                      <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs font-medium text-[var(--text-primary)] shrink-0">Alt Başlık</span>
+                        <div className="flex items-center gap-2 flex-1 max-w-md justify-end">
+                          <input
+                            type="text"
+                            value={ventoyCfg.subtitleText}
+                            onChange={(e) => setVentoyCfg((c) => ({ ...c, subtitleText: e.target.value }))}
+                            placeholder="Multi-Boot Kurulum Menüsü"
+                            className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-xs outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={ventoyCfg.subtitleText === 'Multi-Boot Kurulum Menüsü'}
+                            onClick={() => setVentoyCfg((c) => ({ ...c, subtitleText: 'Multi-Boot Kurulum Menüsü' }))}
+                            className={rowBtnBase}
+                          >
+                            Sıfırla
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Background image row */}
+                      <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-medium text-[var(--text-primary)] shrink-0">Arka Plan Görseli</span>
+                          {bgFileName && (
+                            <span
+                              className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] truncate max-w-[180px]"
+                              title={ventoyCfg.backgroundImagePath}
+                            >
+                              {bgFileName}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const img = await window.smp?.usb?.pickImage?.();
+                              if (img) setVentoyCfg((c) => ({ ...c, backgroundImagePath: img }));
+                            }}
+                            className={rowBtnBase}
+                          >
+                            Özel görsel...
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!ventoyCfg.backgroundImagePath}
+                            onClick={() => setVentoyCfg((c) => ({ ...c, backgroundImagePath: '' }))}
+                            className={rowBtnBase}
+                          >
+                            Varsayılanı kullan
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 5 BatteryHub-style Color Swatch Rows */}
+                      {COLOR_ROWS.map(({ key, label, swatches }) => {
+                        const current = (ventoyCfg[key] || DEFAULT_COLORS[key]).toLowerCase();
+                        const isAuto = current === DEFAULT_COLORS[key].toLowerCase();
+                        return (
+                          <div key={key} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                            <span className="text-xs font-medium text-[var(--text-primary)] shrink-0">{label}</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                data-auto-btn=""
+                                data-auto-active={isAuto ? '1' : '0'}
+                                onClick={() => setVentoyCfg((c) => ({ ...c, [key]: DEFAULT_COLORS[key] }))}
+                                className="px-3.5 py-1 rounded-lg text-[11px] font-semibold border transition shrink-0"
+                              >
+                                Otomatik
+                              </button>
+                              <div className="flex items-center gap-1.5">
+                                {swatches.map((hex) => {
+                                  const selectedDot = current === hex.toLowerCase();
+                                  return (
+                                    <button
+                                      key={hex}
+                                      type="button"
+                                      data-color-swatch=""
+                                      title={hex.toUpperCase()}
+                                      aria-label={`${label}: ${hex}`}
+                                      onClick={() => setVentoyCfg((c) => ({ ...c, [key]: hex }))}
+                                      style={{ backgroundColor: hex }}
+                                      className={`w-6 h-6 rounded-full shrink-0 border transition-transform hover:scale-110 ${
+                                        selectedDot
+                                          ? 'ring-2 ring-offset-2 ring-offset-[var(--bg-inset)] ring-[var(--sel-solid)] border-white/50'
+                                          : 'border-white/20'
+                                      }`}
+                                    />
+                                  );
+                                })}
+                              </div>
+                              <label
+                                title="Özel renk seç"
+                                className="relative h-7 px-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] hover:bg-[var(--bg-card-hover)] text-[var(--text-primary)] text-xs font-semibold flex items-center justify-center cursor-pointer transition shrink-0"
+                              >
+                                <span>...</span>
+                                <input
+                                  type="color"
+                                  value={ventoyCfg[key] || DEFAULT_COLORS[key]}
+                                  onChange={(e) => setVentoyCfg((c) => ({ ...c, [key]: e.target.value }))}
+                                  className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                                />
+                              </label>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Compact Display / Language / Resolution / Timeout Row */}
+                      <div className="px-4 py-2.5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-[10.5px] font-medium text-[var(--text-secondary)] block">Menü Dili</label>
+                          <select
+                            value={ventoyCfg.menuLanguage}
+                            onChange={(e) =>
+                              setVentoyCfg((c) => ({ ...c, menuLanguage: e.target.value === 'en_US' ? 'en_US' : 'tr_TR' }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                          >
+                            <option value="tr_TR">Türkçe (tr_TR)</option>
+                            <option value="en_US">English (en_US)</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10.5px] font-medium text-[var(--text-secondary)] block">Çözünürlük</label>
+                          <select
+                            value={ventoyCfg.gfxMode}
+                            onChange={(e) =>
+                              setVentoyCfg((c) => ({ ...c, gfxMode: e.target.value as VentoyConfigOptions['gfxMode'] }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                          >
+                            <option value="1920x1080">1920×1080 (Full HD)</option>
+                            <option value="1280x720">1280×720 (HD)</option>
+                            <option value="1024x768">1024×768 (Klasik)</option>
+                            <option value="max">Maksimum (Otomatik)</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10.5px] font-medium text-[var(--text-secondary)] block">Görüntü Modu</label>
+                          <select
+                            value={ventoyCfg.displayMode}
+                            onChange={(e) =>
+                              setVentoyCfg((c) => ({ ...c, displayMode: e.target.value === 'CLI' ? 'CLI' : 'GUI' }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                          >
+                            <option value="GUI">GUI (Grafik Tema)</option>
+                            <option value="CLI">CLI (Sade Metin)</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10.5px] font-medium text-[var(--text-secondary)] block">Zaman Aşımı (sn)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={300}
+                            value={ventoyCfg.menuTimeoutSec}
+                            onChange={(e) => setVentoyCfg((c) => ({ ...c, menuTimeoutSec: Math.max(0, Number(e.target.value) || 0) }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none border border-[var(--border-strong)] bg-[var(--bg-card)] text-[var(--text-primary)]"
+                            placeholder="0 = Kapalı"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Framed Live Ventoy Boot Screen Preview */}
+                    <div
+                      className="rounded-xl border border-[var(--border-strong)] overflow-hidden transition-colors"
+                      style={{ backgroundColor: ventoyCfg.bgColor || '#18181b' }}
+                    >
+                      <div
+                        className="px-4 py-2 flex items-center justify-between text-[10px] font-mono border-b"
+                        style={{
+                          borderColor: isLightPreview ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)',
+                          backgroundColor: isLightPreview ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)',
+                          color: ventoyCfg.itemColor,
+                        }}
+                      >
+                        <span className="tracking-wider uppercase font-semibold opacity-80">
+                          VENTOY · {ventoyCfg.displayMode} · {ventoyCfg.gfxMode}
+                        </span>
+                        <div className="flex items-center gap-2 opacity-75">
+                          {bgFileName && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/20">
+                              <ImageIcon className="w-2.5 h-2.5" />
+                              <span className="truncate max-w-[120px]">{bgFileName}</span>
+                            </span>
+                          )}
+                          <span>{ventoyCfg.menuLanguage === 'tr_TR' ? 'tr_TR' : 'en_US'}</span>
+                        </div>
+                      </div>
+
+                      <div className="px-5 py-5 space-y-4">
+                        <div className="text-center space-y-1">
+                          <div className="text-base font-bold tracking-tight" style={{ color: ventoyCfg.titleColor }}>
+                            {ventoyCfg.menuTitle || 'System Manager Pro Boot'}
+                          </div>
+                          {ventoyCfg.subtitleText && (
+                            <div className="text-[11px] font-medium opacity-90" style={{ color: ventoyCfg.accentColor }}>
+                              {ventoyCfg.subtitleText}
+                            </div>
+                          )}
+                        </div>
+
+                        <div
+                          className="max-w-lg mx-auto rounded-lg border overflow-hidden divide-y font-mono text-[11px]"
+                          style={{
+                            borderColor: isLightPreview ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.08)',
+                            backgroundColor: isLightPreview ? 'rgba(0,0,0,0.025)' : 'rgba(0,0,0,0.22)',
+                          }}
+                        >
+                          {(usbIsoFiles.length > 0 ? usbIsoFiles.slice(0, 3) : ['/Windows11_26H2_TR.iso', '/Ubuntu_24.04.iso']).map((img, idx) => {
+                            const found = ventoyCfg.menuAliases.find((a) => a.image === img);
+                            const display = found?.alias?.trim() || img.split('/').pop() || img;
+                            return (
+                              <div
+                                key={img}
+                                className={`px-3.5 py-2 flex items-center gap-2 ${idx === 0 ? 'font-bold' : 'opacity-85'}`}
+                                style={{
+                                  color: idx === 0 ? ventoyCfg.selectedItemColor : ventoyCfg.itemColor,
+                                  backgroundColor:
+                                    idx === 0
+                                      ? isLightPreview
+                                        ? 'rgba(0,0,0,0.07)'
+                                        : 'rgba(255,255,255,0.08)'
+                                      : 'transparent',
+                                  borderLeft:
+                                    idx === 0
+                                      ? `3px solid ${ventoyCfg.accentColor}`
+                                      : '3px solid transparent',
+                                }}
+                              >
+                                <span className="truncate">{display}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="text-center text-[10px] font-mono opacity-80" style={{ color: ventoyCfg.accentColor }}>
+                          {ventoyCfg.menuLanguage === 'tr_TR'
+                            ? 'F1: Yardım  ·  F2: Gözat  ·  F4: Yerel Önyükleme  ·  F6: Ekstra Menü'
+                            : 'F1: Help  ·  F2: Browse  ·  F4: Localboot  ·  F6: ExMenu'}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
 
             {/* ISO Display Name (menu_alias) Editor */}
             <div className="rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] p-3 space-y-2">
@@ -2766,11 +3109,11 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                   setBypassWin11Check(next);
                   setVentoyCfg((c) => ({ ...c, bypassWin11Check: next }));
                 }}
-                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-violet-500/35 p-3"
+                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-[var(--sel-border)] p-3"
               >
                 <CustomCheckbox
                   checked={ventoyCfg.bypassWin11Check}
-                  tone="violet"
+                  tone="cyan"
                   onChange={(v) => {
                     setBypassWin11Check(v);
                     setVentoyCfg((c) => ({ ...c, bypassWin11Check: v }));
@@ -2791,12 +3134,12 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                   setBypassWin11Nro(next);
                   setVentoyCfg((c) => ({ ...c, bypassWin11Nro: next }));
                 }}
-                className="flex flex-col gap-2 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-violet-500/35 p-3"
+                className="flex flex-col gap-2 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-[var(--sel-border)] p-3"
               >
                 <div className="flex items-center gap-3">
                   <CustomCheckbox
                     checked={ventoyCfg.bypassWin11Nro}
-                    tone="violet"
+                    tone="cyan"
                     onChange={(v) => {
                       setBypassWin11Nro(v);
                       setVentoyCfg((c) => ({ ...c, bypassWin11Nro: v }));
@@ -2818,7 +3161,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                       setVentoyCfg((c) => ({ ...c, win11LocalAccountName: val }));
                     }}
                     placeholder="Yerel hesap adı (opsiyonel)"
-                    className="w-full glass-card px-2 py-1 rounded-lg text-[11px] outline-none focus:border-violet-500/50"
+                    className="w-full glass-card px-2 py-1 rounded-lg text-[11px] outline-none focus:border-[var(--sel-border)]"
                   />
                 </div>
               </div>
@@ -2828,11 +3171,11 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                 aria-checked={ventoyCfg.secondaryBootMenu}
                 tabIndex={0}
                 onClick={() => setVentoyCfg((c) => ({ ...c, secondaryBootMenu: !c.secondaryBootMenu }))}
-                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-violet-500/35 p-3"
+                className="flex items-center gap-3 text-xs cursor-pointer rounded-xl bg-white/[0.02] border border-[var(--border-subtle)] hover:border-[var(--sel-border)] p-3"
               >
                 <CustomCheckbox
                   checked={ventoyCfg.secondaryBootMenu}
-                  tone="violet"
+                  tone="cyan"
                   onChange={(v) => setVentoyCfg((c) => ({ ...c, secondaryBootMenu: v }))}
                 />
                 <span className="min-w-0">
@@ -2845,9 +3188,10 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
+                data-sel-btn=""
                 disabled={savingVentoyCfg || !allSelectedHaveVentoy}
                 onClick={handleSaveVentoyCfg}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-45"
+                className="px-4 py-2 rounded-xl bg-[var(--sel-solid)] hover:bg-[var(--sel-solid-hover)] text-[var(--sel-solid-fg)] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-45 transition"
               >
                 {savingVentoyCfg ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 Seçili USB&apos;lere Ayarları Kaydet
@@ -2861,27 +3205,45 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
       {/* TAB 2: LOCKHUNTER */}
       {tab === 'lock' && (
         <div className="glass-card rounded-2xl p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-sm font-semibold">Kilitli Dosya Çözücü (LockHunter Tarzı)</div>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                &ldquo;Bu dosya başka bir program tarafından kullanılıyor&rdquo; hatası veren dosyayı hangi sürecin kilitlediğini bulun.
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4 text-[var(--text-secondary)]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold flex items-center gap-1.5">
+                  <span>Kilitli Dosya Çözücü</span>
+                  <InfoHint text="«Bu dosya başka bir program tarafından kullanılıyor» hatası veren dosyayı hangi sürecin kilitlediğini bulun ve güvenle kilidini açın." />
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                  {lockedFile ? lockedFile : 'Silinemeyen veya kilitli kalan dosya seçin'}
+                </div>
+              </div>
             </div>
             <button
+              type="button"
+              data-sel-btn=""
               onClick={handlePickLockedFile}
               disabled={scanningLock}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+              className="px-3.5 py-2 rounded-xl bg-[var(--sel-solid)] hover:bg-[var(--sel-solid-hover)] border border-[var(--sel-border)] text-[var(--sel-solid-fg)] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition shrink-0"
             >
               {scanningLock ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-              Dosya Seç & Kilidi Tara
+              Dosya Seç &amp; Kilidi Tara
             </button>
           </div>
 
+          {!lockedFile && lockers.length === 0 && (
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-inset)] px-4 py-6 text-center text-xs text-[var(--text-muted)]">
+              <Lock className="w-6 h-6 mx-auto mb-2 opacity-35" />
+              Kilitli dosyayı taramak için yukarıdan <strong className="text-[var(--text-secondary)]">Dosya Seç &amp; Kilidi Tara</strong> butonuna tıklayın.
+            </div>
+          )}
+
           {lockedFile && (
-            <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 flex items-center justify-between gap-3">
-              <span className="text-xs font-mono truncate">{lockedFile}</span>
+            <div className="rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-mono text-[var(--text-primary)] truncate">{lockedFile}</span>
               <button
+                type="button"
                 onClick={async () => {
                   const res = await window.smp?.cleaner.trashFile(lockedFile);
                   if (res?.success) {
@@ -2892,7 +3254,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                     pushToast('Silinemedi', 'warning', res?.error);
                   }
                 }}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-semibold flex items-center gap-1 shrink-0"
+                className="px-3 py-1.5 rounded-lg bg-[var(--btn-danger-bg)] hover:bg-[var(--btn-danger-hover)] border border-[var(--btn-danger-border)] text-[var(--btn-danger-fg)] text-xs font-semibold flex items-center gap-1.5 shrink-0 transition"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Çöpe Taşı
               </button>
@@ -2900,19 +3262,22 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
           )}
 
           {lockers.length > 0 && (
-            <div className="space-y-2">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] divide-y divide-[var(--border-subtle)] overflow-hidden">
               {lockers.map((l) => (
                 <div
                   key={l.pid}
-                  className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 flex items-center justify-between gap-3"
+                  className="px-3.5 py-3 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-bold">{l.processName} <span className="font-mono text-[var(--text-muted)]">(PID {l.pid})</span></div>
-                    <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">{l.exePath || l.appName}</div>
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      {l.processName} <span className="font-mono font-normal text-[var(--text-muted)]">(PID {l.pid})</span>
+                    </div>
+                    <div className="text-[10.5px] font-mono text-[var(--text-muted)] truncate mt-0.5">{l.exePath || l.appName}</div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => handleUnlockProcess(l)}
-                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0"
+                    className="px-3 py-1.5 rounded-lg bg-[var(--btn-danger-bg)] hover:bg-[var(--btn-danger-hover)] border border-[var(--btn-danger-border)] text-[var(--btn-danger-fg)] text-xs font-semibold flex items-center gap-1.5 shrink-0 transition"
                   >
                     <Unlock className="w-3.5 h-3.5" /> Kilidi Aç
                   </button>

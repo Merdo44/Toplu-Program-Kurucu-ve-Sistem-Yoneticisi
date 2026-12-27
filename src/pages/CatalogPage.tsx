@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowUpCircle,
@@ -7,16 +7,14 @@ import {
   ListChecks,
   RefreshCw,
   Search,
-  Sparkles,
   Square,
   Upload,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppCategory } from '../types/smp';
-import { BUNDLE_PRESETS, CATEGORY_LABELS } from '../data/presets';
+import { CATEGORY_LABELS } from '../data/presets';
 import { AppCard } from '../components/AppCard';
-import { DockedQueuePanel } from '../components/DockedQueuePanel';
 
 const CATEGORIES: Array<AppCategory | 'All'> = [
   'All',
@@ -31,7 +29,17 @@ const CATEGORIES: Array<AppCategory | 'All'> = [
 
 type StatusFilter = 'all' | 'installed' | 'upgradable' | 'selected';
 
-export const CatalogPage: React.FC = () => {
+interface CatalogPageProps {
+  showDockedPanel?: boolean;
+  dockCollapsed?: boolean;
+  onExpandDock?: () => void;
+}
+
+export const CatalogPage: React.FC<CatalogPageProps> = ({
+  showDockedPanel = false,
+  dockCollapsed = false,
+  onExpandDock,
+}) => {
   const {
     catalog,
     isCheckingStatus,
@@ -51,16 +59,6 @@ export const CatalogPage: React.FC = () => {
   const deferredQuery = useDeferredValue(query);
   const [category, setCategory] = useState<AppCategory | 'All'>('All');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [dockCollapsed, setDockCollapsed] = useState(false);
-
-  // Auto-open docked panel whenever queue has items or a batch operation starts
-  useEffect(() => {
-    if (queue.length > 0 || batchRunning) {
-      setDockCollapsed(false);
-    }
-  }, [queue.length, batchRunning]);
-
-  const showDockedPanel = (queue.length > 0 || batchRunning) && !dockCollapsed;
 
   const upgradableApps = useMemo(
     () => catalog.filter((app) => isAppUpgradable(app)),
@@ -107,22 +105,12 @@ export const CatalogPage: React.FC = () => {
   const handleUpdateAll = () => {
     if (upgradableApps.length === 0) return;
     addManyToQueue(upgradableApps);
-    setDockCollapsed(false);
+    onExpandDock?.();
     pushToast(
       'Güncellemeler kuyruğa alındı',
       'success',
       `${upgradableApps.length} uygulama güncellenmeye hazır.`
     );
-  };
-
-  const applyPreset = (presetId: string) => {
-    const preset = BUNDLE_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    const names = new Set(preset.appNames.map((n) => n.toLowerCase()));
-    const matches = catalog.filter((a) => names.has(a.name.toLowerCase()));
-    addManyToQueue(matches);
-    setDockCollapsed(false);
-    pushToast(`${preset.name} eklendi`, 'success', `${matches.length} uygulama kuyruğa alındı.`);
   };
 
   const handleExportProfile = async () => {
@@ -149,7 +137,7 @@ export const CatalogPage: React.FC = () => {
     );
     if (matched.length > 0) {
       addManyToQueue(matched);
-      setDockCollapsed(false);
+      onExpandDock?.();
       pushToast('Profil yüklendi', 'success', `${matched.length} uygulama kuyruğa eklendi.`);
     } else {
       pushToast('Eşleşen uygulama bulunamadı', 'warning');
@@ -157,12 +145,11 @@ export const CatalogPage: React.FC = () => {
   };
 
   return (
-    <div className="flex items-start gap-4">
-      <div className="flex-1 min-w-0 space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-display font-bold tracking-tight">Program Kurucu</h1>
-            <p className="text-xs text-[var(--text-secondary)] mt-1">
+            <p data-keep-minimal="" className="text-xs text-[var(--text-secondary)] mt-1">
               {filtered.length} / {catalog.length} uygulama gösteriliyor · WinGet & Microsoft Store çift kaynak
             </p>
           </div>
@@ -191,43 +178,23 @@ export const CatalogPage: React.FC = () => {
           </div>
         </div>
 
-      {/* Presets */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        {BUNDLE_PRESETS.map((p) => (
-          <motion.button
-            key={p.id}
-            whileHover={{ y: -2 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => applyPreset(p.id)}
-            className="glass-card rounded-2xl p-3 text-left group relative overflow-hidden"
-          >
-            <div className={`absolute top-0 left-0 right-0 h-1 bg-gradient-to-r ${p.accent} opacity-80`} />
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-              <span>{p.name}</span>
-            </div>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-1">{p.description}</p>
-          </motion.button>
-        ))}
-      </div>
-
       {/* Search + Status */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[240px] flex items-center gap-2.5 px-3.5 rounded-xl glass-card focus-within:ring-2 focus-within:ring-blue-500/50">
-          <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+        <div className="flex-1 min-w-[240px] h-9 flex items-center gap-2 px-3 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] focus-within:border-[var(--sel-border)] transition">
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-70 shrink-0" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             spellCheck={false}
             placeholder="Program, yayıncı veya WinGet ID ara..."
-            className="w-full bg-transparent py-2.5 text-sm outline-none caret-blue-400"
+            className="w-full bg-transparent py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               title="Aramayı temizle"
-              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
+              className="p-0.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -250,7 +217,7 @@ export const CatalogPage: React.FC = () => {
                 onClick={() => setStatusFilter(id)}
                 className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                   active
-                    ? 'text-white'
+                    ? 'text-[var(--pill-active-fg)] font-semibold'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -258,7 +225,7 @@ export const CatalogPage: React.FC = () => {
                   <motion.span
                     layoutId="catalogStatusPill"
                     transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                    className="absolute inset-0 rounded-lg bg-blue-500 shadow-sm"
+                    className="absolute inset-0 rounded-lg bg-[var(--pill-active-bg)]"
                   />
                 )}
                 <span className="relative z-10">{label}</span>
@@ -278,7 +245,7 @@ export const CatalogPage: React.FC = () => {
               onClick={() => setCategory(cat)}
               className={`relative shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
                 active
-                  ? 'text-blue-700 dark:text-blue-200'
+                  ? 'text-[var(--pill-active-fg)] font-semibold'
                   : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-white/5'
               }`}
             >
@@ -286,7 +253,7 @@ export const CatalogPage: React.FC = () => {
                 <motion.span
                   layoutId="catalogCatPill"
                   transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                  className="absolute inset-0 rounded-full bg-blue-500/15 dark:bg-blue-500/20 border border-blue-500/40 dark:border-blue-500/50"
+                  className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)]"
                 />
               )}
               <span className="relative z-10">{CATEGORY_LABELS[cat]}</span>
@@ -301,18 +268,16 @@ export const CatalogPage: React.FC = () => {
           <button
             onClick={handleSelectAllFiltered}
             disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-blue-500/15 hover:text-blue-700 dark:hover:text-blue-300 border border-[var(--border-subtle)] hover:border-blue-500/30 transition disabled:opacity-40"
+            className="glass-card inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-40"
           >
-            <span className="w-4 h-4 rounded-md bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <Check className="w-3 h-3 stroke-[2.5]" />
-            </span>
+            <Check className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
             Tümünü Seç ({filtered.length})
           </button>
           <button
             onClick={handleRemoveAllFiltered}
             disabled={statusFilter === 'selected' ? queue.length === 0 : selectedInFilteredCount === 0}
             title="Yalnızca listedeki seçimi temizler, bilgisayardan kaldırmaz"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-rose-500/15 hover:text-rose-700 dark:hover:text-rose-300 border border-[var(--border-subtle)] hover:border-rose-500/30 transition disabled:opacity-40"
+            className="glass-card inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-40"
           >
             <Square className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             Seçimi Temizle
@@ -331,7 +296,7 @@ export const CatalogPage: React.FC = () => {
           )}
           {(queue.length > 0 || batchRunning) && dockCollapsed && (
             <button
-              onClick={() => setDockCollapsed(false)}
+              onClick={() => onExpandDock?.()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-500/15 dark:bg-blue-500/20 hover:bg-blue-500/25 dark:hover:bg-blue-500/30 text-blue-700 dark:text-blue-300 border border-blue-500/40 transition"
             >
               <ListChecks className="w-3.5 h-3.5" />
@@ -354,7 +319,7 @@ export const CatalogPage: React.FC = () => {
         <div
           key={`${category}-${statusFilter}`}
           className={`grid grid-cols-1 md:grid-cols-2 gap-3 ${
-            showDockedPanel ? 'xl:grid-cols-2 2xl:grid-cols-3' : 'xl:grid-cols-3 2xl:grid-cols-4'
+            showDockedPanel ? 'lg:grid-cols-3' : 'xl:grid-cols-3 2xl:grid-cols-4'
           }`}
         >
           {filtered.map((app, idx) => (
@@ -362,9 +327,6 @@ export const CatalogPage: React.FC = () => {
           ))}
         </div>
       )}
-      </div>
-
-      <DockedQueuePanel open={showDockedPanel} onCollapse={() => setDockCollapsed(true)} />
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Reorder, motion } from 'framer-motion';
+import { AnimatePresence, Reorder, motion } from 'framer-motion';
 import {
   ArrowUpCircle,
   Download,
@@ -109,11 +109,25 @@ export const QueueDrawer: React.FC = () => {
 
   if (!isQueueOpen) return null;
 
+  const targetItemsForOp = (op: ConfirmOperation | null) => {
+    if (!op) return [];
+    if (op === 'upgrade') {
+      const up = queue.filter((q) => isAppUpgradable(q.app));
+      return up.length > 0 ? up : queue;
+    }
+    if (op === 'uninstall') {
+      return queue.filter((q) => isAppInstalled(q.app));
+    }
+    const notInst = queue.filter((q) => !isAppInstalled(q.app));
+    return notInst.length > 0 ? notInst : queue;
+  };
+
   const handleConfirmAction = (deepClean?: boolean) => {
     if (!confirmOp) return;
     const op = confirmOp;
+    const targets = targetItemsForOp(op);
     setConfirmOp(null);
-    runBatch(op, undefined, deepClean);
+    runBatch(op, targets, deepClean);
   };
 
   return (
@@ -160,23 +174,25 @@ export const QueueDrawer: React.FC = () => {
             </div>
           ) : (
             <Reorder.Group axis="y" values={queue} onReorder={reorderQueue} className="space-y-2">
-              {queue.map((item) => (
-                <QueueRow
-                  key={item.app.id}
-                  item={item}
-                  progress={itemProgressMap[item.app.id]}
-                  visuals={getProgressVisuals(itemProgressMap[item.app.id])}
-                  friendlyLabel={getFriendlyQueueLabel(item.source, item.app, item.version)}
-                  batchRunning={batchRunning}
-                  onToggleSource={() =>
-                    setQueueItemSource(
-                      item.app.id,
-                      item.source === 'winget' ? 'msstore' : 'winget'
-                    )
-                  }
-                  onRemove={() => removeFromQueue(item.app.id)}
-                />
-              ))}
+              <AnimatePresence initial={false} mode="popLayout">
+                {queue.map((item) => (
+                  <QueueRow
+                    key={item.app.id}
+                    item={item}
+                    progress={itemProgressMap[item.app.id]}
+                    visuals={getProgressVisuals(itemProgressMap[item.app.id])}
+                    friendlyLabel={getFriendlyQueueLabel(item.source, item.app, item.version)}
+                    batchRunning={batchRunning}
+                    onToggleSource={() =>
+                      setQueueItemSource(
+                        item.app.id,
+                        item.source === 'winget' ? 'msstore' : 'winget'
+                      )
+                    }
+                    onRemove={() => removeFromQueue(item.app.id)}
+                  />
+                ))}
+              </AnimatePresence>
             </Reorder.Group>
           )}
 
@@ -291,7 +307,7 @@ export const QueueDrawer: React.FC = () => {
 
       <ConfirmActionModal
         operation={confirmOp}
-        apps={queue.map((q) => q.app)}
+        apps={targetItemsForOp(confirmOp).map((q) => q.app)}
         onConfirm={handleConfirmAction}
         onCancel={() => setConfirmOp(null)}
       />

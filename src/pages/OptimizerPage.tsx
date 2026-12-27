@@ -20,6 +20,7 @@ import {
 import { DetectedGame, Nvidia3DSettings, OptimizerState, WindowsTweakItem } from '../types/smp';
 import { useApp } from '../context/AppContext';
 import { AppIcon } from '../components/AppIcon';
+import { InfoHint } from '../components/InfoHint';
 
 const POWER_CARDS: Array<{
   mode: 'ultimate' | 'high' | 'balanced' | 'saver';
@@ -59,7 +60,8 @@ const POWER_CARDS: Array<{
 ];
 
 export const OptimizerPage: React.FC = () => {
-  const { pushToast } = useApp();
+  const { pushToast, settings } = useApp();
+  const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
   const [state, setState] = useState<OptimizerState | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
@@ -356,6 +358,7 @@ export const OptimizerPage: React.FC = () => {
           </div>
 
           <button
+            data-sel-btn=""
             onClick={() => handleSetPlan(profile.recommendedPlan)}
             disabled={busyPlan !== null}
             className="px-4 py-2 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition"
@@ -372,9 +375,11 @@ export const OptimizerPage: React.FC = () => {
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Güç & Pil Planları
           </h2>
-          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-            İşlemci hızı, uyku süresi ve pil tüketimini yönetir (alttaki Windows Ayarları ise işletim sistemi özelliklerini değiştirir).
-          </p>
+          {!isMinimal && (
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              İşlemci hızı, uyku süresi ve pil tüketimini yönetir (alttaki Windows Ayarları ise işletim sistemi özelliklerini değiştirir).
+            </p>
+          )}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {POWER_CARDS.map((card) => {
@@ -408,10 +413,15 @@ export const OptimizerPage: React.FC = () => {
                     {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
                   </div>
                 </div>
-                <div className="text-sm font-semibold">{card.title}</div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
-                  {card.desc}
-                </p>
+                <div className="text-sm font-semibold flex items-center gap-1.5">
+                  <span>{card.title}</span>
+                  {isMinimal && <InfoHint text={card.desc} />}
+                </div>
+                {!isMinimal && (
+                  <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
+                    {card.desc}
+                  </p>
+                )}
               </button>
             );
           })}
@@ -421,8 +431,11 @@ export const OptimizerPage: React.FC = () => {
         {state?.powerCustom && (
           <div className="glass-card rounded-2xl p-4 mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-                {profile?.formFactor === 'laptop' ? 'Ekran Kapanma (Priz)' : 'Ekran Kapanma'}
+              <label className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                <span>{profile?.formFactor === 'laptop' ? 'Ekran Kapanma (Priz)' : 'Ekran Kapanma'}</span>
+                {isMinimal && (
+                  <InfoHint text="Bilgisayara dokunulmadığında monitörün kapanma süresi. Hem masaüstü hem laptopta OLED/elektrik tasarrufu sağlar." />
+                )}
               </label>
               <select
                 value={state.powerCustom.screenTimeoutMin}
@@ -436,14 +449,19 @@ export const OptimizerPage: React.FC = () => {
                   </option>
                 ))}
               </select>
-              <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                Bilgisayara dokunulmadığında monitörün kapanma süresi. Hem masaüstü hem laptopta OLED/elektrik tasarrufu sağlar.
-              </p>
+              {!isMinimal && (
+                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                  Bilgisayara dokunulmadığında monitörün kapanma süresi. Hem masaüstü hem laptopta OLED/elektrik tasarrufu sağlar.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-                {profile?.formFactor === 'laptop' ? 'Uyku Modu (Priz)' : 'Uyku Modu'}
+              <label className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                <span>{profile?.formFactor === 'laptop' ? 'Uyku Modu (Priz)' : 'Uyku Modu'}</span>
+                {isMinimal && (
+                  <InfoHint text="Boşta kaldığında PC'nin uyku moduna geçme süresi. Masaüstünde uzun indirme/oyun için 'Hiçbir zaman' uygundur." />
+                )}
               </label>
               <select
                 value={state.powerCustom.sleepTimeoutMin}
@@ -457,14 +475,19 @@ export const OptimizerPage: React.FC = () => {
                   </option>
                 ))}
               </select>
-              <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                Boşta kaldığında PC'nin uyku moduna geçme süresi. Masaüstünde uzun indirme/oyun için "Hiçbir zaman" uygundur.
-              </p>
+              {!isMinimal && (
+                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                  Boşta kaldığında PC'nin uyku moduna geçme süresi. Masaüstünde uzun indirme/oyun için "Hiçbir zaman" uygundur.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-                Min. İşlemci Durumu
+              <label className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                <span>Min. İşlemci Durumu</span>
+                {isMinimal && (
+                  <InfoHint text="CPU'nun boşta ineceği en düşük hız. %5 serin/sessiz tutar; %100 sadece masaüstü rekabetçi oyun içindir." />
+                )}
               </label>
               <select
                 value={state.powerCustom.minCpuPercent}
@@ -478,15 +501,20 @@ export const OptimizerPage: React.FC = () => {
                   </option>
                 ))}
               </select>
-              <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                CPU'nun boşta ineceği en düşük hız. %5 serin/sessiz tutar; %100 sadece masaüstü rekabetçi oyun içindir.
-              </p>
+              {!isMinimal && (
+                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                  CPU'nun boşta ineceği en düşük hız. %5 serin/sessiz tutar; %100 sadece masaüstü rekabetçi oyun içindir.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                  USB Seçmeli Askı
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <span>USB Seçmeli Askı</span>
+                  {isMinimal && (
+                    <InfoHint text="Kullanılmayan USB portlarını uyutur. Laptopta pil kazandırır; masaüstünde kablosuz fare/kulaklık kopmaması için kapalı tutulabilir." />
+                  )}
                 </div>
                 <button
                   type="button"
@@ -512,9 +540,11 @@ export const OptimizerPage: React.FC = () => {
                   />
                 </button>
               </div>
-              <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                Kullanılmayan USB portlarını uyutur. Laptopta pil kazandırır; masaüstünde kablosuz fare/kulaklık kopmaması için kapalı tutulabilir.
-              </p>
+              {!isMinimal && (
+                <p className="text-[10px] text-[var(--text-muted)] leading-snug">
+                  Kullanılmayan USB portlarını uyutur. Laptopta pil kazandırır; masaüstünde kablosuz fare/kulaklık kopmaması için kapalı tutulabilir.
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -532,9 +562,11 @@ export const OptimizerPage: React.FC = () => {
                   Sürücü {state.nvidia.driverVersion}
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                Canlı NVIDIA GPU telemetrisi, Shader Cache temizliği ve Denetim Masası kısayolu
-              </p>
+              {!isMinimal && (
+                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Canlı NVIDIA GPU telemetrisi, Shader Cache temizliği ve Denetim Masası kısayolu
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -549,6 +581,9 @@ export const OptimizerPage: React.FC = () => {
                 )}
                 Shader Cache Temizle ({state.nvidia.shaderCacheMb} MB)
               </button>
+              {isMinimal && (
+                <InfoHint text="Oyunların önceden derlediği gölgelendirici dosyalarıdır. Temizlemek bozuk önbellek kaynaklı takılmaları azaltır ve disk alanı açar." />
+              )}
               <button
                 onClick={() => window.smp?.optimizer.openNvidiaApp()}
                 className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-emerald-500/40 transition"
@@ -566,9 +601,11 @@ export const OptimizerPage: React.FC = () => {
             </div>
           </div>
 
-          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-            <strong>Shader Cache nedir?</strong> Oyunların daha hızlı açılması için ekran kartı sürücüsünün önceden derlediği gölgelendirici dosyalarıdır. Temizlemek bozuk/eski önbellek kaynaklı oyun takılmalarını azaltır ve disk alanı açar (oyunlar ilk açılışta taze önbellek oluşturur).
-          </p>
+          {!isMinimal && (
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              <strong>Shader Cache nedir?</strong> Oyunların daha hızlı açılması için ekran kartı sürücüsünün önceden derlediği gölgelendirici dosyalarıdır. Temizlemek bozuk/eski önbellek kaynaklı oyun takılmalarını azaltır ve disk alanı açar (oyunlar ilk açılışta taze önbellek oluşturur).
+            </p>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {[
@@ -590,46 +627,61 @@ export const OptimizerPage: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold flex items-center gap-2">
                   <span>Genel 3D Ayarları (NVIDIA Denetim Masası Entegre)</span>
-                  {busyNv3D && <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />}
+                  {busyNv3D && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--text-secondary)]" />}
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    disabled={busyNv3D}
-                    onClick={() =>
-                      handleSetNv3D(
-                        { powerMode: 'maxPerf', textureQuality: 'highPerf', lowLatency: 'on', vsync: 'off' },
-                        'NVIDIA Performans (FPS) profili uygulandı'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11px] font-semibold disabled:opacity-50 transition"
-                  >
-                    Performans · FPS
-                  </button>
-                  <button
-                    disabled={busyNv3D}
-                    onClick={() =>
-                      handleSetNv3D(
-                        { powerMode: 'normal', textureQuality: 'quality', lowLatency: 'off', vsync: 'app' },
-                        'NVIDIA Dengeli (Uygulama Kararı) profili uygulandı'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-700 dark:text-sky-300 text-[11px] font-semibold disabled:opacity-50 transition"
-                  >
-                    Uygulama Kararı · Dengeli
-                  </button>
-                  <button
-                    disabled={busyNv3D}
-                    onClick={() =>
-                      handleSetNv3D(
-                        { powerMode: 'optimal', textureQuality: 'highQuality', lowLatency: 'off', vsync: 'on' },
-                        'NVIDIA Yüksek Kalite profili uygulandı'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold disabled:opacity-50 transition"
-                  >
-                    Yüksek Kalite
-                  </button>
-                </div>
+                {(() => {
+                  const nv3d = state.nvidia?.settings3d;
+                  const isPerf = nv3d?.powerMode === 'maxPerf' && nv3d?.textureQuality === 'highPerf';
+                  const isBalanced = nv3d?.powerMode === 'normal' && nv3d?.textureQuality === 'quality';
+                  const isQuality = nv3d?.powerMode === 'optimal' && nv3d?.textureQuality === 'highQuality';
+                  const cls = (active: boolean) =>
+                    active
+                      ? 'px-2.5 py-1 rounded-lg border text-[11px] font-semibold bg-[var(--sel-bg)] border-[var(--sel-border)] text-[var(--sel-fg)] disabled:opacity-50 transition'
+                      : 'px-2.5 py-1 rounded-lg glass-card text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50 transition';
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        disabled={busyNv3D}
+                        data-sel-active={isPerf ? '1' : '0'}
+                        onClick={() =>
+                          handleSetNv3D(
+                            { powerMode: 'maxPerf', textureQuality: 'highPerf', lowLatency: 'on', vsync: 'off' },
+                            'NVIDIA Performans (FPS) profili uygulandı'
+                          )
+                        }
+                        className={cls(isPerf)}
+                      >
+                        Performans · FPS
+                      </button>
+                      <button
+                        disabled={busyNv3D}
+                        data-sel-active={isBalanced ? '1' : '0'}
+                        onClick={() =>
+                          handleSetNv3D(
+                            { powerMode: 'normal', textureQuality: 'quality', lowLatency: 'off', vsync: 'app' },
+                            'NVIDIA Dengeli (Uygulama Kararı) profili uygulandı'
+                          )
+                        }
+                        className={cls(isBalanced)}
+                      >
+                        Uygulama Kararı · Dengeli
+                      </button>
+                      <button
+                        disabled={busyNv3D}
+                        data-sel-active={isQuality ? '1' : '0'}
+                        onClick={() =>
+                          handleSetNv3D(
+                            { powerMode: 'optimal', textureQuality: 'highQuality', lowLatency: 'off', vsync: 'on' },
+                            'NVIDIA Yüksek Kalite profili uygulandı'
+                          )
+                        }
+                        className={cls(isQuality)}
+                      >
+                        Yüksek Kalite
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -714,7 +766,7 @@ export const OptimizerPage: React.FC = () => {
             ))}
           </div>
         </div>
-        <div className="glass-card rounded-2xl divide-y divide-[var(--border-subtle)] overflow-hidden">
+        <div className={`glass-card rounded-2xl divide-y divide-[var(--border-subtle)] ${isMinimal ? 'overflow-visible' : 'overflow-hidden'}`}>
           {loading && !state ? (
             <div className="p-8 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
               <Loader2 className="w-4 h-4 animate-spin" /> Ayarlar okunuyor...
@@ -730,6 +782,7 @@ export const OptimizerPage: React.FC = () => {
                 <div className="min-w-0">
                   <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
                     <span>{tweak.title}</span>
+                    {isMinimal && tweak.description && <InfoHint text={tweak.description} />}
                     {tweak.requiresAdmin && (
                       <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                         <Shield className="w-2.5 h-2.5" /> Yönetici
@@ -744,7 +797,9 @@ export const OptimizerPage: React.FC = () => {
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
                     )}
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{tweak.description}</p>
+                  {!isMinimal && (
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{tweak.description}</p>
+                  )}
                 </div>
 
                 <button
