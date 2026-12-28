@@ -27,7 +27,8 @@ export interface ReleaseEntry {
 
 export interface ReleasesReport {
   currentVersion: string;
-  currentArch: 'x64' | 'x86';
+  platform: string;
+  currentArch: 'x64' | 'x86' | 'arm64';
   latestVersion: string;
   hasUpdate: boolean;
   releases: ReleaseEntry[];
@@ -125,7 +126,7 @@ function isAllowedDownloadUrl(rawUrl: string): boolean {
 
 export async function getReleasesHistory(currentVersion: string): Promise<ReleasesReport> {
   const cleanCurrent = normalizeVersion(currentVersion);
-  const currentArch: 'x64' | 'x86' = process.arch === 'x64' || process.arch === 'arm64' ? 'x64' : 'x86';
+  const currentArch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'x64' : 'x86';
 
   try {
     const ctrl = new AbortController();
@@ -142,6 +143,7 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
     if (!res.ok) {
       return {
         currentVersion: cleanCurrent,
+        platform: process.platform,
         currentArch,
         latestVersion: cleanCurrent,
         hasUpdate: false,
@@ -165,7 +167,7 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
       }>;
     }>;
 
-    const filtered = (Array.isArray(raw) ? raw : []).filter((r) => r && !r.draft && r.tag_name);
+    const filtered = (Array.isArray(raw) ? raw : []).filter((r) => r && !r.draft && !r.prerelease && r.tag_name);
 
     let latestVersion = cleanCurrent;
     if (filtered.length > 0) {
@@ -204,6 +206,7 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
 
     return {
       currentVersion: cleanCurrent,
+      platform: process.platform,
       currentArch,
       latestVersion,
       hasUpdate: compareSemver(latestVersion, cleanCurrent) > 0,
@@ -212,6 +215,7 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
   } catch (err) {
     return {
       currentVersion: cleanCurrent,
+      platform: process.platform,
       currentArch,
       latestVersion: cleanCurrent,
       hasUpdate: false,
@@ -395,7 +399,6 @@ export async function downloadAndInstallRelease(
         try {
           const escPath = (p: string) => p.replace(/'/g, "''");
           const currentExe = process.execPath;
-          const oldAppDataDir = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'System Manager Pro');
           const programFilesExe = 'C:\\Program Files\\System Manager Pro\\System Manager Pro.exe';
           const psFile = path.join(destDir, 'apply-update.ps1');
           const dialogFile = path.join(destDir, 'update-dialog.ps1');
@@ -403,109 +406,94 @@ export async function downloadAndInstallRelease(
           const logFile = path.join(destDir, 'apply-update.log');
           const verMatch = safeName.match(/(\d+\.\d+\.\d+)/);
           const targetVer = verMatch ? verMatch[1] : '';
-          const initStatusText = targetVer
-            ? `${targetVer} sürümüne güncelleniyor, lütfen bekleyin...`
-            : 'Yeni sürüme güncelleniyor, lütfen bekleyin...';
-          const installStatusText = targetVer
-            ? `${targetVer} sürümü kuruluyor, lütfen bekleyin...`
-            : 'Güncelleme kuruluyor, lütfen bekleyin...';
-
           const dialogContent = `
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-[System.Windows.Forms.Application]::EnableVisualStyles()
-
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $statusPath = '${escPath(statusFile)}'
 $dialogPath = '${escPath(dialogFile)}'
-
-$form = New-Object System.Windows.Forms.Form
-$form.Text = 'System Manager Pro Güncelleme'
-$form.ClientSize = New-Object System.Drawing.Size(430, 152)
-$form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
-$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
-$form.MaximizeBox = $false
-$form.MinimizeBox = $false
-$form.TopMost = $true
-$form.BackColor = [System.Drawing.Color]::White
-$form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-
-$pic = New-Object System.Windows.Forms.PictureBox
-$pic.Size = New-Object System.Drawing.Size(38, 38)
-$pic.Location = New-Object System.Drawing.Point(20, 18)
-$pic.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::StretchImage
-$pic.Image = [System.Drawing.SystemIcons]::Information.ToBitmap()
-$form.Controls.Add($pic)
-
-$titleLbl = New-Object System.Windows.Forms.Label
-$titleLbl.Text = 'Güncelleme Yükleniyor'
-$titleLbl.Font = New-Object System.Drawing.Font('Segoe UI', 12.5, [System.Drawing.FontStyle]::Regular)
-$titleLbl.ForeColor = [System.Drawing.Color]::FromArgb(0, 51, 153)
-$titleLbl.Location = New-Object System.Drawing.Point(72, 18)
-$titleLbl.Size = New-Object System.Drawing.Size(338, 26)
-$form.Controls.Add($titleLbl)
-
-$statusLbl = New-Object System.Windows.Forms.Label
-$statusLbl.Text = '${escPath(initStatusText)}'
-$statusLbl.ForeColor = [System.Drawing.Color]::FromArgb(30, 30, 30)
-$statusLbl.Location = New-Object System.Drawing.Point(74, 48)
-$statusLbl.Size = New-Object System.Drawing.Size(336, 22)
-$form.Controls.Add($statusLbl)
-
-$bar = New-Object System.Windows.Forms.ProgressBar
-$bar.Location = New-Object System.Drawing.Point(74, 78)
-$bar.Size = New-Object System.Drawing.Size(332, 16)
-$bar.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
-$bar.MarqueeAnimationSpeed = 28
-$form.Controls.Add($bar)
-
-$footer = New-Object System.Windows.Forms.Panel
-$footer.Location = New-Object System.Drawing.Point(0, 110)
-$footer.Size = New-Object System.Drawing.Size(430, 42)
-$footer.BackColor = [System.Drawing.Color]::FromArgb(240, 240, 240)
-$form.Controls.Add($footer)
-
-$divider = New-Object System.Windows.Forms.Panel
-$divider.Location = New-Object System.Drawing.Point(0, 0)
-$divider.Size = New-Object System.Drawing.Size(430, 1)
-$divider.BackColor = [System.Drawing.Color]::FromArgb(223, 223, 223)
-$footer.Controls.Add($divider)
-
-$okBtn = New-Object System.Windows.Forms.Button
-$okBtn.Text = 'Tamam'
-$okBtn.Size = New-Object System.Drawing.Size(78, 25)
-$okBtn.Location = New-Object System.Drawing.Point(338, 9)
-$okBtn.Add_Click({ $form.Close() })
-$footer.Controls.Add($okBtn)
-
+[xml]$markup = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Title="System Manager Pro güncellemesi" WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        Width="448" Height="252" UseLayoutRounding="True">
+  <Border CornerRadius="16" BorderBrush="#45454c" BorderThickness="1" Background="#18181b"
+          TextElement.FontFamily="Segoe UI" TextElement.Foreground="#fafafa">
+    <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition/><RowDefinition Height="45"/></Grid.RowDefinitions>
+      <DockPanel Margin="20,0" VerticalAlignment="Center">
+        <Button Name="Minimize" DockPanel.Dock="Right" Width="30" Height="28" Cursor="Hand"
+                ToolTip="Simge durumuna küçült" AutomationProperties.Name="Simge durumuna küçült">
+          <Button.Template><ControlTemplate TargetType="Button">
+            <Border Name="Hit" Background="Transparent" CornerRadius="6">
+              <Rectangle Width="12" Height="1" Fill="#d4d4d8"/>
+            </Border>
+            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Hit" Property="Background" Value="#38383e"/>
+            </Trigger></ControlTemplate.Triggers>
+          </ControlTemplate></Button.Template>
+        </Button>
+        <Border Background="#29292e" BorderBrush="#414148" BorderThickness="1" Width="28" Height="28" CornerRadius="7">
+          <Path Data="M1,5 L9,1 17,5 9,9 Z M1,9 L9,13 17,9 M1,13 L9,17 17,13" Stroke="#fafafa" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <TextBlock Text="System Manager Pro" VerticalAlignment="Center" Margin="9,0,0,0" FontWeight="SemiBold" FontSize="13"/>
+      </DockPanel>
+      <StackPanel Grid.Row="1" Margin="22,7,22,0">
+        <TextBlock Name="Title" FontSize="21" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel Orientation="Horizontal" Margin="0,7,0,19">
+          <TextBlock Name="Old" Foreground="#b4b4bf" FontFamily="Consolas" VerticalAlignment="Center"/>
+          <TextBlock Text=" → " Foreground="#90909b" FontSize="16" Margin="4,0"/>
+          <Border Background="#20342e" CornerRadius="5" Padding="7,3"><TextBlock Name="New" Foreground="#66e2b8" FontFamily="Consolas"/></Border>
+        </StackPanel>
+        <UniformGrid Rows="1">
+          <StackPanel Margin="0,0,4,0">
+            <Border Name="Bar0" Height="4" CornerRadius="2"/>
+            <TextBlock Name="Step0" Text="Hazırlık" Margin="0,8,0,0" FontSize="12" FontWeight="SemiBold"/>
+          </StackPanel>
+          <StackPanel Margin="4,0,4,0">
+            <Border Name="Bar1" Height="4" CornerRadius="2"/>
+            <TextBlock Name="Step1" Text="Kurulum" Margin="0,8,0,0" FontSize="12" FontWeight="SemiBold"/>
+          </StackPanel>
+          <StackPanel Margin="4,0,0,0">
+            <Border Name="Bar2" Height="4" CornerRadius="2"/>
+            <TextBlock Name="Step2" Text="Yeniden açılış" Margin="0,8,0,0" FontSize="12" FontWeight="SemiBold"/>
+          </StackPanel>
+        </UniformGrid>
+      </StackPanel>
+      <Border Grid.Row="2" Background="#202024" CornerRadius="0,0,16,16" BorderBrush="#303036" BorderThickness="0,1,0,0">
+        <TextBlock Text="Güncelleme bitince uygulama otomatik açılacak." Foreground="#bdbdc7" VerticalAlignment="Center" Margin="22,0" FontSize="12"/>
+      </Border>
+    </Grid>
+  </Border>
+</Window>
+'@
+$form = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($markup))
+$form.FindName('Old').Text = 'v${escPath(app.getVersion())}'
+$form.FindName('New').Text = 'v${escPath(targetVer)}'
+$form.FindName('Minimize').Add_Click({ $form.WindowState='Minimized' })
+$form.Add_MouseLeftButtonDown({ if ($_.ButtonState -eq 'Pressed') { $form.DragMove() } })
+function Show-UpdateStage([int]$index) {
+  $form.FindName('Title').Text = @('Güncelleme hazırlanıyor','Yeni sürüm kuruluyor','Uygulama yeniden açılıyor')[$index]
+  foreach ($i in 0..2) {
+    $form.FindName("Bar$i").Background = if ($i -lt $index) { '#34D399' } elseif ($i -eq $index) { '#FAFAFA' } else { '#38383F' }
+    $form.FindName("Step$i").Foreground = if ($i -eq $index) { '#FAFAFA' } else { '#ADAEB9' }
+  }
+}
+Show-UpdateStage 0
+# Begin polling
 $started = [DateTime]::UtcNow
-$timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 250
+$timer = [Windows.Threading.DispatcherTimer]::new()
+$timer.Interval = [TimeSpan]::FromMilliseconds(200)
 $timer.Add_Tick({
+  if (([DateTime]::UtcNow - $started).TotalSeconds -gt 360) { $form.Close(); return }
   try {
-    if (([DateTime]::UtcNow - $started).TotalSeconds -gt 180) {
-      $timer.Stop()
-      $form.Close()
-      return
-    }
-    if (Test-Path -LiteralPath $statusPath) {
-      $txt = [System.IO.File]::ReadAllText($statusPath, [System.Text.Encoding]::UTF8).Trim()
-      if ($txt -like 'CLOSE*') {
-        $timer.Stop()
-        $form.Close()
-        return
-      }
-      if ($txt -and $statusLbl.Text -ne $txt) {
-        $statusLbl.Text = $txt
-      }
-    }
+    $txt = [IO.File]::ReadAllText($statusPath).Trim()
+    if ($txt -eq 'CLOSE' -or $txt -eq 'FAILED') { $form.Close(); return }
+    if ($txt -eq 'RESTART') { Show-UpdateStage 2 }
+    elseif ($txt -eq 'INSTALL') { Show-UpdateStage 1 }
   } catch {}
 })
 $timer.Start()
-
-try {
-  [void]$form.ShowDialog()
-} finally {
+try { [void]$form.ShowDialog() } finally {
   $timer.Stop()
-  $timer.Dispose()
   Remove-Item -LiteralPath $dialogPath -Force -ErrorAction SilentlyContinue
 }
 `;
@@ -520,10 +508,22 @@ function Set-Status($m) {
     [System.IO.File]::WriteAllText('${escPath(statusFile)}', $m, [System.Text.Encoding]::UTF8)
   } catch {}
 }
+function Select-UpdatedExe($exitCode, $targetVersion, $paths) {
+  if ($null -eq $exitCode -or $exitCode -ne 0 -or !$targetVersion) { return }
+  foreach ($candidate in $paths) {
+    if (!$candidate -or !(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+    $info = (Get-Item -LiteralPath $candidate -ErrorAction Stop).VersionInfo
+    if ("$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)" -eq $targetVersion) {
+      return $candidate
+    }
+  }
+}
+$origin = Get-Process -Id ${process.pid} -ErrorAction Stop
 Log 'START apply-update'
-Set-Status '${escPath(initStatusText)}'
+[Console]::WriteLine('UPDATE_READY')
+Set-Status 'PREPARE'
 try {
-  Start-Process -FilePath "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -ArgumentList '-NoProfile','-STA','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','${escPath(dialogFile)}' -WindowStyle Hidden
+  Start-Process -FilePath "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -ArgumentList '-NoProfile','-STA','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','"${escPath(dialogFile)}"' -WindowStyle Hidden
 } catch {
   Log ('DIALOG_ERR ' + $_.Exception.Message)
 }
@@ -542,42 +542,30 @@ ${DESKTOP_ICON_CSHARP}
     Log ('ICON_SAVE_ERR ' + $_.Exception.Message)
   }
 
-  # Wait for running instance to exit (force stop after ~5s so NSIS never silently fails)
-  Set-Status 'Uygulama kapatılıyor...'
-  for ($w = 0; $w -lt 10; $w++) {
-    if (-not (Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue)) { break }
-    Start-Sleep -Milliseconds 500
-  }
-  Get-Process -Name 'System Manager Pro' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Milliseconds 500
+  if (!$origin.WaitForExit(30000)) { throw 'Uygulama kapanmadı. Kurulum başlatılmadı.' }
   Log 'PROC_STOPPED'
 
   # Run installer silently (skip redundant Verb RunAs when already elevated)
-  Set-Status '${escPath(installStatusText)}'
+  Set-Status 'INSTALL'
   $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
   Log ('LAUNCH_INSTALLER admin=' + $isAdmin)
-  try {
-    if ($isAdmin) {
-      $proc = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S','--updated' -WorkingDirectory '${escPath(destDir)}' -Wait -PassThru
-    } else {
-      $proc = Start-Process -FilePath '${escPath(destPath)}' -ArgumentList '/S','--updated' -WorkingDirectory '${escPath(destDir)}' -Verb RunAs -Wait -PassThru
-    }
-    Log ('INSTALLER_EXIT code=' + $proc.ExitCode)
-  } catch {
-    Log ('INSTALLER_ERR ' + $_.Exception.Message)
+  $params = @{
+    FilePath = '${escPath(destPath)}'
+    ArgumentList = @('/S','--updated')
+    WorkingDirectory = '${escPath(destDir)}'
+    PassThru = $true
+    ErrorAction = 'Stop'
   }
-  Start-Sleep -Milliseconds 800
-
-  # Pick newly installed Program Files executable when available
-  $targetExe = '${escPath(currentExe)}'
-  if (Test-Path -LiteralPath '${escPath(programFilesExe)}') {
-    $targetExe = '${escPath(programFilesExe)}'
-    # Clean legacy per-user v5.7.x copy so auto-updater never loops back to it
-    $legacyDir = '${escPath(oldAppDataDir)}'
-    if ((Test-Path -LiteralPath $legacyDir) -and ($legacyDir -ne (Split-Path -Parent $targetExe))) {
-      Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-  }
+  if (!$isAdmin) { $params.Verb = 'RunAs' }
+  $proc = Start-Process @params
+  if (!$proc.WaitForExit(300000)) { throw 'Kurulum zaman aşımına uğradı.' }
+  Log ('INSTALLER_EXIT code=' + $proc.ExitCode)
+  $installed = @(Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue |
+    Where-Object { $_.DisplayName -eq 'System Manager Pro' -and $_.InstallLocation } |
+    ForEach-Object { Join-Path $_.InstallLocation 'System Manager Pro.exe' })
+  $paths = $installed + @('${escPath(currentExe)}', '${escPath(programFilesExe)}')
+  $targetExe = Select-UpdatedExe $proc.ExitCode '${escPath(targetVer)}' $paths
+  if (!$targetExe) { throw ('Yeni sürüm doğrulanamadı. Kurulum kodu ' + $proc.ExitCode) }
 
   if ($saved.Count -gt 0) {
     $names = @($saved | ForEach-Object { [string]$_.name })
@@ -595,13 +583,14 @@ ${DESKTOP_ICON_CSHARP}
     }
   }
 
-  Set-Status 'Uygulama yeniden başlatılıyor...'
-  if (Test-Path -LiteralPath $targetExe) {
-    Log ('RELAUNCH ' + $targetExe)
-    Start-Process -FilePath $targetExe -WorkingDirectory (Split-Path -Parent $targetExe)
-  } else {
-    Log ('TARGET_MISSING ' + $targetExe)
-  }
+  Set-Status 'RESTART'
+  Log ('RELAUNCH ' + $targetExe)
+  Start-Process -FilePath $targetExe -WorkingDirectory (Split-Path -Parent $targetExe) -ErrorAction Stop
+} catch {
+  Log ('UPDATE_FAILED ' + $_.Exception.Message)
+  Set-Status 'FAILED'
+  Add-Type -AssemblyName System.Windows.Forms
+  [void][System.Windows.Forms.MessageBox]::Show(($_.Exception.Message + [Environment]::NewLine + 'Kurulum dosyası: ${escPath(destPath)}'), 'System Manager Pro · Güncelleme hatası')
 } finally {
   Set-Status 'CLOSE'
   Start-Sleep -Milliseconds 600
@@ -613,13 +602,28 @@ ${DESKTOP_ICON_CSHARP}
           fs.writeFileSync(psFile, '\uFEFF' + psContent, 'utf8');
           const sysRoot = process.env.SystemRoot || 'C:\\Windows';
           const psExe = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-          const cmdExe = path.join(sysRoot, 'System32', 'cmd.exe');
-          const child = spawn(
-            cmdExe,
-            ['/d', '/c', 'start', '""', '/b', psExe, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psFile],
-            { cwd: destDir, detached: true, windowsHide: true, stdio: 'ignore' }
+          const child = spawn(psExe,
+            ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psFile],
+            { cwd: destDir, detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
           );
-          child.on('error', () => {});
+          await new Promise<void>((resolve, reject) => {
+            const fail = () => {
+              clearTimeout(timeout);
+              reject(new Error('Güncelleme yardımcısı başlatılamadı. Uygulama açık kalacak.'));
+            };
+            const timeout = setTimeout(() => { child.kill(); fail(); }, 15000);
+            child.once('error', fail);
+            child.once('exit', fail);
+            let output = '';
+            child.stdout.on('data', data => {
+              output += data.toString();
+              if (!output.includes('UPDATE_READY')) return;
+              clearTimeout(timeout);
+              child.removeListener('exit', fail);
+              child.stdout.destroy();
+              resolve();
+            });
+          });
           child.unref();
           onProgress({
             fileName: safeName,
@@ -636,8 +640,8 @@ ${DESKTOP_ICON_CSHARP}
             launched: true,
             isInstaller: true,
           };
-        } catch {
-          // Fallback to normal openPath below
+        } catch (error) {
+          return { success: false, error: String(error), filePath: destPath };
         }
       }
 

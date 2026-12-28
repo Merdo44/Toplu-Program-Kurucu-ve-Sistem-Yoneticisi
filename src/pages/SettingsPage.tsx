@@ -1,3 +1,5 @@
+import { version as APP_VERSION } from '../../package.json';
+import { compatible, pickUpdate } from '../updateAssets';
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
@@ -73,19 +75,8 @@ export const SettingsPage: React.FC = () => {
     await startInAppUpdate(asset);
   };
 
-  const pickBestSetupAsset = (release?: ReleaseEntry): ReleaseAssetInfo | undefined => {
-    if (!release) return undefined;
-    const arch = releasesReport?.currentArch || 'x64';
-    return (
-      release.assets.find((a) => a.kind === 'setup' && a.arch === arch) ||
-      release.assets.find((a) => a.kind === 'portable' && a.arch === arch) ||
-      release.assets.find((a) => a.kind === 'setup') ||
-      release.assets.find((a) => a.kind === 'portable')
-    );
-  };
-
   const latestRelease = releasesReport?.releases.find((r) => r.isLatest);
-  const bestLatestAsset = pickBestSetupAsset(latestRelease);
+  const bestLatestAsset = pickUpdate(latestRelease?.assets, releasesReport);
 
   return (
     <div className="space-y-5 max-w-3xl">
@@ -107,7 +98,7 @@ export const SettingsPage: React.FC = () => {
               <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                 <span>Sürüm & Güncelleme Merkezi</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
-                  v{releasesReport?.currentVersion || '5.9.2'} · {releasesReport?.currentArch || 'x64'}
+                  v{releasesReport?.currentVersion || APP_VERSION} · {releasesReport?.currentArch || '…'}
                 </span>
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -131,7 +122,7 @@ export const SettingsPage: React.FC = () => {
           <div
             className={`rounded-xl p-3.5 border flex flex-wrap items-center justify-between gap-3 ${
               releasesReport.hasUpdate
-                ? 'bg-emerald-500/10 border-emerald-500/35'
+                ? 'bg-[var(--bg-panel)] border-[var(--border-strong)]'
                 : 'bg-white/[0.03] border-[var(--border-subtle)]'
             }`}
           >
@@ -144,8 +135,8 @@ export const SettingsPage: React.FC = () => {
               <div className="text-xs">
                 {releasesReport.hasUpdate ? (
                   <>
-                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                      Yeni Sürüm Mevcut: v{releasesReport.latestVersion}
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Yeni sürüm hazır · v{releasesReport.latestVersion}
                     </span>
                     <span className="text-[var(--text-muted)] ml-2">
                       (Mevcut sürümünüz: v{releasesReport.currentVersion})
@@ -164,14 +155,14 @@ export const SettingsPage: React.FC = () => {
                 <button
                   onClick={() => handleDownloadAsset(bestLatestAsset)}
                   disabled={downloadingUpdate}
-                  className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50"
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] hover:bg-[var(--btn-primary-hover)] min-h-9 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {downloadingUpdate && updateDownloadProgress?.downloadUrl === bestLatestAsset.downloadUrl ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Download className="w-3.5 h-3.5" />
                   )}
-                  Son Sürüme Güncelle ({bestLatestAsset.kind === 'setup' ? 'Setup.exe' : 'Portable.exe'})
+                  Son Sürüme Güncelle ({bestLatestAsset.kind === 'dmg' ? 'DMG indir' : bestLatestAsset.kind === 'setup' ? 'Setup.exe' : 'Portable.exe'})
                 </button>
               ) : latestRelease ? (
                 <button
@@ -184,9 +175,10 @@ export const SettingsPage: React.FC = () => {
           </div>
         )}
 
+        {releasesReport?.error && <p role="alert" className="text-sm text-amber-500">Güncelleme kontrol edilemedi. {releasesReport.error}</p>}
         {/* Download Progress */}
         {updateDownloadProgress && (
-          <div className="rounded-xl bg-blue-500/10 border border-blue-500/30 p-3.5 space-y-2.5">
+          <div className="rounded-xl bg-[var(--bg-panel)] border border-[var(--border-strong)] p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="font-mono font-semibold truncate">{updateDownloadProgress.fileName}</span>
@@ -204,7 +196,7 @@ export const SettingsPage: React.FC = () => {
                   {updateDownloadProgress.status === 'launching'
                     ? 'Başlatılıyor...'
                     : updateDownloadProgress.status === 'done'
-                      ? 'Tamamlandı'
+                      ? 'İndirme tamamlandı'
                       : updateDownloadProgress.status === 'paused'
                         ? `Duraklatıldı · %${updateDownloadProgress.percent}`
                         : updateDownloadProgress.status === 'error'
@@ -244,14 +236,14 @@ export const SettingsPage: React.FC = () => {
               )}
             </div>
 
-            <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+            <div className="h-2 rounded-full bg-[var(--border-strong)] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-200 ${
                   updateDownloadProgress.status === 'error'
                     ? 'bg-rose-500'
                     : updateDownloadProgress.status === 'paused'
                       ? 'bg-amber-400'
-                      : 'bg-gradient-to-r from-cyan-400 via-blue-500 to-emerald-400'
+                      : 'bg-emerald-500'
                 }`}
                 style={{
                   width: `${
@@ -312,9 +304,7 @@ export const SettingsPage: React.FC = () => {
           {showHistory && releasesReport && (
             <div className="mt-2.5 space-y-2 max-h-80 overflow-y-auto pr-1">
               {releasesReport.releases.map((rel) => {
-                const winAssets = rel.assets.filter(
-                  (a) => a.kind === 'setup' || a.kind === 'portable' || a.kind === 'zip'
-                );
+                const compatibleAssets = rel.assets.filter(a => compatible(a, releasesReport));
                 const isExpanded = expandedTag === rel.tagName;
                 const dateStr = rel.publishedAt
                   ? new Date(rel.publishedAt).toLocaleDateString('tr-TR')
@@ -371,9 +361,9 @@ export const SettingsPage: React.FC = () => {
                       </pre>
                     )}
 
-                    {winAssets.length > 0 && (
+                    {compatibleAssets.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
-                        {winAssets.slice(0, 6).map((a) => (
+                        {compatibleAssets.slice(0, 6).map((a) => (
                           <button
                             key={a.name}
                             onClick={() => handleDownloadAsset(a)}
@@ -386,7 +376,7 @@ export const SettingsPage: React.FC = () => {
                                 ? 'Setup'
                                 : a.kind === 'portable'
                                   ? 'Portable'
-                                  : 'ZIP'}{' '}
+                                  : a.kind === 'dmg' ? 'DMG' : 'ZIP'}{' '}
                               ({a.arch})
                             </span>
                             {a.size > 0 && (
@@ -603,12 +593,12 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => updateSettings({ isoSpeedLimitMBps: Number(e.target.value) || 0 })}
                 className="glass-card px-3 py-1.5 rounded-lg text-xs font-semibold outline-none bg-transparent"
               >
-                <option value={0} className="bg-slate-900 text-white">Sınırsız</option>
-                <option value={2} className="bg-slate-900 text-white">2 MB/sn</option>
-                <option value={5} className="bg-slate-900 text-white">5 MB/sn</option>
-                <option value={10} className="bg-slate-900 text-white">10 MB/sn</option>
-                <option value={25} className="bg-slate-900 text-white">25 MB/sn</option>
-                <option value={50} className="bg-slate-900 text-white">50 MB/sn</option>
+                <option value={0} className="bg-[var(--bg-card)] text-[var(--text-primary)]">Sınırsız</option>
+                <option value={2} className="bg-[var(--bg-card)] text-[var(--text-primary)]">2 MB/sn</option>
+                <option value={5} className="bg-[var(--bg-card)] text-[var(--text-primary)]">5 MB/sn</option>
+                <option value={10} className="bg-[var(--bg-card)] text-[var(--text-primary)]">10 MB/sn</option>
+                <option value={25} className="bg-[var(--bg-card)] text-[var(--text-primary)]">25 MB/sn</option>
+                <option value={50} className="bg-[var(--bg-card)] text-[var(--text-primary)]">50 MB/sn</option>
               </select>
             </div>
 
@@ -676,9 +666,9 @@ export const SettingsPage: React.FC = () => {
                     }
                     className="glass-card px-2.5 py-1 rounded-lg text-xs outline-none bg-transparent"
                   >
-                    <option value={7} className="bg-slate-900 text-white">7 günde bir</option>
-                    <option value={14} className="bg-slate-900 text-white">14 günde bir</option>
-                    <option value={30} className="bg-slate-900 text-white">30 günde bir</option>
+                    <option value={7} className="bg-[var(--bg-card)] text-[var(--text-primary)]">7 günde bir</option>
+                    <option value={14} className="bg-[var(--bg-card)] text-[var(--text-primary)]">14 günde bir</option>
+                    <option value={30} className="bg-[var(--bg-card)] text-[var(--text-primary)]">30 günde bir</option>
                   </select>
                   <button
                     type="button"
@@ -743,7 +733,7 @@ export const SettingsPage: React.FC = () => {
           {/* About */}
           <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
             <div>
-              <div className="text-sm font-semibold">System Manager Pro v{releasesReport?.currentVersion || '5.9.2'}</div>
+              <div className="text-sm font-semibold">System Manager Pro v{releasesReport?.currentVersion || APP_VERSION}</div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
                 Electron + React + TypeScript + Tailwind + Framer Motion
               </div>

@@ -224,7 +224,7 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
 
   return (
     <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6">
-      <div className="glass-panel w-full max-w-2xl rounded-2xl p-6 shadow-2xl border border-[var(--border-strong)]">
+      <div className="glass-panel w-full max-w-2xl rounded-2xl p-6 smp-dialog shadow-2xl border border-[var(--border-strong)]">
         {/* Header with AppIcon */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">

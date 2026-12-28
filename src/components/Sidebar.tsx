@@ -1,3 +1,4 @@
+import { version as APP_VERSION } from '../../package.json';
 import React from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -48,18 +49,22 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'startup', label: 'Başlangıç', icon: Power },
   { id: 'usb', label: 'USB & Ventoy', icon: Usb },
   { id: 'toolkit', label: 'Araç Kutusu', icon: Wrench },
-  { id: 'settings', label: 'Ayarlar', icon: Settings },
 ];
 
 export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = ({
   collapsed,
   onToggle,
 }) => {
-  const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport, pageActivity } = useApp();
+  const { activePage, setActivePage, queue, catalogUpgradableCount, settings, releasesReport, loadingReleases, pageActivity } = useApp();
   const upgradeCount = catalogUpgradableCount;
   const lang = settings.language || 'tr';
-  const curVer = releasesReport?.currentVersion || '5.10.0';
+  const curVer = releasesReport?.currentVersion || APP_VERSION;
   const hasAppUpdate = Boolean(releasesReport?.hasUpdate);
+  const versionLabel = hasAppUpdate
+    ? `v${releasesReport?.latestVersion} · ${translate(lang, 'topbar.updateAvail')}`
+    : releasesReport?.latestVersion && !releasesReport.error && !loadingReleases
+      ? `v${curVer} · ${translate(lang, 'sidebar.upToDate')}`
+      : `v${curVer}`;
   const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
 
   return (
@@ -70,111 +75,101 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
         isMinimal ? 'border-r-0' : 'border-r border-[var(--border-subtle)] backdrop-blur-xl'
       }`}
     >
-      <nav className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5 pr-0.5">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activePage === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActivePage(item.id)}
-              title={collapsed ? translate(lang, `nav.${item.id}`) : undefined}
-              className={`relative shrink-0 flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors ${
-                active
-                  ? 'text-[var(--nav-active-fg)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5'
-              }`}
-            >
-              {active && (
-                <motion.div
-                  layoutId="activeNavPill"
-                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                  className="absolute inset-0 rounded-xl bg-[var(--nav-active-bg)]"
-                />
-              )}
-              <Icon className={`${isMinimal ? 'w-4 h-4' : 'w-[18px] h-[18px]'} shrink-0 relative z-10`} />
-              {!collapsed && (
-                <span className="relative z-10 truncate flex-1 text-left">
-                  {translate(lang, `nav.${item.id}`)}
-                </span>
-              )}
-              {!collapsed && item.id === 'catalog' && !pageActivity[item.id] && (queue.length > 0 || upgradeCount > 0) && (
-                <span className="relative z-10 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/25">
-                  {queue.length > 0 ? queue.length : upgradeCount}
-                </span>
-              )}
-              {(() => {
-                const act = pageActivity[item.id];
-                if (!act) return null;
-                if (collapsed) {
-                  const dotCls =
-                    act.status === 'running'
-                      ? 'bg-blue-400 animate-pulse'
-                      : act.status === 'done'
-                        ? 'bg-emerald-400'
-                        : 'bg-rose-400';
+      <nav className="flex-1 min-h-0 flex flex-col gap-2">
+        <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5 pr-0.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActivePage(item.id)}
+                title={collapsed ? translate(lang, `nav.${item.id}`) : undefined}
+                className={`relative shrink-0 flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors ${
+                  active
+                    ? 'text-[var(--nav-active-fg)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5'
+                }`}
+              >
+                {active && (
+                  <motion.div
+                    layoutId="activeNavPill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 rounded-xl bg-[var(--nav-active-bg)]"
+                  />
+                )}
+                <Icon className={`${isMinimal ? 'w-4 h-4' : 'w-[18px] h-[18px]'} shrink-0 relative z-10`} />
+                {!collapsed && (
+                  <span className="relative z-10 truncate flex-1 text-left">
+                    {translate(lang, `nav.${item.id}`)}
+                  </span>
+                )}
+                {!collapsed && item.id === 'catalog' && !pageActivity[item.id] && (queue.length > 0 || upgradeCount > 0) && (
+                  <span className="relative z-10 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/25">
+                    {queue.length > 0 ? queue.length : upgradeCount}
+                  </span>
+                )}
+                {(() => {
+                  const act = pageActivity[item.id];
+                  if (!act) return null;
+                  if (collapsed) {
+                    const dotCls =
+                      act.status === 'running'
+                        ? 'bg-blue-400 animate-pulse'
+                        : act.status === 'done'
+                          ? 'bg-emerald-400'
+                          : 'bg-rose-400';
+                    return (
+                      <span className={`absolute top-1.5 right-1.5 z-10 w-2 h-2 rounded-full ${dotCls}`} />
+                    );
+                  }
+                  if (act.status === 'running') {
+                    return (
+                      <span className="relative z-10 inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-blue-600 dark:text-blue-300 shrink-0">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        {act.percent !== undefined ? `%${act.percent}` : ''}
+                      </span>
+                    );
+                  }
+                  if (act.status === 'done') {
+                    return (
+                      <CheckCircle2 className="relative z-10 w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    );
+                  }
                   return (
-                    <span className={`absolute top-1.5 right-1.5 z-10 w-2 h-2 rounded-full ${dotCls}`} />
+                    <AlertCircle className="relative z-10 w-3.5 h-3.5 text-rose-500 shrink-0" />
                   );
-                }
-                if (act.status === 'running') {
-                  return (
-                    <span className="relative z-10 inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-blue-600 dark:text-blue-300 shrink-0">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                      {act.percent !== undefined ? `%${act.percent}` : ''}
-                    </span>
-                  );
-                }
-                if (act.status === 'done') {
-                  return (
-                    <CheckCircle2 className="relative z-10 w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  );
-                }
-                return (
-                  <AlertCircle className="relative z-10 w-3.5 h-3.5 text-rose-500 shrink-0" />
-                );
-              })()}
-            </button>
-          );
-        })}
-      </nav>
-
-      <div className="shrink-0 pt-2 pb-0 border-t border-[var(--border-subtle)] space-y-1">
-        {isMinimal && !collapsed && (
-          <p className="px-2.5 pb-1 text-[10.5px] text-[var(--text-muted)]">
-            {lang === 'en' ? 'Changes apply immediately.' : 'Değişiklikler anında uygulanır.'}
-          </p>
-        )}
+                })()}
+              </button>
+            );
+          })}
+        </div>
         <button
           onClick={() => setActivePage('settings')}
-          title={
-            hasAppUpdate
-              ? `${translate(lang, 'sidebar.newVersion')}: v${releasesReport?.latestVersion}`
-              : `v${curVer} · ${translate(lang, 'sidebar.upToDate')}`
-          }
-          className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
-            collapsed ? 'justify-center' : ''
-          } ${
-            hasAppUpdate
-              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
-              : 'bg-white/[0.03] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-blue-500/35'
+          aria-current={activePage === 'settings' ? 'page' : undefined}
+          title={`${translate(lang, 'nav.settings')} · ${versionLabel}`}
+          className={`relative shrink-0 flex items-center gap-3 px-3 py-2 rounded-xl text-left text-[13px] font-medium transition-colors ${
+            activePage === 'settings'
+              ? 'text-[var(--nav-active-fg)] bg-[var(--nav-active-bg)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5'
           }`}
         >
-          {hasAppUpdate ? (
-            <Download className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-          ) : (
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-400" />
-          )}
+          <Settings className="w-4 h-4 shrink-0" />
           {!collapsed && (
-            <span className="truncate">
-              {hasAppUpdate
-                ? `v${releasesReport?.latestVersion} ${translate(lang, 'topbar.updateAvail')}`
-                : `v${curVer} · ${translate(lang, 'sidebar.upToDate')}`}
+            <span className="min-w-0">
+              {translate(lang, 'nav.settings')}
+              <span className="block text-[11px] truncate">{versionLabel}</span>
             </span>
           )}
+          {hasAppUpdate && (
+            <Download className={collapsed ? 'absolute top-0 right-0 w-3 h-3 text-emerald-500' : 'ml-auto w-4 h-4 shrink-0 text-emerald-500'} />
+          )}
         </button>
-
+      </nav>
+      <div className="shrink-0 pt-2 border-t border-[var(--border-subtle)]">
         <button
+          aria-label={collapsed ? (lang === 'en' ? 'Expand menu' : 'Menüyü genişlet') : translate(lang, 'nav.collapse')}
           onClick={onToggle}
           className="w-full flex items-center justify-center gap-2 py-1.5 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/5 transition"
         >

@@ -143,7 +143,7 @@ export const BatchSummaryModal: React.FC = () => {
         initial={{ opacity: 0, scale: 0.94, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.16, ease: 'easeOut' }}
-        className="relative z-10 w-full max-w-lg glass-panel rounded-2xl border border-[var(--border-strong)] shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        className="relative z-10 w-full max-w-lg glass-panel rounded-2xl border border-[var(--border-strong)] smp-dialog shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 p-4 border-b border-[var(--border-subtle)] shrink-0">

@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { AppCategory } from '../types/smp';
+import { AppCategory, QueueItem } from '../types/smp';
 import { CATEGORY_LABELS } from '../data/presets';
 import { AppCard } from '../components/AppCard';
 
@@ -49,7 +49,6 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     isInQueue,
     addManyToQueue,
     removeManyFromQueue,
-    clearQueue,
     queue,
     batchRunning,
     pushToast,
@@ -87,16 +86,13 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   const handleSelectAllFiltered = () => {
     if (filtered.length === 0) return;
-    addManyToQueue(filtered);
-    pushToast('Tümünü seçildi', 'info', `${filtered.length} uygulama kuyruğa eklendi.`);
+    const additions = filtered.filter((app) => !isInQueue(app.id));
+    if (!additions.length) return;
+    addManyToQueue(additions);
+    pushToast('Tümü seçildi', 'info', `${additions.length} uygulama kuyruğa eklendi.`);
   };
 
   const handleRemoveAllFiltered = () => {
-    if (statusFilter === 'selected') {
-      clearQueue();
-      pushToast('Seçim temizlendi', 'info');
-      return;
-    }
     if (selectedInFilteredCount === 0) return;
     removeManyFromQueue(filtered.map((a) => a.id));
     pushToast('Seçim temizlendi', 'info', `${selectedInFilteredCount} uygulama seçimden çıkarıldı.`);
@@ -130,15 +126,29 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const handleImportProfile = async () => {
     const res = await window.smp?.profile.import();
     if (!res?.loaded || !res.data) return;
-    const data = res.data as { apps?: Array<{ id?: string; name?: string }> };
+    const data = res.data as { apps?: unknown[] };
     const entries = Array.isArray(data.apps) ? data.apps : [];
-    const matched = catalog.filter((a) =>
-      entries.some((e) => e.id === a.id || e.name?.toLowerCase() === a.name.toLowerCase())
-    );
+    const preferences = new Map<string, Partial<Omit<QueueItem, 'app'>>>();
+    const matched = [];
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const { id, name, source, version } = entry as Record<string, unknown>;
+      const app = catalog.find((a) => a.id === id) ??
+        catalog.find((a) => typeof name === 'string' && a.name.toLowerCase() === name.toLowerCase());
+      if (!app || preferences.has(app.id)) continue;
+      preferences.set(app.id, {
+        source: source === 'msstore' && app.storeId ? 'msstore'
+          : source === 'winget' && !app.storeOnly ? 'winget' : undefined,
+        version: typeof version === 'string' ? version.trim() || undefined : undefined,
+      });
+      if (!isInQueue(app.id)) matched.push(app);
+    }
     if (matched.length > 0) {
-      addManyToQueue(matched);
+      addManyToQueue(matched, preferences);
       onExpandDock?.();
       pushToast('Profil yüklendi', 'success', `${matched.length} uygulama kuyruğa eklendi.`);
+    } else if (preferences.size) {
+      pushToast('Eşleşen uygulamalar zaten kuyrukta', 'info');
     } else {
       pushToast('Eşleşen uygulama bulunamadı', 'warning');
     }
@@ -267,7 +277,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleSelectAllFiltered}
-            disabled={filtered.length === 0}
+            disabled={filtered.length === selectedInFilteredCount}
             className="glass-card inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-40"
           >
             <Check className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
@@ -275,7 +285,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
           </button>
           <button
             onClick={handleRemoveAllFiltered}
-            disabled={statusFilter === 'selected' ? queue.length === 0 : selectedInFilteredCount === 0}
+            disabled={selectedInFilteredCount === 0}
             title="Yalnızca listedeki seçimi temizler, bilgisayardan kaldırmaz"
             className="glass-card inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-40"
           >

@@ -415,7 +415,7 @@ export const OptimizerPage: React.FC = () => {
                 </div>
                 <div className="text-sm font-semibold flex items-center gap-1.5">
                   <span>{card.title}</span>
-                  {isMinimal && <InfoHint text={card.desc} />}
+                  {isMinimal && <InfoHint align={card.mode === 'saver' ? 'right' : 'center'} text={card.desc} />}
                 </div>
                 {!isMinimal && (
                   <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
@@ -444,7 +444,7 @@ export const OptimizerPage: React.FC = () => {
                 className="w-full glass-card px-2.5 py-1.5 rounded-lg text-xs outline-none bg-transparent"
               >
                 {[0, 5, 10, 15, 30, 60].map((m) => (
-                  <option key={m} value={m} className="bg-slate-900 text-white">
+                  <option key={m} value={m} className="bg-[var(--bg-card)] text-[var(--text-primary)]">
                     {m === 0 ? 'Hiçbir zaman' : `${m} dakika`}
                   </option>
                 ))}
@@ -470,7 +470,7 @@ export const OptimizerPage: React.FC = () => {
                 className="w-full glass-card px-2.5 py-1.5 rounded-lg text-xs outline-none bg-transparent"
               >
                 {[0, 15, 30, 60, 120].map((m) => (
-                  <option key={m} value={m} className="bg-slate-900 text-white">
+                  <option key={m} value={m} className="bg-[var(--bg-card)] text-[var(--text-primary)]">
                     {m === 0 ? 'Hiçbir zaman' : `${m} dakika`}
                   </option>
                 ))}
@@ -496,7 +496,7 @@ export const OptimizerPage: React.FC = () => {
                 className="w-full glass-card px-2.5 py-1.5 rounded-lg text-xs outline-none bg-transparent"
               >
                 {[5, 25, 50, 80, 100].map((p) => (
-                  <option key={p} value={p} className="bg-slate-900 text-white">
+                  <option key={p} value={p} className="bg-[var(--bg-card)] text-[var(--text-primary)]">
                     %{p}
                   </option>
                 ))}
@@ -695,9 +695,9 @@ export const OptimizerPage: React.FC = () => {
                     onChange={(e) => handleSetNv3D({ powerMode: e.target.value as Nvidia3DSettings['powerMode'] })}
                     className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
                   >
-                    <option value="normal" className="bg-slate-900 text-white">Normal</option>
-                    <option value="optimal" className="bg-slate-900 text-white">Optimum Güç</option>
-                    <option value="maxPerf" className="bg-slate-900 text-white">Maksimum Performans</option>
+                    <option value="normal" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Normal</option>
+                    <option value="optimal" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Optimum Güç</option>
+                    <option value="maxPerf" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Maksimum Performans</option>
                   </select>
                 </div>
 
@@ -711,10 +711,10 @@ export const OptimizerPage: React.FC = () => {
                     onChange={(e) => handleSetNv3D({ textureQuality: e.target.value as Nvidia3DSettings['textureQuality'] })}
                     className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
                   >
-                    <option value="highPerf" className="bg-slate-900 text-white">Yüksek Performans</option>
-                    <option value="perf" className="bg-slate-900 text-white">Performans</option>
-                    <option value="quality" className="bg-slate-900 text-white">Kalite (Varsayılan)</option>
-                    <option value="highQuality" className="bg-slate-900 text-white">Yüksek Kalite</option>
+                    <option value="highPerf" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Yüksek Performans</option>
+                    <option value="perf" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Performans</option>
+                    <option value="quality" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Kalite (Varsayılan)</option>
+                    <option value="highQuality" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Yüksek Kalite</option>
                   </select>
                 </div>
 
@@ -728,9 +728,9 @@ export const OptimizerPage: React.FC = () => {
                     onChange={(e) => handleSetNv3D({ lowLatency: e.target.value as Nvidia3DSettings['lowLatency'] })}
                     className="w-full glass-card px-2 py-1.5 rounded-lg text-[11px] outline-none bg-transparent"
                   >
-                    <option value="off" className="bg-slate-900 text-white">Kapalı</option>
-                    <option value="on" className="bg-slate-900 text-white">Açık (1 Kare)</option>
-                    <option value="ultra" className="bg-slate-900 text-white">Ultra (Boost)</option>
+                    <option value="off" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Kapalı</option>
+                    <option value="on" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Açık (1 Kare)</option>
+                    <option value="ultra" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Ultra (Boost)</option>
                   </select>
                 </div>
               </div>

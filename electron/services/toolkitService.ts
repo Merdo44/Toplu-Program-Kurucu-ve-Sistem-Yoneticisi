@@ -366,20 +366,20 @@ export async function generateHtmlSystemReport(
 <meta charset="UTF-8" />
 <title>System Manager Pro v5.9.2 — Detaylı Sistem Raporu</title>
 <style>
-  body { font-family: 'Segoe UI', system-ui, sans-serif; background:#0b0f1a; color:#e2e8f0; margin:0; padding:32px; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background:#18181b; color:#fafafa; margin:0; padding:32px; }
   .wrap { max-width:1040px; margin:0 auto; }
   h1 { margin:0 0 4px; font-size:26px; color:#38bdf8; }
-  .sub { color:#94a3b8; font-size:13px; margin-bottom:24px; }
+  .sub { color:#a1a1aa; font-size:13px; margin-bottom:24px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-bottom:20px; }
-  .card { background:#111827; border:1px solid #1f2937; border-radius:14px; padding:16px; margin-bottom:16px; }
+  .card { background:#1f1f23; border:1px solid #27272a; border-radius:14px; padding:16px; margin-bottom:16px; }
   .card h2 { margin:0 0 10px; font-size:14px; color:#60a5fa; text-transform:uppercase; letter-spacing:.04em; }
   table { width:100%; border-collapse:collapse; font-size:12px; }
-  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #1f2937; }
-  th { color:#94a3b8; font-weight:600; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #27272a; }
+  th { color:#a1a1aa; font-weight:600; }
   .ok { color:#34d399; font-weight:600; }
   .warn { color:#fbbf24; font-weight:600; }
   .mono { font-family: Consolas, monospace; }
-  @media print { body { background:#fff; color:#111; } .card { background:#f8fafc; border-color:#cbd5e1; break-inside:avoid; } h1, .card h2 { color:#0f172a; } }
+  @media print { body { background:#fff; color:#111; } .card { background:#fafafa; border-color:#d4d4d8; break-inside:avoid; } h1, .card h2 { color:#18181b; } }
 </style>
 </head>
 <body>

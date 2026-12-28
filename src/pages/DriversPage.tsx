@@ -76,12 +76,12 @@ export const DriversPage: React.FC = () => {
 
   const handleBackupDrivers = async () => {
     if (!window.smp?.system?.selectFolder || !window.smp?.drivers?.backup) return;
-    const folder = await window.smp.system.selectFolder();
-    if (!folder) return;
-    setBackingUp(true);
-    setPageActivity('drivers', { status: 'running' });
-    setUpdateLogs([]);
     try {
+      const folder = await window.smp.system.selectFolder();
+      if (!folder) return;
+      setBackingUp(true);
+      setPageActivity('drivers', { status: 'running' });
+      setUpdateLogs([]);
       const res = await window.smp.drivers.backup(folder);
       setPageActivity('drivers', { status: res.success ? 'done' : 'error' });
       if (res.success) {
@@ -90,6 +90,9 @@ export const DriversPage: React.FC = () => {
       } else {
         pushToast('Yedekleme başarısız', 'error', res.error);
       }
+    } catch (error) {
+      setPageActivity('drivers', { status: 'error' });
+      pushToast('Yedekleme başarısız', 'error', error instanceof Error ? error.message : String(error));
     } finally {
       setBackingUp(false);
     }
@@ -97,12 +100,12 @@ export const DriversPage: React.FC = () => {
 
   const handleRestoreDrivers = async () => {
     if (!window.smp?.system?.selectFolder || !window.smp?.drivers?.restore) return;
-    const folder = await window.smp.system.selectFolder();
-    if (!folder) return;
-    setRestoring(true);
-    setPageActivity('drivers', { status: 'running' });
-    setUpdateLogs([]);
     try {
+      const folder = await window.smp.system.selectFolder();
+      if (!folder) return;
+      setRestoring(true);
+      setPageActivity('drivers', { status: 'running' });
+      setUpdateLogs([]);
       const res = await window.smp.drivers.restore(folder);
       setPageActivity('drivers', { status: res.success ? 'done' : 'error' });
       if (res.success) {
@@ -111,6 +114,9 @@ export const DriversPage: React.FC = () => {
       } else {
         pushToast('Geri yükleme başarısız', 'error', res.error);
       }
+    } catch (error) {
+      setPageActivity('drivers', { status: 'error' });
+      pushToast('Geri yükleme başarısız', 'error', error instanceof Error ? error.message : String(error));
     } finally {
       setRestoring(false);
     }
@@ -621,7 +627,7 @@ export const DriversPage: React.FC = () => {
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-[#ece7dc] dark:bg-[#14161A] text-[var(--text-secondary)] border-b border-[var(--border-subtle)] dark:border-[#272A30] select-none">
+              <thead className="sticky top-0 bg-[var(--bg-card)] text-[var(--text-secondary)] border-b border-[var(--border-subtle)] dark:border-[#272A30] select-none">
                 <tr>
                   <th
                     onClick={() => handleSort('deviceName')}

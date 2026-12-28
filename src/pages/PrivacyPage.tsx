@@ -277,9 +277,9 @@ export const PrivacyPage: React.FC = () => {
                               }}
                               className="glass-card px-2 py-1 rounded-lg text-[11px] outline-none bg-transparent"
                             >
-                              <option value="automatic" className="bg-slate-900 text-white">Otomatik</option>
-                              <option value="manual" className="bg-slate-900 text-white">Manuel</option>
-                              <option value="disabled" className="bg-slate-900 text-white">Devre Dışı</option>
+                              <option value="automatic" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Otomatik</option>
+                              <option value="manual" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Manuel</option>
+                              <option value="disabled" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Devre Dışı</option>
                             </select>
                           </div>
                         </div>

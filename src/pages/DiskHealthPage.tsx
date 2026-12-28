@@ -1,3 +1,4 @@
+import { version as APP_VERSION } from '../../package.json';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Copy,
@@ -64,7 +65,7 @@ function buildTextReport(
   unit: 'C' | 'F',
   rawMode: 'hex' | 'dec',
   hideSerial: boolean,
-  appVersion = '5.9.2'
+  appVersion = APP_VERSION
 ): string {
   const lines: string[] = [];
   lines.push('----------------------------------------------------------------------------');
@@ -181,7 +182,7 @@ const HoverTip: React.FC<{
       {content && (
         <div
           role="tooltip"
-          className={`pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-150 absolute z-30 bottom-full mb-2 ${alignCls} w-max max-w-[280px] rounded-xl border border-slate-300/60 dark:border-sky-400/30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-3 py-2 text-[11px] leading-relaxed text-slate-800 dark:text-slate-100 shadow-2xl`}
+          className={`pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-150 absolute z-30 bottom-full mb-2 ${alignCls} w-max max-w-[280px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 text-[11px] leading-relaxed text-[var(--text-primary)] shadow-2xl`}
         >
           {content}
         </div>
@@ -215,7 +216,7 @@ const SpecRow: React.FC<{
 
 export const DiskHealthPage: React.FC = () => {
   const { pushToast, releasesReport } = useApp();
-  const appVersion = releasesReport?.currentVersion || '5.9.2';
+  const appVersion = releasesReport?.currentVersion || APP_VERSION;
   const [disks, setDisks] = useState<DiskHealthInfo[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [loading, setLoading] = useState(false);

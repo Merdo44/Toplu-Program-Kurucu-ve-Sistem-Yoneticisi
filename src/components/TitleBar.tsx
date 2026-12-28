@@ -1,3 +1,4 @@
+import { version as APP_VERSION } from '../../package.json';
 import React, { useEffect, useState } from 'react';
 import {
   Layers,
@@ -52,7 +53,7 @@ export const TitleBar: React.FC<{ onOpenPalette?: () => void }> = ({ onOpenPalet
         <div
           className={`w-7 h-7 rounded-lg flex items-center justify-center ${
             isMinimal
-              ? 'bg-slate-900/10 dark:bg-white/[0.08] border border-[var(--border-subtle)] text-slate-800 dark:text-slate-100'
+              ? 'bg-[var(--bg-card-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
               : 'bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 shadow-glow text-white'
           }`}
         >
@@ -69,7 +70,7 @@ export const TitleBar: React.FC<{ onOpenPalette?: () => void }> = ({ onOpenPalet
                 : 'text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20'
             }
           >
-            v{releasesReport?.currentVersion || '5.10.0'}
+            v{releasesReport?.currentVersion || APP_VERSION}
           </span>
           {releasesReport?.hasUpdate && (
             <button

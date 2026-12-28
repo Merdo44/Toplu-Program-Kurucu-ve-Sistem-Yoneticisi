@@ -389,6 +389,10 @@ export async function backupDrivers(
     destDir: targetDir,
     error: res.stderr.trim() || 'Sürücü yedekleme başarısız (Yönetici yetkisi gerekli).',
   });
+  if (parsed.success && !(parsed.count > 0 && parsed.totalBytes > 0)) {
+    parsed.success = false;
+    parsed.error = 'Yedeklenebilir sürücü paketi bulunamadı. Yedek oluşturulmadı.';
+  }
   if (parsed.success) {
     onLog(`✓ ${parsed.count} sürücü paketi başarıyla yedeklendi.`);
   } else {

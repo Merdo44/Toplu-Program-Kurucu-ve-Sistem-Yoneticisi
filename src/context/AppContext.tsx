@@ -1,3 +1,4 @@
+import { compatible, pickUpdate } from '../updateAssets';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import catalogRaw from '../data/catalog.json';
 import { COMPANION_APP_PAIRS } from '../data/presets';
@@ -67,7 +68,7 @@ interface AppContextValue {
   setQueueOpen: (open: boolean) => void;
   isInQueue: (appId: string) => boolean;
   toggleQueueItem: (app: CatalogApp) => void;
-  addManyToQueue: (apps: CatalogApp[]) => void;
+  addManyToQueue: (apps: CatalogApp[], preferences?: Map<string, Partial<Omit<QueueItem, 'app'>>>) => void;
   removeManyFromQueue: (appIds: string[]) => void;
   removeFromQueue: (appId: string) => void;
   clearQueue: () => void;
@@ -131,8 +132,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [itemProgressMap, setItemProgressMap] = useState<Record<string, ItemProgressEntry>>({});
   const [lastBatchSummary, setLastBatchSummary] = useState<BatchSummary | null>(null);
   const [selectedDetailApp, setSelectedDetailApp] = useState<CatalogApp | null>(null);
-  const [pendingDeepCleanApp, setPendingDeepCleanApp] = useState<InstalledProgram | null>(null);
-  const clearPendingDeepCleanApp = useCallback(() => setPendingDeepCleanApp(null), []);
+  const [deepCleanQueue, setDeepCleanQueue] = useState<InstalledProgram[]>([]);
+  const pendingDeepCleanApp = deepCleanQueue[0] ?? null;
+  const clearPendingDeepCleanApp = useCallback(() => {
+    setDeepCleanQueue((prev) => prev.slice(1));
+  }, []);
   const [pendingCompanionPrompt, setPendingCompanionPrompt] = useState<CompanionPromptState | null>(null);
   const dismissCompanionPrompt = useCallback(() => setPendingCompanionPrompt(null), []);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -287,9 +291,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lastReleaseCheckRef.current = Date.now();
         const rep = await window.smp.app.releases();
         setReleasesReport(rep);
-        if (rep.hasUpdate) {
+        const available = pickUpdate(rep.releases.find(r => r.isLatest)?.assets, rep);
+        if (rep.hasUpdate && available) {
           setShowUpdateBanner(true);
-          if (rep.latestVersion && rep.latestVersion !== notifiedVersionRef.current) {
+          if (!notify && rep.latestVersion && rep.latestVersion !== notifiedVersionRef.current) {
             notifiedVersionRef.current = rep.latestVersion;
             pushToast(
               `Yeni sürüm mevcut: v${rep.latestVersion}`,
@@ -301,7 +306,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (rep.error && notify) {
           pushToast('Sürüm kontrolü uyarısı', 'warning', rep.error);
         } else if (notify) {
-          if (rep.hasUpdate) {
+          if (rep.hasUpdate && !available) {
+            pushToast('Yeni sürüm mevcut', 'info', 'Bu sistem için uyumlu paket henüz yayımlanmadı.');
+          } else if (rep.hasUpdate) {
             pushToast(
               'Yeni sürüm mevcut!',
               'success',
@@ -325,14 +332,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!window.smp?.app?.downloadRelease) return;
       const rep = releasesReport;
       const latestRel = rep?.releases.find((r) => r.isLatest);
-      const arch = rep?.currentArch || 'x64';
-      const targetAsset =
-        explicitAsset ||
-        latestRel?.assets.find((a) => a.kind === 'setup' && a.arch === arch) ||
-        latestRel?.assets.find((a) => a.kind === 'portable' && a.arch === arch) ||
-        latestRel?.assets.find((a) => a.kind === 'setup') ||
-        latestRel?.assets.find((a) => a.kind === 'portable');
-      if (!targetAsset) {
+      const targetAsset = explicitAsset ?? pickUpdate(latestRel?.assets, rep);
+      if (!targetAsset || !compatible(targetAsset, rep)) {
         setActivePage('settings');
         pushToast('Uygun kurulum dosyası bulunamadı', 'warning', 'Lütfen sürüm merkezinden manuel seçin.');
         return;
@@ -725,21 +726,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const targetApps = appsSnapshot.filter((a) =>
               succeededNames.has(a.name.toLowerCase().trim())
             );
-            const firstApp = targetApps[0];
-            if (firstApp) {
-              setPendingDeepCleanApp({
-                id: firstApp.id,
-                displayName: firstApp.name,
-                publisher: firstApp.publisher || '',
-                version: '',
-                installLocation: firstApp.exePath || '',
-                uninstallString: '',
-                quietUninstallString: '',
-                estimatedSizeKb: 0,
-                registryKey: `catalog-deep-${firstApp.id}`,
-                exePath: firstApp.exePath || undefined,
-              });
-            }
+            const programs = targetApps.map((app) => ({
+              id: app.id,
+              displayName: app.name,
+              publisher: app.publisher || '',
+              version: '',
+              installLocation: app.exePath || '',
+              uninstallString: '',
+              quietUninstallString: '',
+              estimatedSizeKb: 0,
+              registryKey: `catalog-deep-${app.id}`,
+              exePath: app.exePath || undefined,
+            }));
+            setDeepCleanQueue((prev) => [...prev, ...programs]);
           } else {
             deepCleanRef.current = false;
           }
@@ -871,13 +870,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addManyToQueue = useCallback(
-    (apps: CatalogApp[]) => {
+    (apps: CatalogApp[], preferences?: Map<string, Partial<Omit<QueueItem, 'app'>>>) => {
       setQueue((prev) => {
         const existing = new Set(prev.map((q) => q.app.id));
         const additions: QueueItem[] = [];
         for (const app of apps) {
           if (!existing.has(app.id)) {
-            additions.push({ app, source: getDefaultSourceForApp(app) });
+            const preference = preferences?.get(app.id);
+            additions.push({
+              app,
+              source: preference?.source ?? getDefaultSourceForApp(app),
+              version: preference?.version,
+            });
             existing.add(app.id);
           }
         }

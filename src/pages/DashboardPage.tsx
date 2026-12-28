@@ -46,11 +46,17 @@ const MiniMeterBar: React.FC<{ percent: number; className: string }> = ({ percen
 };
 
 export const DashboardPage: React.FC = () => {
-  const { telemetry, catalog, setActivePage, isAppInstalled, isAppUpgradable, pushToast } = useApp();
+  const { telemetry, refreshTelemetry, catalog, setActivePage, installedStatus, catalogInstalledCount, catalogUpgradableCount, pushToast } = useApp();
   const [defender, setDefender] = useState<DefenderStatus | null>(null);
   const [diskHealth, setDiskHealth] = useState<DiskHealthInfo | null>(null);
   const [sensors, setSensors] = useState<SensorSnapshot | null>(null);
   const [batteryState, setBatteryState] = useState<WirelessBatteryState | null>(null);
+  const [readTimedOut, setReadTimedOut] = useState(!window.smp);
+  useEffect(() => {
+    if (telemetry || readTimedOut) return;
+    const timer = setTimeout(() => setReadTimedOut(true), 12000);
+    return () => clearTimeout(timer);
+  }, [telemetry, readTimedOut]);
   const [busyBattery, setBusyBattery] = useState(false);
 
   useEffect(() => {
@@ -62,7 +68,7 @@ export const DashboardPage: React.FC = () => {
       })
       .catch(() => {});
     const fetchSensors = () => {
-      window.smp?.monitor?.sensors?.().then(setSensors).catch(() => {});
+      window.smp?.monitor?.sensors?.().then(setSensors).catch(() => setSensors(null));
     };
     const fetchBattery = () => {
       window.smp?.battery?.state(false).then(setBatteryState).catch(() => {});
@@ -111,17 +117,16 @@ export const DashboardPage: React.FC = () => {
       } else {
         pushToast('Görev çubuğu pil göstergesi aktif!', 'success', 'Kulaklık/fare pil yüzdeleri artık saat yanında görünür.');
       }
+    } catch (error) {
+      pushToast('Pil göstergesi değiştirilemedi', 'error', String(error));
     } finally {
       setBusyBattery(false);
     }
   };
 
   const disks = Array.isArray(telemetry?.disks) ? telemetry.disks : [];
-  const primaryDisk = disks[0];
-  const installedCount = catalog.filter(isAppInstalled).length;
-  const upgradableCount = catalog.filter(isAppUpgradable).length;
-  const cpuPct = sensors?.cpuUsagePercent ?? telemetry?.cpuUsagePercent ?? 0;
-  const ramPct = sensors?.ramUsedPercent ?? telemetry?.ramUsedPercent ?? 0;
+  const cpuPct = sensors?.cpuUsagePercent ?? telemetry?.cpuUsagePercent;
+  const ramPct = sensors?.ramUsedPercent ?? telemetry?.ramUsedPercent;
   const ramTotalBytes = sensors?.ramTotalBytes ?? telemetry?.ramTotalBytes ?? 0;
   const ramUsedBytes = sensors?.ramUsedBytes ?? telemetry?.ramUsedBytes ?? 0;
   const ramFreeBytes =
@@ -151,13 +156,18 @@ export const DashboardPage: React.FC = () => {
           <p data-keep-minimal="" className="text-xs text-[var(--text-secondary)] mt-1">
             {telemetry
               ? `${telemetry.hostname} · ${telemetry.osName} (Build ${telemetry.osBuild}) · Çalışma süresi: ${formatUptime(telemetry.uptimeSeconds)}`
-              : 'Donanım ve sistem verileri okunuyor...'}
+              : readTimedOut ? 'Sistem bilgilerine erişilemiyor.' : 'Donanım ve sistem verileri okunuyor...'}
+            {!telemetry && readTimedOut && window.smp && (
+              <button className="ml-2 underline" onClick={() => { setReadTimedOut(false); void refreshTelemetry(); }}>
+                Yeniden dene
+              </button>
+            )}
           </p>
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
+        {sensors && <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
           <Activity className="w-3.5 h-3.5 animate-pulse" />
           <span>Canlı İzleme</span>
-        </div>
+        </div>}
       </div>
 
       {/* Live System Monitor Cards (CPU / GPU / RAM) */}
@@ -180,7 +190,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div className="text-right shrink-0">
               <div className="text-xl font-display font-bold text-blue-600 dark:text-blue-400 tabular-nums leading-none">
-                %{Math.round(cpuPct)}
+                {cpuPct == null ? '—' : '%' + Math.round(cpuPct)}
               </div>
               {sensors?.cpuTempC !== null && sensors?.cpuTempC !== undefined && (
                 <div className="text-[10px] text-[var(--text-muted)] mt-0.5 tabular-nums">
@@ -196,7 +206,7 @@ export const DashboardPage: React.FC = () => {
                 {sensors ? `${(sensors.cpuClockMhz / 1000).toFixed(2)} GHz` : telemetry ? `${telemetry.cpuCores} çekirdek` : '—'}
               </span>
             </div>
-            <MiniMeterBar percent={cpuPct} className="bg-gradient-to-r from-blue-500 to-cyan-400" />
+            <MiniMeterBar percent={cpuPct ?? 0} className="bg-gradient-to-r from-blue-500 to-cyan-400" />
           </div>
           {sensors && (
             <div className="space-y-1">
@@ -223,7 +233,7 @@ export const DashboardPage: React.FC = () => {
               <div className="min-w-0">
                 <div className="text-xs font-bold">Ekran Kartı (GPU)</div>
                 <div className="text-[10px] text-[var(--text-muted)] truncate">
-                  {sensors?.gpu?.name || telemetry?.gpuName || 'NVIDIA GPU algılanmadı'}
+                  {sensors?.gpu?.name || telemetry?.gpuName || '—'}
                 </div>
               </div>
             </div>
@@ -244,12 +254,10 @@ export const DashboardPage: React.FC = () => {
               <span className="font-mono font-semibold tabular-nums">
                 {sensors?.gpu
                   ? `${(sensors.gpu.vramUsedMb / 1024).toFixed(1)} / ${(sensors.gpu.vramTotalMb / 1024).toFixed(0)} GB`
-                  : primaryDisk
-                    ? `${primaryDisk.drive} ${formatBytes(primaryDisk.freeBytes)} boş`
-                    : '—'}
+                  : '—'}
               </span>
             </div>
-            <MiniMeterBar percent={sensors?.gpu ? gpuUtil : (primaryDisk?.usedPercent ?? 0)} className="bg-[var(--tone-blue-solid)]" />
+            <MiniMeterBar percent={gpuUtil} className="bg-[var(--tone-blue-solid)]" />
           </div>
           {sensors?.gpu && (
             <div className="space-y-1">
@@ -284,7 +292,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div className="text-right shrink-0">
               <div className="text-xl font-display font-bold text-[var(--tone-blue-fg)] tabular-nums leading-none">
-                %{Math.round(ramPct)}
+                {ramPct == null ? '—' : '%' + Math.round(ramPct)}
               </div>
               {ramSpecLabel && (
                 <div className="text-[10px] text-[var(--text-muted)] mt-0.5 tabular-nums">
@@ -297,10 +305,10 @@ export const DashboardPage: React.FC = () => {
             <div className="flex items-center justify-between text-[11px]">
               <span className="text-[var(--text-secondary)]">Aktif Kullanım</span>
               <span className="font-mono font-semibold tabular-nums">
-                {sensors ? `${Math.round(sensors.ramStandbyBytes / 1048576)} MB Önbellek` : 'Canlı'}
+                {sensors ? `${Math.round(sensors.ramStandbyBytes / 1048576)} MB Önbellek` : '—'}
               </span>
             </div>
-            <MiniMeterBar percent={ramPct} className="bg-[var(--tone-blue-solid)]" />
+            <MiniMeterBar percent={ramPct ?? 0} className="bg-[var(--tone-blue-solid)]" />
           </div>
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px]">
@@ -315,7 +323,7 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Wireless Device Battery Strip (BatteryHub) */}
-      <div className="glass-card rounded-2xl p-4 space-y-3">
+      <div className="glass-card rounded-2xl px-4 py-2.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center shrink-0">
@@ -339,7 +347,7 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              disabled={busyBattery}
+              disabled={busyBattery || !window.smp?.battery}
               onClick={handleToggleTaskbarBattery}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition disabled:opacity-50 ${
                 batteryState?.taskbarRunning || batteryState?.legacyRunning
@@ -414,13 +422,11 @@ export const DashboardPage: React.FC = () => {
               );
             })}
           </div>
-        ) : (
+        ) : batteryState?.installed ? (
           <div className="text-[11px] text-[var(--text-muted)]">
-            {batteryState?.installed
-              ? 'Şu an pil bilgisi okunan aktif kablosuz cihaz algılanmadı.'
-              : 'Kulaklık, fare, klavye ve kontrolcü pil yüzdelerini görev çubuğunda görmek için "Motoru Kur & Göster" butonuna basın.'}
+            Şu an pil bilgisi okunan aktif kablosuz cihaz algılanmadı.
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* Summary Cards */}
@@ -430,7 +436,7 @@ export const DashboardPage: React.FC = () => {
           className="glass-card rounded-2xl p-4 text-left hover:border-blue-500/40"
         >
           <Package className="w-5 h-5 text-blue-400 mb-2.5" />
-          <div className="text-2xl font-display font-bold">{installedCount} / {catalog.length}</div>
+          <div className="text-2xl font-display font-bold">{installedStatus ? catalogInstalledCount : '—'} / {catalog.length}</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">Katalogdan Yüklü</div>
         </button>
 
@@ -439,7 +445,7 @@ export const DashboardPage: React.FC = () => {
           className="glass-card rounded-2xl p-4 text-left hover:border-amber-500/40"
         >
           <ArrowUpCircle className="w-5 h-5 text-amber-400 mb-2.5" />
-          <div className="text-2xl font-display font-bold">{upgradableCount}</div>
+          <div className="text-2xl font-display font-bold">{installedStatus ? catalogUpgradableCount : '—'}</div>
           <div className="text-xs text-[var(--text-muted)] mt-0.5">Bekleyen Güncelleme</div>
         </button>
 
@@ -479,7 +485,7 @@ export const DashboardPage: React.FC = () => {
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
           Hızlı İşlemler
         </h2>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           {[
             { id: 'catalog' as const, title: 'Toplu Kurulum', desc: `${catalog.length} program & preset`, icon: Package, color: 'text-blue-400' },
             { id: 'cleaner' as const, title: 'Disk Temizle', desc: 'Temp & tarayıcı cache', icon: Sparkles, color: 'text-cyan-400' },
@@ -509,12 +515,12 @@ export const DashboardPage: React.FC = () => {
               onClick={() => setActivePage(a.id)}
               className="glass-card rounded-2xl p-3.5 flex items-center gap-3 text-left"
             >
-              <div className={`w-10 h-10 rounded-xl bg-white/5 border border-[var(--border-subtle)] flex items-center justify-center ${a.color}`}>
+              <div className={`w-10 h-10 shrink-0 rounded-xl bg-white/5 border border-[var(--border-subtle)] flex items-center justify-center ${a.color}`}>
                 <a.icon className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold truncate">{a.title}</div>
-                <div className="text-[11px] text-[var(--text-muted)] truncate">{a.desc}</div>
+                <div className="text-sm font-semibold break-words">{a.title}</div>
+                <div className="text-[11px] text-[var(--text-muted)] break-words">{a.desc}</div>
               </div>
             </motion.button>
           ))}

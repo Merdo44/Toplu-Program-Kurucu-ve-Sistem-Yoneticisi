@@ -1,6 +1,6 @@
 {
   "name": "system-manager-pro",
-  "version": "5.10.0",
+  "version": "5.10.19",
   "description": "Modern toplu program kurucu, Revo tarzı derin kaldırıcı, win-forge disk temizleyici ve sistem yöneticisi",
   "main": "dist-electron/main.js",
   "author": "Merdo44",
@@ -15,6 +15,7 @@
     "dist:win": "npm run build && electron-builder --win --x64 --ia32",
     "dist:win32": "npm run build && electron-builder --win --ia32",
     "dist:mac": "npm run build && electron-builder --mac --arm64 --x64",
+    "test": "node scripts/test-release.cjs && node scripts/test-cancellation.cjs && node scripts/test-driver-backup.cjs && node scripts/test-iso-copy.cjs && node scripts/test-ventoy.cjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit"
   },
   "dependencies": {
@@ -63,7 +64,7 @@
     "win": {
       "icon": "assets/icon.ico",
       "artifactName": "SystemManagerPro-${version}-${arch}.${ext}",
-      "requestedExecutionLevel": "requireAdministrator",
+      "requestedExecutionLevel": "asInvoker",
       "target": [
         {
           "target": "nsis",

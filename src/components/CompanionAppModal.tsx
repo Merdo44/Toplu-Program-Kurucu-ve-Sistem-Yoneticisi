@@ -22,7 +22,7 @@ export const CompanionAppModal: React.FC = () => {
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="glass-panel w-full max-w-md rounded-2xl p-5 shadow-2xl border border-[var(--border-strong)] space-y-4"
+            className="glass-panel w-full max-w-md rounded-2xl p-5 smp-dialog shadow-2xl border border-[var(--border-strong)] space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">

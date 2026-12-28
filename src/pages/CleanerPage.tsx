@@ -785,11 +785,11 @@ export const CleanerPage: React.FC = () => {
                   onChange={(e) => setSelectedGame(e.target.value)}
                   className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-medium outline-none focus:border-[var(--sel-border)] bg-transparent"
                 >
-                  <option value="all" className="bg-slate-900 text-white">
+                  <option value="all" className="bg-[var(--bg-card)] text-[var(--text-primary)]">
                     Tüm Oyunlar ({largeCategoryCounts.game})
                   </option>
                   {largeCategoryCounts.games.map(([gn, count]) => (
-                    <option key={gn} value={gn} className="bg-slate-900 text-white">
+                    <option key={gn} value={gn} className="bg-[var(--bg-card)] text-[var(--text-primary)]">
                       {gn} ({count})
                     </option>
                   ))}

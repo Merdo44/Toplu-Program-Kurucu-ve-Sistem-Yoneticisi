@@ -84,7 +84,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
         initial={{ opacity: 0, scale: 0.94, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.16, ease: 'easeOut' }}
-        className="relative z-10 w-full max-w-md glass-panel rounded-2xl border border-[var(--border-strong)] shadow-2xl overflow-hidden"
+        className="relative z-10 w-full max-w-md glass-panel rounded-2xl border border-[var(--border-strong)] smp-dialog shadow-2xl overflow-hidden"
       >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 p-4 pb-3 border-b border-[var(--border-subtle)]">
@@ -145,7 +145,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
                       {deepClean && <Check className="w-3 h-3 stroke-[3]" />}
                     </span>
                     <span className="text-[11px] font-medium leading-snug">
-                      Kaldırma sonrası derin temizlik yap (kalıntı klasör ve kayıt defteri tara &amp; sil)
+                      Kaldırılan her uygulamanın kalıntılarını sırayla tara. Silmeden önce seçimleri göster.
                     </span>
                   </button>
                 </>

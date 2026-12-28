@@ -1,3 +1,4 @@
+import { ConfirmActionModal } from './ConfirmActionModal';
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ExternalLink, Globe, Loader2, Package, Store, Trash2, X } from 'lucide-react';
@@ -18,6 +19,7 @@ export const AppDetailModal: React.FC = () => {
     batchRunning,
   } = useApp();
 
+  const [confirmUninstall, setConfirmUninstall] = useState(false);
   const [versions, setVersions] = useState<string[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
 
@@ -51,6 +53,19 @@ export const AppDetailModal: React.FC = () => {
   const logoSrc = app ? resolveLogoSrc(app) : null;
 
   return (
+    <>
+      <ConfirmActionModal
+        operation={confirmUninstall && app ? 'uninstall' : null}
+        apps={app ? [app] : []}
+        onCancel={() => setConfirmUninstall(false)}
+        onConfirm={(deepClean) => {
+          if (!app || batchRunning) return;
+          const source = queueEntry?.source ?? (app.storeOnly ? 'msstore' : 'winget');
+          setConfirmUninstall(false);
+          setSelectedDetailApp(null);
+          runBatch('uninstall', [{ app, source, version: queueEntry?.version }], deepClean);
+        }}
+      />
     <AnimatePresence>
       {app && (
         <motion.div
@@ -66,10 +81,10 @@ export const AppDetailModal: React.FC = () => {
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
             onClick={(e) => e.stopPropagation()}
-            className="glass-panel w-full max-w-xl rounded-2xl p-6 shadow-2xl border border-[var(--border-strong)] max-h-[85vh] overflow-y-auto"
+            className="glass-panel w-full max-w-xl rounded-2xl p-6 smp-dialog shadow-2xl border border-[var(--border-strong)] max-h-[85vh] overflow-y-auto"
           >
             <div className="flex items-start gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-white/10 dark:bg-slate-800 border border-white/10 p-2.5 flex items-center justify-center shrink-0">
+              <div className="w-16 h-16 rounded-2xl bg-[var(--bg-card-hover)] border border-[var(--border-subtle)] p-2.5 flex items-center justify-center shrink-0">
                 {logoSrc ? (
                   <img src={logoSrc} alt={app.name} className="w-full h-full object-contain" />
                 ) : (
@@ -175,7 +190,7 @@ export const AppDetailModal: React.FC = () => {
                     if (!queueEntry) toggleQueueItem(app);
                     setQueueItemVersion(app.id, e.target.value || undefined);
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-900/60 dark:bg-slate-900/80 border border-[var(--border-subtle)] text-xs outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-xs outline-none focus:border-blue-500"
                 >
                   <option value="">En güncel sürüm (önerilen)</option>
                   {versions.map((v) => (
@@ -202,11 +217,7 @@ export const AppDetailModal: React.FC = () => {
                 {isAppInstalled(app) && (
                   <button
                     disabled={batchRunning}
-                    onClick={() => {
-                      const source = queueEntry?.source ?? (app.storeOnly ? 'msstore' : 'winget');
-                      runBatch('uninstall', [{ app, source, version: queueEntry?.version }]);
-                      setSelectedDetailApp(null);
-                    }}
+                    onClick={() => setConfirmUninstall(true)}
                     className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 flex items-center gap-1.5 disabled:opacity-40 transition"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Bilgisayardan Kaldır
@@ -231,5 +242,6 @@ export const AppDetailModal: React.FC = () => {
         </motion.div>
       )}
     </AnimatePresence>
+    </>
   );
 };

@@ -134,7 +134,7 @@ const api = {
     setRealTime: (enabled: boolean) => ipcRenderer.invoke('defender:setRealTime', enabled),
     setSetting: (setting: 'realTime' | 'ransomware' | 'cloud' | 'samples' | 'pua', enabled: boolean) =>
       ipcRenderer.invoke('defender:setSetting', setting, enabled),
-    openSecurity: (section?: 'home' | 'virus' | 'ransomware' | 'appbrowser') =>
+    openSecurity: (section?: 'home' | 'history' | 'virus' | 'ransomware' | 'appbrowser') =>
       ipcRenderer.invoke('defender:openSecurity', section),
     onLog: (cb: (line: string) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, line: string) => cb(line);
@@ -176,6 +176,8 @@ const api = {
     deleteLeftovers: (items: unknown[]) => ipcRenderer.invoke('uninstaller:deleteLeftovers', items),
   },
   usb: {
+    protectionStatus: () => ipcRenderer.invoke('usb:protectionStatus'),
+    openAutoPlay: () => ipcRenderer.invoke('usb:openAutoPlay'),
     list: () => ipcRenderer.invoke('usb:list'),
     latestVentoy: () => ipcRenderer.invoke('usb:latestVentoy'),
     launchVentoy: () => ipcRenderer.invoke('usb:launchVentoy'),
@@ -199,8 +201,8 @@ const api = {
     listOtherOsIsos: (os: 'win11' | 'win10' | 'win7' | 'winxp' | 'ubuntu' | 'mint') =>
       ipcRenderer.invoke('usb:listOtherOsIsos', os),
     repairDrive: (diskNumber: number) => ipcRenderer.invoke('usb:repairDrive', diskNumber),
-    uninstallVentoy: (diskNumbers: number[], backupAndRestore = true) =>
-      ipcRenderer.invoke('usb:uninstallVentoy', diskNumbers, backupAndRestore),
+    uninstallVentoy: (diskNumbers: number[], backupAndRestore = true, label: string, deviceIds: string[]) =>
+      ipcRenderer.invoke('usb:uninstallVentoy', diskNumbers, backupAndRestore, label, deviceIds),
     downloadWinIso: (opts: unknown) => ipcRenderer.invoke('usb:downloadWinIso', opts),
     downloadDirectIsoUrl: (opts: unknown) => ipcRenderer.invoke('usb:downloadDirectIsoUrl', opts),
     onIsoProgress: (cb: (ev: unknown) => void) => {
@@ -214,8 +216,8 @@ const api = {
     readVentoyConfig: (driveLetter: string) => ipcRenderer.invoke('usb:readVentoyConfig', driveLetter),
     loadVentoyPreset: () => ipcRenderer.invoke('usb:loadVentoyPreset'),
     listUsbIsos: (driveLetter: string) => ipcRenderer.invoke('usb:listUsbIsos', driveLetter),
-    saveVentoyConfig: (driveLetters: string[], cfg: unknown) =>
-      ipcRenderer.invoke('usb:saveVentoyConfig', driveLetters, cfg),
+    saveVentoyConfig: (driveLetters: string[], cfg: unknown, deviceIds: string[]) =>
+      ipcRenderer.invoke('usb:saveVentoyConfig', driveLetters, cfg, deviceIds),
     openVentoyJson: (driveLetter: string) => ipcRenderer.invoke('usb:openVentoyJson', driveLetter),
     pickImage: () => ipcRenderer.invoke('usb:pickImage'),
   },

@@ -574,7 +574,8 @@ export interface ReleaseEntry {
 
 export interface ReleasesReport {
   currentVersion: string;
-  currentArch: 'x64' | 'x86';
+  platform: string;
+  currentArch: 'x64' | 'x86' | 'arm64';
   latestVersion: string;
   hasUpdate: boolean;
   releases: ReleaseEntry[];
@@ -779,6 +780,7 @@ export interface WirelessBatterySettings {
 }
 
 export interface UsbDriveInfo {
+  deviceId?: string;
   diskNumber: number;
   model: string;
   volumeLabel?: string;
@@ -850,6 +852,7 @@ export interface VentoyConfigOptions {
 }
 
 export interface VentoyInstallOptions {
+  deviceIds: string[];
   diskNumbers: number[];
   mode: 'install' | 'update';
   partitionStyle: 'GPT' | 'MBR';
@@ -1078,7 +1081,7 @@ declare global {
           blockedByTamperProtection?: boolean;
           error?: string;
         }>;
-        openSecurity: (section?: 'home' | 'virus' | 'ransomware' | 'appbrowser') =>
+        openSecurity: (section?: 'home' | 'history' | 'virus' | 'ransomware' | 'appbrowser') =>
           Promise<boolean>;
         scan: (
           scanType: 'QuickScan' | 'FullScan' | 'CustomScan',
@@ -1112,12 +1115,16 @@ declare global {
         deleteLeftovers: (items: LeftoverItem[]) => Promise<{ deletedCount: number; freedBytes: number }>;
       };
       usb: {
+        protectionStatus: () => Promise<'controlled-access' | 'not-blocking' | 'unverified'>;
+        openAutoPlay: () => Promise<boolean>;
         list: () => Promise<UsbDriveInfo[]>;
         latestVentoy: () => Promise<VentoyReleaseInfo>;
         launchVentoy: () => Promise<{ success: boolean; version?: string; exePath?: string; error?: string }>;
         installVentoy: (options: VentoyInstallOptions) => Promise<{
           success: boolean;
           succeeded: number[];
+          warnings?: string[];
+          preflight?: 'controlled-access' | 'unverified';
           failed: Array<{ diskNumber: number; error: string }>;
         }>;
         downloadWindowsTool: (osVersion: 'win11' | 'win10') => Promise<{
@@ -1146,8 +1153,11 @@ declare global {
         }>;
         uninstallVentoy: (
           diskNumbers: number[],
-          backupAndRestore?: boolean
+          backupAndRestore: boolean,
+          label: string,
+          deviceIds: string[]
         ) => Promise<{
+          warnings?: string[];
           success: boolean;
           succeeded: number[];
           failed: Array<{ diskNumber: number; error: string }>;
@@ -1181,7 +1191,8 @@ declare global {
         listUsbIsos: (driveLetter: string) => Promise<string[]>;
         saveVentoyConfig: (
           driveLetters: string[],
-          cfg: VentoyConfigOptions
+          cfg: VentoyConfigOptions,
+          deviceIds: string[]
         ) => Promise<{ success: boolean; savedDrives: string[]; error?: string }>;
         openVentoyJson: (driveLetter: string) => Promise<boolean>;
         pickImage: () => Promise<string | null>;

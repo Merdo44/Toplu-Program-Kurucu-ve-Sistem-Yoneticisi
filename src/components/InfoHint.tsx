@@ -35,7 +35,7 @@ export const InfoHint: React.FC<InfoHintProps> = ({
       </span>
       <span
         role="tooltip"
-        className={`pointer-events-none absolute bottom-full mb-2 ${posClass} z-[90] w-64 max-w-[260px] rounded-xl px-3 py-2 text-[11.5px] font-normal leading-relaxed shadow-xl bg-[#25282e] text-[#e6e9ef] border border-white/15 opacity-0 translate-y-1 transition-all duration-150 group-hover/info:opacity-100 group-hover/info:translate-y-0 group-focus-within/info:opacity-100 group-focus-within/info:translate-y-0 whitespace-normal text-left`}
+        className={`pointer-events-none absolute bottom-full mb-2 ${posClass} z-[90] w-64 max-w-[260px] rounded-xl px-3 py-2 text-[11.5px] font-normal leading-relaxed shadow-xl bg-[var(--bg-card-hover)] text-[var(--text-primary)] border border-[var(--border-strong)] opacity-0 translate-y-1 transition-all duration-150 group-hover/info:opacity-100 group-hover/info:translate-y-0 group-focus-within/info:opacity-100 group-focus-within/info:translate-y-0 whitespace-normal text-left`}
       >
         {text}
       </span>

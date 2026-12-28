@@ -19,18 +19,18 @@ import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DashboardPage } from './pages/DashboardPage';
 import { CatalogPage } from './pages/CatalogPage';
-import { DeepUninstallerPage } from './pages/DeepUninstallerPage';
-import { CleanerPage } from './pages/CleanerPage';
-import { DiskHealthPage } from './pages/DiskHealthPage';
-import { MonitorPage } from './pages/MonitorPage';
-import { OptimizerPage } from './pages/OptimizerPage';
-import { NetworkPage } from './pages/NetworkPage';
-import { SecurityPage } from './pages/SecurityPage';
-import { PrivacyPage } from './pages/PrivacyPage';
-import { DriversPage } from './pages/DriversPage';
-import { StartupPage } from './pages/StartupPage';
-import { ToolkitPage } from './pages/ToolkitPage';
-import { SettingsPage } from './pages/SettingsPage';
+const DeepUninstallerPage = React.lazy(() => import('./pages/DeepUninstallerPage').then(m => ({ default: m.DeepUninstallerPage })));
+const CleanerPage = React.lazy(() => import('./pages/CleanerPage').then(m => ({ default: m.CleanerPage })));
+const DiskHealthPage = React.lazy(() => import('./pages/DiskHealthPage').then(m => ({ default: m.DiskHealthPage })));
+const MonitorPage = React.lazy(() => import('./pages/MonitorPage').then(m => ({ default: m.MonitorPage })));
+const OptimizerPage = React.lazy(() => import('./pages/OptimizerPage').then(m => ({ default: m.OptimizerPage })));
+const NetworkPage = React.lazy(() => import('./pages/NetworkPage').then(m => ({ default: m.NetworkPage })));
+const SecurityPage = React.lazy(() => import('./pages/SecurityPage').then(m => ({ default: m.SecurityPage })));
+const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
+const DriversPage = React.lazy(() => import('./pages/DriversPage').then(m => ({ default: m.DriversPage })));
+const StartupPage = React.lazy(() => import('./pages/StartupPage').then(m => ({ default: m.StartupPage })));
+const ToolkitPage = React.lazy(() => import('./pages/ToolkitPage').then(m => ({ default: m.ToolkitPage })));
+const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
 
 const Shell: React.FC = () => {
   const {
@@ -183,7 +183,9 @@ const Shell: React.FC = () => {
               >
                 <AdminRequiredBanner />
                 <ErrorBoundary resetKey={activePage}>
-                  {renderPage()}
+                  <React.Suspense fallback={<div role="status" className="p-4">Yükleniyor…</div>}>
+                    {renderPage()}
+                  </React.Suspense>
                 </ErrorBoundary>
               </motion.div>
             )}
@@ -200,6 +202,7 @@ const Shell: React.FC = () => {
       <AdminPromptModal />
       <BatchSummaryModal />
       <DeepUninstallWizardModal
+        key={pendingDeepCleanApp?.id}
         program={pendingDeepCleanApp}
         initialStep={2}
         onClose={clearPendingDeepCleanApp}
@@ -212,16 +215,16 @@ const Shell: React.FC = () => {
             initial={{ opacity: 0, y: 12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            className="fixed bottom-[96px] left-2.5 z-50 w-[300px] glass-card rounded-2xl border border-emerald-500/40 bg-[var(--bg-panel)] p-3.5 shadow-2xl space-y-2.5"
+            className="fixed bottom-[96px] left-2.5 z-50 w-[328px] max-w-[calc(100vw-20px)] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-4 shadow-2xl space-y-3"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-emerald-600 dark:text-emerald-300 flex items-center gap-1.5">
+                <div className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
                   <Download className="w-3.5 h-3.5 shrink-0" />
-                  Yeni Sürüm Mevcut: v{releasesReport.latestVersion}
+                  Yeni sürüm hazır · v{releasesReport.latestVersion}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Uygulama içinden doğrudan üzerine güncellenir.
+                  Mevcut sürüm · v{releasesReport.currentVersion}
                 </div>
               </div>
               <button
@@ -253,12 +256,12 @@ const Shell: React.FC = () => {
                           : `%${updateDownloadProgress.percent}`}
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-[var(--border-strong)] overflow-hidden">
                     <div
                       className={`h-full transition-all ${
                         updateDownloadProgress.status === 'paused'
                           ? 'bg-amber-400'
-                          : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                          : 'bg-emerald-500'
                       }`}
                       style={{
                         width: `${updateDownloadProgress.status === 'launching' ? 100 : updateDownloadProgress.percent}%`,
@@ -295,7 +298,7 @@ const Shell: React.FC = () => {
                 {updateDownloadProgress.status === 'paused' ? (
                   <button
                     onClick={() => resumeUpdateDownload()}
-                    className="flex-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] hover:bg-[var(--btn-primary-hover)] min-h-9 text-xs font-semibold flex items-center justify-center gap-1.5"
                   >
                     <Play className="w-3.5 h-3.5" />
                     Devam Et
@@ -322,7 +325,7 @@ const Shell: React.FC = () => {
                 <button
                   onClick={() => startInAppUpdate()}
                   disabled={downloadingUpdate}
-                  className="flex-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] hover:bg-[var(--btn-primary-hover)] min-h-9 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   {downloadingUpdate ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />

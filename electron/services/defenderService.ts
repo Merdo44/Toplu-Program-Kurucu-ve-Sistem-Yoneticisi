@@ -285,13 +285,14 @@ export async function setRealTimeProtection(
   return setDefenderSetting('realTime', enabled);
 }
 
-export type WindowsSecuritySection = 'home' | 'virus' | 'ransomware' | 'appbrowser';
+export type WindowsSecuritySection = 'home' | 'history' | 'virus' | 'ransomware' | 'appbrowser';
 
 export async function openWindowsSecurity(
   section: WindowsSecuritySection = 'home'
 ): Promise<boolean> {
   const uriMap: Record<WindowsSecuritySection, string> = {
     home: 'windowsdefender:',
+    history: 'windowsdefender://history',
     virus: 'windowsdefender://threatsettings',
     ransomware: 'windowsdefender://ransomwareprotection',
     appbrowser: 'windowsdefender://appbrowser',

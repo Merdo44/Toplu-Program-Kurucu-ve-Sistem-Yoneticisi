@@ -58,7 +58,7 @@ export const AdminPromptModal: React.FC = () => {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="w-full max-w-md glass-card rounded-2xl border border-amber-500/30 p-6 shadow-2xl space-y-5"
+            className="w-full max-w-md glass-card rounded-2xl border border-amber-500/30 p-6 smp-dialog shadow-2xl space-y-5"
           >
             <div className="flex items-start gap-3.5">
               <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">

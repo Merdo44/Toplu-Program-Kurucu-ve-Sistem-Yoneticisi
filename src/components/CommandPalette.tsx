@@ -203,7 +203,7 @@ export const CommandPalette: React.FC<{
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm flex items-start justify-center pt-[14vh] px-4"
+          className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: -10 }}
@@ -211,7 +211,7 @@ export const CommandPalette: React.FC<{
             exit={{ opacity: 0, scale: 0.96, y: -10 }}
             transition={{ duration: 0.14 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl glass-card rounded-2xl border border-[var(--border-strong)] shadow-2xl overflow-hidden bg-[var(--bg-panel)]"
+            className="w-full max-w-xl glass-card rounded-2xl border border-[var(--border-strong)] smp-dialog shadow-2xl max-h-[90dvh] overflow-y-auto bg-[var(--bg-panel)]"
           >
             <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-subtle)]">
               <Search className="w-4 h-4 text-blue-400 shrink-0" />

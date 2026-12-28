@@ -236,6 +236,7 @@ function classifyWingetExitCode(
 
 let activeBatchProcess: ChildProcess | null = null;
 let batchCancelled = false;
+let activeBatchDownload: AbortController | null = null;
 
 interface DesktopShortcutSnapshotEntry {
   originalPath: string;
@@ -1049,6 +1050,7 @@ export async function getAppVersions(wingetId: string): Promise<string[]> {
 
 export function cancelBatchOperation(): void {
   batchCancelled = true;
+  activeBatchDownload?.abort();
   if (activeBatchProcess) {
     try {
       activeBatchProcess.kill('SIGTERM');
@@ -1176,23 +1178,25 @@ export async function runBatchOperation(
     lineTr: startLine,
   });
 
+  const finishCancelled = (i: number) => {
+    const cancelLine = 'İşlem kullanıcı tarafından iptal edildi.';
+    onProgress({
+      operation,
+      status: 'cancelled',
+      currentIndex: i,
+      total,
+      percent: Math.round((i / Math.max(total, 1)) * 100),
+      line: cancelLine,
+      lineTr: cancelLine,
+      succeeded,
+      warnings,
+      failed,
+    });
+    return { succeeded, warnings, failed, cancelled: true };
+  };
+
   for (let i = 0; i < total; i++) {
-    if (batchCancelled) {
-      const cancelLine = 'İşlem kullanıcı tarafından iptal edildi.';
-      onProgress({
-        operation,
-        status: 'cancelled',
-        currentIndex: i,
-        total,
-        percent: Math.round((i / Math.max(total, 1)) * 100),
-        line: cancelLine,
-        lineTr: cancelLine,
-        succeeded,
-        warnings,
-        failed,
-      });
-      return { succeeded, warnings, failed, cancelled: true };
-    }
+    if (batchCancelled) return finishCancelled(i);
 
     const item = items[i];
     const targetId = item.source === 'msstore' && item.storeId ? item.storeId : item.normalId || item.wingetId;
@@ -1217,7 +1221,9 @@ export async function runBatchOperation(
         lineTr: itemStartLine,
       });
 
+      let downloadedFile: string | undefined;
       try {
+        if (batchCancelled) return finishCancelled(i);
         if (operation === 'uninstall') {
           const matchName = (item.registryName || item.name).replace(/'/g, "''");
           const unRes = await runPowerShell(
@@ -1237,6 +1243,7 @@ export async function runBatchOperation(
             `,
             { timeoutMs: 120000 }
           );
+          if (batchCancelled) return finishCancelled(i);
           if (unRes.stdout.includes('OK')) {
             succeeded.push(item.name);
             onProgress({
@@ -1291,21 +1298,26 @@ export async function runBatchOperation(
           lineTr: `${safeFile} indiriliyor...`,
         });
 
+        if (batchCancelled) return finishCancelled(i);
+        activeBatchDownload = new AbortController();
         const res = await fetch(item.downloadUrl, {
+          signal: activeBatchDownload.signal,
           redirect: 'follow',
           headers: { 'User-Agent': 'System-Manager-Pro' },
         });
+        if (batchCancelled) return finishCancelled(i);
         if (!res.ok || !res.body) {
           throw new Error(`HTTP ${res.status}`);
         }
         const totalBytes = Number(res.headers.get('content-length')) || 0;
         const reader = res.body.getReader();
         const out = fs.createWriteStream(installerPath);
+        downloadedFile = installerPath;
         let received = 0;
         try {
           while (true) {
             const { done, value } = await reader.read();
-            if (done) break;
+            if (done || batchCancelled) break;
             if (value && value.byteLength > 0) {
               out.write(Buffer.from(value));
               received += value.byteLength;
@@ -1334,6 +1346,7 @@ export async function runBatchOperation(
           });
         }
 
+        if (batchCancelled) return finishCancelled(i);
         onProgress({
           operation,
           status: 'item-log',
@@ -1348,12 +1361,13 @@ export async function runBatchOperation(
           lineTr: `${item.name} kuruluyor...`,
         });
 
+        if (batchCancelled) return finishCancelled(i);
         const escPath = installerPath.replace(/'/g, "''");
         const instRes = await runPowerShell(
           `$p = Start-Process -FilePath '${escPath}' -ArgumentList '/VERYSILENT','/NORESTART','/S' -Wait -PassThru; Write-Output "CODE:$($p.ExitCode)"`,
           { timeoutMs: 180000 }
         );
-        try { fs.unlinkSync(installerPath); } catch {}
+        if (batchCancelled) return finishCancelled(i);
         if (/CODE:0/.test(instRes.stdout)) {
           succeeded.push(item.name);
           onProgress({
@@ -1373,6 +1387,7 @@ export async function runBatchOperation(
           throw new Error(instRes.stdout.trim() || 'Kurulum başlatılamadı.');
         }
       } catch (err) {
+        if (batchCancelled) return finishCancelled(i);
         const reason = (err as Error).message || 'GitHub kurulumu başarısız.';
         failed.push({ name: item.name, reason });
         onProgress({
@@ -1388,6 +1403,11 @@ export async function runBatchOperation(
           line: `Hata: ${reason}`,
           lineTr: `Hata: ${reason}`,
         });
+      } finally {
+        activeBatchDownload = null;
+        if (downloadedFile) {
+          try { fs.unlinkSync(downloadedFile); } catch {}
+        }
       }
       continue;
     }
@@ -1531,6 +1551,10 @@ export async function runBatchOperation(
     const iconPositions =
       operation === 'upgrade' ? await snapshotDesktopIconPositions() : [];
 
+    if (batchCancelled) {
+      cleanupShortcutSnapshot(shortcutSnapshot);
+      return finishCancelled(i);
+    }
     let itemPercent = 2;
     let itemState: BatchItemState = 'pending';
     let lastMeaningfulLine = '';
@@ -2052,6 +2076,10 @@ export async function runBatchOperation(
         lineTr: retryMsg,
       });
       await new Promise((r) => setTimeout(r, 2000));
+      if (batchCancelled) {
+        cleanupShortcutSnapshot(shortcutSnapshot);
+        return finishCancelled(i);
+      }
       lastMeaningfulLine = '';
       itemPercent = 15;
       itemState = 'downloading';
@@ -2096,7 +2124,7 @@ export async function runBatchOperation(
       classification = classifyWingetExitCode(res.code, lastMeaningfulLine);
       if (batchCancelled) {
         cleanupShortcutSnapshot(shortcutSnapshot);
-        break;
+        return finishCancelled(i);
       }
       if (!classification.pushToSucceeded && classification.signedCode === -2147012894) {
         classification.reason =

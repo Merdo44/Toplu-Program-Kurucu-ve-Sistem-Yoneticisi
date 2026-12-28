@@ -42,7 +42,7 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
       }`}
     >
       <div className="flex items-start gap-3">
-        <div className="w-11 h-11 rounded-xl shrink-0 bg-white/10 dark:bg-slate-800/80 border border-white/10 flex items-center justify-center overflow-hidden p-1.5">
+        <div className="w-11 h-11 rounded-xl shrink-0 bg-[var(--bg-card-hover)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden p-1.5">
           {logoSrc ? (
             <img
               src={logoSrc}

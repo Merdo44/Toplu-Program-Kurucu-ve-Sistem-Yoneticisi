@@ -250,7 +250,7 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
 
     return (
       <div
-        className={`shrink-0 bg-white/10 dark:bg-slate-800/80 border border-white/10 flex items-center justify-center overflow-hidden ${sizeBox} ${imgPad} ${className}`}
+        className={`shrink-0 bg-[var(--bg-card-hover)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden ${sizeBox} ${imgPad} ${className}`}
       >
         <img
           src={imgSrc}

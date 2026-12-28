@@ -7,6 +7,7 @@ import { escapePsString, parsePsJson, runPowerShell } from './psRunner';
 
 export interface UsbDriveInfo {
   diskNumber: number;
+  deviceId?: string;
   model: string;
   volumeLabel?: string;
   sizeBytes: number;
@@ -82,7 +83,9 @@ export function isUsbOperationActive(): boolean {
 async function applyUsbVolumeLabel(
   driveLetter: string,
   desiredLabel: string,
-  fileSystem: string
+  fileSystem: string,
+  diskNumber: number,
+  deviceId: string
 ): Promise<boolean> {
   const cleanLetter = driveLetter.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1);
   if (!cleanLetter) return false;
@@ -98,22 +101,25 @@ async function applyUsbVolumeLabel(
     if (attempt > 0) await new Promise((r) => setTimeout(r, 500));
     const res = await runPowerShell(
       `
-      $ErrorActionPreference = 'SilentlyContinue'
-      $vol = Get-Volume -DriveLetter '${cleanLetter}' -ErrorAction SilentlyContinue
-      if ($vol -and $vol.FileSystemLabel -ceq '${escapedLabel}') { Write-Output 'OK'; exit 0 }
-      try { Set-Volume -DriveLetter '${cleanLetter}' -NewFileSystemLabel '${escapedLabel}' -ErrorAction Stop } catch {}
-      $vol = Get-Volume -DriveLetter '${cleanLetter}' -ErrorAction SilentlyContinue
-      if ($vol -and $vol.FileSystemLabel -ceq '${escapedLabel}') { Write-Output 'OK'; exit 0 }
-      try { [System.IO.DriveInfo]::new('${cleanLetter}').VolumeLabel = '${escapedLabel}' } catch {}
-      $vol = Get-Volume -DriveLetter '${cleanLetter}' -ErrorAction SilentlyContinue
-      if ($vol -and $vol.FileSystemLabel -ceq '${escapedLabel}') { Write-Output 'OK'; exit 0 }
-      try { & "$env:SystemRoot\\System32\\label.exe" '${cleanLetter}:' '${escapedLabel}' 2>$null | Out-Null } catch {}
-      $vol = Get-Volume -DriveLetter '${cleanLetter}' -ErrorAction SilentlyContinue
-      if ($vol -and $vol.FileSystemLabel -ceq '${escapedLabel}') { Write-Output 'OK' }
+      $ErrorActionPreference = 'Stop'
+      $part = Get-Partition -DriveLetter '${cleanLetter}'
+      $disk = Get-Disk -Number $part.DiskNumber
+      if ($disk.BusType -ne 'USB' -or $disk.Number -ne ${diskNumber} -or $disk.UniqueId -ne '${escapePsString(deviceId)}' -or $part.PartitionNumber -ne 1) { exit 1 }
+      $vol = Get-Volume -Partition $part
+      if ($vol.FileSystemLabel -cne '${escapedLabel}') {
+        Set-Volume -InputObject $vol -NewFileSystemLabel '${escapedLabel}'
+      }
+      if ([IO.DriveInfo]::new('${cleanLetter}').VolumeLabel -ceq '${escapedLabel}') {
+        Write-Output 'OK'
+        try {
+          Add-Type -Namespace Smp -Name UsbShell -MemberDefinition '[System.Runtime.InteropServices.DllImport("shell32.dll", ExactSpelling=true, CharSet=System.Runtime.InteropServices.CharSet.Unicode)] public static extern void SHChangeNotify(int id, uint flags, string path, System.IntPtr extra);'
+          [Smp.UsbShell]::SHChangeNotify(0x2000, 5, '${cleanLetter}:\\', [IntPtr]::Zero)
+        } catch {}
+      }
       `,
       { timeoutMs: 10000 }
     );
-    if (res.stdout.includes('OK')) return true;
+    if (res.stdout.trim() === 'OK') return safeLabel === desiredLabel;
   }
   return false;
 }
@@ -227,7 +233,7 @@ function findVentoyExe(dir: string): string | null {
 export async function listUsbDrives(): Promise<UsbDriveInfo[]> {
   const script = `
     $ErrorActionPreference = 'SilentlyContinue'
-    $disks = @(Get-Disk | Where-Object { $_.BusType -eq 'USB' })
+    $disks = @(Get-Disk | Where-Object { $_.BusType -eq 'USB' -and !$_.IsSystem -and !$_.IsBoot })
     $out = @()
     foreach ($d in $disks) {
       $parts = @(Get-Partition -DiskNumber $d.Number)
@@ -280,6 +286,7 @@ export async function listUsbDrives(): Promise<UsbDriveInfo[]> {
       }
       $out += [PSCustomObject]@{
         diskNumber = [int]$d.Number
+        deviceId = [string]$d.UniqueId
         model = [string]$d.FriendlyName
         volumeLabel = [string]$volLabel
         sizeBytes = [int64]$d.Size
@@ -498,15 +505,18 @@ export async function copyIsoToUsb(
   activeUsbOpCount++;
 
   let paused = false;
-  let readStream: fs.ReadStream | null = null;
-  let writeStream: fs.WriteStream | null = null;
+  let created = false;
+  let wake: (() => void) | undefined;
+  const waitForResume = async () => {
+    while (paused && !ctrl.signal.aborted) {
+      await new Promise<void>(resolve => { wake = resolve; });
+    }
+    if (ctrl.signal.aborted) throw new Error('ABORTED_BY_USER');
+  };
   const copyCtrl = {
     pause: () => {
-      if (paused || !readStream || ctrl.signal.aborted) return false;
+      if (paused || ctrl.signal.aborted) return false;
       paused = true;
-      try {
-        readStream.pause();
-      } catch {}
       const pct = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
       const stats = track(copiedBytes);
       onProgress({
@@ -523,7 +533,7 @@ export async function copyIsoToUsb(
       return true;
     },
     resume: () => {
-      if (!paused || !readStream || ctrl.signal.aborted) return false;
+      if (!paused || ctrl.signal.aborted) return false;
       paused = false;
       const pct = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
       onProgress({
@@ -535,9 +545,8 @@ export async function copyIsoToUsb(
         phase: 'usb-write',
         targetLabel: cleanLetter,
       });
-      try {
-        readStream.resume();
-      } catch {}
+      wake?.();
+      wake = undefined;
       return true;
     },
     isPaused: () => paused,
@@ -546,58 +555,42 @@ export async function copyIsoToUsb(
 
   try {
     onProgress({ fileName, percent: 0, copiedBytes: 0, totalBytes, status: 'copying', phase: 'usb-write', targetLabel: cleanLetter, elapsedSeconds: 0 });
-    await new Promise<void>((resolve, reject) => {
-      const read = fs.createReadStream(isoPath, { highWaterMark: CHUNK_SIZE });
-      const write = fs.createWriteStream(destPath);
-      readStream = read;
-      writeStream = write;
-      const onAbort = () => {
-        paused = false;
-        read.destroy(new Error('ABORTED_BY_USER'));
-        write.destroy();
-      };
-      ctrl.signal.addEventListener('abort', onAbort, { once: true });
-      read.on('data', (chunk) => {
-        if (paused) return;
+    // Exclusive creation keeps an existing ISO intact, including on cancellation.
+    const output = await fs.promises.open(destPath, 'wx');
+    created = true;
+    try {
+      for await (const chunk of fs.createReadStream(isoPath, { highWaterMark: CHUNK_SIZE })) {
+        await waitForResume();
+        await output.writeFile(chunk);
         copiedBytes += chunk.length;
         const now = Date.now();
         if (now - lastEmit >= 180) {
           lastEmit = now;
-          const pct = totalBytes > 0 ? Math.min(99, Math.round((copiedBytes / totalBytes) * 100)) : 0;
-          const stats = track(copiedBytes);
-          onProgress({ fileName, percent: pct, copiedBytes, totalBytes, status: 'copying', phase: 'usb-write', targetLabel: cleanLetter, ...stats });
+          const pct = totalBytes > 0 ? Math.min(99, Math.round(copiedBytes / totalBytes * 100)) : 0;
+          onProgress({ fileName, percent: pct, copiedBytes, totalBytes, status: 'copying',
+            phase: 'usb-write', targetLabel: cleanLetter, ...track(copiedBytes) });
         }
-      });
-      read.on('error', reject);
-      write.on('error', reject);
-      write.on('finish', () => {
-        ctrl.signal.removeEventListener('abort', onAbort);
-        resolve();
-      });
-      read.pipe(write);
-    });
+      }
+      await waitForResume();
+      if (copiedBytes !== totalBytes) throw new Error('Kaynak dosya boyutu değişti.');
+      await output.sync();
+    } finally {
+      await output.close();
+    }
+    await waitForResume();
+    created = false;
     const stats = track(totalBytes);
     onProgress({ fileName, percent: 100, copiedBytes: totalBytes, totalBytes, status: 'done', phase: 'usb-write', targetLabel: cleanLetter, ...stats });
     return { success: true, destPath };
   } catch (err) {
+    if (created) await safeUnlinkWithRetry(destPath);
     if (ctrl.signal.aborted || (err as Error).message === 'ABORTED_BY_USER') {
-      if (writeStream) {
-        await new Promise<void>((resolve) => {
-          const ws = writeStream as fs.WriteStream;
-          if (ws.closed || ws.destroyed) return resolve();
-          const t = setTimeout(() => resolve(), 1200);
-          ws.once('close', () => {
-            clearTimeout(t);
-            resolve();
-          });
-          try { ws.destroy(); } catch { clearTimeout(t); resolve(); }
-        });
-      }
-      await safeUnlinkWithRetry(destPath);
       onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'cancelled', phase: 'usb-write', targetLabel: cleanLetter });
       return { success: false, cancelled: true, error: 'Kopyalama kullanıcı tarafından durduruldu.' };
     }
-    const msg = (err as Error).message || 'ISO kopyalama başarısız.';
+    const msg = (err as NodeJS.ErrnoException).code === 'EEXIST'
+      ? 'Hedefte aynı adlı dosya var. Mevcut dosya korundu.'
+      : (err as Error).message || 'ISO kopyalama başarısız.';
     onProgress({ fileName, percent: 0, copiedBytes, totalBytes, status: 'error', phase: 'usb-write', targetLabel: cleanLetter, error: msg });
     return { success: false, error: msg };
   } finally {
@@ -645,6 +638,7 @@ export async function openMicrosoftMct(
 }
 
 export interface VentoyInstallOptions {
+  deviceIds: string[];
   diskNumbers: number[];
   mode: 'install' | 'update';
   partitionStyle: 'GPT' | 'MBR';
@@ -744,13 +738,19 @@ async function measureUsbUsedBytes(
   const ps = `
     $ErrorActionPreference = 'SilentlyContinue'
     $root = '${escapePsString(clean)}\\'
-    $items = @(Get-ChildItem -LiteralPath $root -Force -Recurse -File | Where-Object { $_.FullName -notmatch '${excludePattern}' })
+    $ErrorActionPreference = 'Stop'
+    $items = @(Get-ChildItem -LiteralPath $root -Force | Where-Object { $_.FullName -notmatch '${excludePattern}' } | ForEach-Object {
+      if ($_.PSIsContainer) { Get-ChildItem -LiteralPath $_.FullName -Force -Recurse -File } else { $_ }
+    })
     $sum = [int64]0
     foreach ($it in $items) { $sum += [int64]$it.Length }
     [PSCustomObject]@{ bytes = $sum; fileCount = [int]$items.Count } | ConvertTo-Json -Compress
   `;
   const res = await runPowerShell(ps, { timeoutMs: 30000 });
   const parsed = parsePsJson<{ bytes?: number; fileCount?: number } | null>(res.stdout, null);
+  if (res.code !== 0 || !parsed || !Number.isSafeInteger(parsed.fileCount) || !Number.isFinite(parsed.bytes)) {
+    throw new Error('USB dosyaları sayılamadı. Yedek doğrulanmadan işlem durduruldu.');
+  }
   return {
     bytes: Math.max(0, Number(parsed?.bytes) || 0),
     fileCount: Math.max(0, Number(parsed?.fileCount) || 0),
@@ -793,14 +793,52 @@ function runRobocopy(
   });
 }
 
+async function readUsbProtectionPolicy(): Promise<string> {
+  const protection = await runPowerShell(
+    `if (Get-Command Get-MpPreference -ErrorAction SilentlyContinue) {
+       try { [int](Get-MpPreference -ErrorAction Stop).EnableControlledFolderAccess }
+       catch { 'unknown' }
+     } else { 'unavailable' }`,
+    { timeoutMs: 10000 }
+  );
+  const policy = protection.stdout.trim();
+  return policy;
+}
+
+export async function usbProtectionStatus() {
+  const policy = await readUsbProtectionPolicy();
+  if (policy === '1' || policy === '3') return 'controlled-access';
+  return ['0', '2', '4'].includes(policy) ? 'not-blocking' : 'unverified';
+}
+
+// Event 1127 is historical evidence for a disk number, not a stable device identifier.
+async function recentVentoyBlocks(): Promise<Array<{disk: number; date: string}>> {
+  try {
+    const res = await runPowerShell(String.raw`$events = Get-WinEvent -FilterHashtable @{ LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1127; StartTime=(Get-Date).AddDays(-14) } -MaxEvents 128 -ErrorAction SilentlyContinue
+$rows = foreach ($event in $events) {
+  $data = @{}
+  foreach ($field in ([xml]$event.ToXml()).Event.EventData.Data) { $data[$field.Name] = $field.'#text' }
+  if ($data['Process Name'] -match '\\Ventoy2Disk\.exe$' -and $data['Path'] -match '^\\Device\\Harddisk(\d+)\\DR\d+$') {
+    [PSCustomObject]@{ disk=[int]$Matches[1]; date=$event.TimeCreated.ToString('dd.MM.yyyy HH:mm') }
+  }
+}
+ConvertTo-Json -InputObject @($rows) -Compress`, { timeoutMs: 5000 });
+    const rows = parsePsJson<Array<{disk: number; date: string}>>(res.stdout, []);
+    return Array.isArray(rows) ? rows.filter(row => Number.isInteger(row?.disk) && /^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}$/.test(row.date)) : [];
+  } catch { return []; }
+}
+
 export async function installVentoyToDrives(
   options: VentoyInstallOptions,
   onProgress: (ev: { percent: number; status: string }) => void
 ): Promise<{
   success: boolean;
   succeeded: number[];
+  warnings?: string[];
+  preflight?: 'controlled-access' | 'unverified';
   failed: Array<{ diskNumber: number; error: string }>;
 }> {
+  const warnings: string[] = [];
   const succeeded: number[] = [];
   const failed: Array<{ diskNumber: number; error: string }> = [];
 
@@ -814,6 +852,23 @@ export async function installVentoyToDrives(
   // Safety check: ONLY allow live USB bus drives!
   const usbDrives = await listUsbDrives();
   const validUsbSet = new Set(usbDrives.map((d) => d.diskNumber));
+
+  // Check before detaching a volume or launching the installer. Even a failed
+  // install can remove the partition table before Windows rejects a raw write.
+  const preflight = await usbProtectionStatus();
+  // CFA state alone cannot predict an individual write decision. Windows retains
+  // enforcement. Only the backed-up install flow can proceed under active CFA.
+  const backedInstall = options.mode === 'install' && options.backupAndRestore === true;
+  if (preflight === 'unverified' || (preflight === 'controlled-access' && !backedInstall)) {
+    const blocks = preflight === 'controlled-access' ? await recentVentoyBlocks() : [];
+    return { success: false, succeeded, preflight, failed: options.diskNumbers.map(diskNumber => {
+      const previous = blocks.find(row => row.disk === diskNumber);
+      const error = preflight === 'unverified' ? 'Disk yazma koruması doğrulanamadı. USB değiştirilmedi.'
+        : previous ? previous.date + ' tarihinde Windows bu disk numarasında Ventoy2Disk.exe yazmasını engelledi (1127). Disk numarası başka bir belleğe ait olabilir.'
+        : 'Bu disk numarası için son kayıtlarda Ventoy engeli doğrulanamadı. Yazma izni belirsiz.';
+      return { diskNumber, error };
+    }) };
+  }
 
   const dl = await ensureVentoyDownloaded((ev) =>
     onProgress({ percent: Math.round(ev.percent * 0.25), status: ev.status })
@@ -834,44 +889,8 @@ export async function installVentoyToDrives(
 
   const totalDrives = options.diskNumbers.length;
 
-  // Best-effort temporary Defender process exclusion, real-time pause, and ShellHWDetection pause (prevents Windows Format/Parameter popups; always restored in finally)
-  let defenderWasPaused = false;
-  let exclusionAdded = false;
-  let shwWasStopped = false;
-  try {
-    const defRes = await runPowerShell(
-      `
-      $ErrorActionPreference = 'SilentlyContinue'
-      $st = Get-MpComputerStatus
-      $wasOn = [bool]$st.RealTimeProtectionEnabled
-      $tamper = [bool]$st.IsTamperProtected
-      Add-MpPreference -ExclusionProcess 'Ventoy2Disk.exe' -ErrorAction SilentlyContinue
-      $excl = '1'
-      $paused = '0'
-      if ($wasOn -and -not $tamper) {
-        Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 300
-        $after = Get-MpComputerStatus
-        if (-not $after.RealTimeProtectionEnabled) { $paused = '1' }
-      }
-      $shwStopped = '0'
-      $shw = Get-Service -Name 'ShellHWDetection' -ErrorAction SilentlyContinue
-      if ($shw -and $shw.Status -eq 'Running') {
-        Stop-Service -Name 'ShellHWDetection' -Force -ErrorAction SilentlyContinue
-        $shwStopped = '1'
-      }
-      Write-Output "EXCL:$excl PAUSED:$paused SHW:$shwStopped"
-      `,
-      { timeoutMs: 15000 }
-    );
-    exclusionAdded = defRes.stdout.includes('EXCL:1');
-    defenderWasPaused = defRes.stdout.includes('PAUSED:1');
-    shwWasStopped = defRes.stdout.includes('SHW:1');
-  } catch {}
-
-  try {
     for (let i = 0; i < totalDrives; i++) {
-    const diskNum = Math.floor(Number(options.diskNumbers[i]));
+    const diskNum = options.diskNumbers[i];
     if (!validUsbSet.has(diskNum)) {
       failed.push({ diskNumber: diskNum, error: `Disk #${diskNum} bir USB bellek değil (güvenlik engeli).` });
       continue;
@@ -885,12 +904,20 @@ export async function installVentoyToDrives(
     }
 
     const driveInfo = usbDrives.find((d) => d.diskNumber === diskNum);
+    if (!driveInfo?.deviceId || driveInfo.deviceId !== options.deviceIds?.[i]) {
+      failed.push({diskNumber: diskNum, error: 'Seçtiğiniz USB değişti. Disk değiştirilmedi.'});
+      continue;
+    }
     const originalLabel = driveInfo?.volumeLabel || '';
     if (!driveInfo || driveInfo.sizeBytes <= 0) {
       failed.push({
         diskNumber: diskNum,
         error: "USB bellek 'Medya Yok / 0 GB' durumuna düşmüş (USB denetleyicisi kilitlendi veya gevşek temas). Flash belleği bilgisayardan çıkarıp 5 saniye bekleyin ve başka bir USB portuna takın.",
       });
+      continue;
+    }
+    if (options.mode === 'update' && !driveInfo.hasVentoy) {
+      failed.push({diskNumber: diskNum, error: 'Güncelleme için mevcut Ventoy kurulumu gerekli.'});
       continue;
     }
     const autoUpgradeExisting =
@@ -900,7 +927,7 @@ export async function installVentoyToDrives(
       Boolean(driveInfo?.hasVentoy);
     const effectiveCliMode: 'install' | 'update' =
       options.mode === 'update' || autoUpgradeExisting ? 'update' : 'install';
-    const wantBackupRestore = effectiveCliMode === 'install' && Boolean(options.backupAndRestore);
+    const wantBackupRestore = backedInstall;
 
     if (effectiveCliMode === 'install' && !wantBackupRestore && options.nonDestructive && !driveInfo?.canNonDestructive) {
       failed.push({
@@ -915,7 +942,12 @@ export async function installVentoyToDrives(
 
     // Optional automatic backup before clean install so files survive ANY format change (FAT32/exFAT/NTFS)
     let backupDir = '';
+    let verifiedBackup: {bytes: number; fileCount: number} | undefined;
     const srcLetter = driveInfo?.driveLetters?.[0];
+    if (wantBackupRestore && (driveInfo.driveLetters.length !== 1 || !/^[A-Z]:$/i.test(srcLetter) || (driveInfo.partitionCount || 0) > (driveInfo.hasVentoy ? 2 : 1))) {
+      failed.push({ diskNumber: diskNum, error: 'Tüm veri bölümleri yedeklenemiyor. Disk değiştirilmedi.' });
+      continue;
+    }
     if (wantBackupRestore && srcLetter) {
       onProgress({
         percent: basePct,
@@ -936,7 +968,7 @@ export async function installVentoyToDrives(
           freeBytes = Math.max(0, Number(psFree.stdout.trim()) || 0);
         }
         const neededBytes = stats.bytes + 512 * 1024 * 1024;
-        if (freeBytes > 0 && freeBytes < neededBytes) {
+        if (freeBytes < neededBytes) {
           const needGb = (neededBytes / 1073741824).toFixed(1);
           const availGb = (freeBytes / 1073741824).toFixed(1);
           failed.push({
@@ -962,13 +994,19 @@ export async function installVentoyToDrives(
           });
           continue;
         }
+        const saved = await measureUsbUsedBytes(backupDir);
+        verifiedBackup = saved;
+        if (saved.fileCount !== stats.fileCount || saved.bytes !== stats.bytes) {
+          failed.push({diskNumber: diskNum, error: 'Yedek doğrulanamadı. USB değiştirilmedi. Yedek: ' + backupDir});
+          continue;
+        }
       }
     }
 
     const args: string[] = [
       'VTOYCLI',
       effectiveCliMode === 'update' ? '/U' : '/I',
-      `/PhyDrive:${diskNum}`,
+      wantBackupRestore ? `/Drive:${srcLetter}` : `/PhyDrive:${diskNum}`,
     ];
     if (effectiveCliMode === 'install') {
       const useGpt =
@@ -986,135 +1024,153 @@ export async function installVentoyToDrives(
     const argListPs = args.map((a) => `'${a}'`).join(',');
     const preferredLetter = (srcLetter || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1);
 
-    // Detach drive letters before clean /I install so Windows Explorer cannot lock the volume or show "D: erişilemiyor / Parametre hatalı"
-    if (effectiveCliMode === 'install' && (wantBackupRestore || !options.nonDestructive)) {
-      await runPowerShell(
-        `Get-Partition -DiskNumber ${diskNum} -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { $ap = "$($_.DriveLetter):\\"; Remove-PartitionAccessPath -DiskNumber ${diskNum} -PartitionNumber $_.PartitionNumber -AccessPath $ap -ErrorAction SilentlyContinue }`,
-        { timeoutMs: 8000 }
-      ).catch(() => {});
-      await new Promise((r) => setTimeout(r, 300));
-    }
-
-    onProgress({
-      percent: basePct,
-      status: `USB #${diskNum} (${i + 1}/${totalDrives}) ${
-        autoUpgradeExisting
-          ? 'güncelleniyor (mevcut Ventoy algılandı, veriler korunuyor)'
-          : effectiveCliMode === 'update'
-            ? 'güncelleniyor'
-            : wantBackupRestore
-              ? 'temiz Ventoy (NTFS) kuruluyor'
-              : 'hazırlanıyor'
-      }...`,
-    });
-
-    const runVentoyOnce = async (attempt: number): Promise<{ code: string | null; rawLog: string }> => {
-      for (const f of [doneFile, pctFile, logFile]) {
-        try {
-          if (fs.existsSync(f)) fs.unlinkSync(f);
-        } catch {}
+    const checkTarget = async () => {
+      const current = (await listUsbDrives()).find(d => d.diskNumber === diskNum);
+      if (!current?.deviceId || current.deviceId !== driveInfo.deviceId || current.sizeBytes !== driveInfo.sizeBytes ||
+          (wantBackupRestore && (current.driveLetters.length !== 1 || current.driveLetters[0] !== srcLetter))) {
+        throw new Error('USB kimliği değişti. İşlem durduruldu.' + (backupDir ? ' Yedek: ' + backupDir : ''));
       }
-
-      const launchRes = await runPowerShell(
-        `Start-Process -FilePath '${escapePsString(exePath)}' -ArgumentList @(${argListPs}) -WorkingDirectory '${escapePsString(workDir)}' -Verb RunAs -ErrorAction Stop; Write-Output 'STARTED'`,
-        { timeoutMs: 20000 }
-      );
-      if (!launchRes.stdout.includes('STARTED')) {
-        return {
-          code: 'LAUNCH_FAILED',
-          rawLog: (launchRes.stderr || launchRes.stdout || 'UAC iptal edildi veya Ventoy başlatılamadı.').trim(),
-        };
-      }
-
-      const startMs = Date.now();
-      let code: string | null = null;
-      while (Date.now() - startMs < 180000) {
-        await new Promise((r) => setTimeout(r, 350));
-        try {
-          if (fs.existsSync(pctFile)) {
-            const pRaw = parseInt(fs.readFileSync(pctFile, 'utf8').trim(), 10);
-            if (Number.isFinite(pRaw)) {
-              onProgress({
-                percent: Math.min(99, basePct + Math.round((Math.min(100, Math.max(0, pRaw)) / 100) * slicePct)),
-                status: `USB #${diskNum} (${i + 1}/${totalDrives})${attempt > 1 ? ' · Tekrar deneniyor' : ''} hazırlanıyor · %${pRaw}`,
-              });
-            }
-          }
-          if (fs.existsSync(doneFile)) {
-            code = fs.readFileSync(doneFile, 'utf8').trim();
-            break;
-          }
-        } catch {}
-      }
-
-      let rawLog = '';
-      try {
-        if (fs.existsSync(logFile)) rawLog = fs.readFileSync(logFile, 'utf8').trim();
-      } catch {}
-      return { code, rawLog };
     };
+    // A download or file backup can take minutes. Recheck before detaching any volume.
+    const finalPolicy = await usbProtectionStatus();
+    if (finalPolicy === 'unverified' || (finalPolicy === 'controlled-access' && !wantBackupRestore)) {
+      failed.push({ diskNumber: diskNum, error: 'Yazma izni hazırlık sonrasında doğrulanamadı. Ventoy başlatılmadı.' + (backupDir ? ' Yedek: ' + backupDir : '') });
+      continue;
+    }
+    await checkTarget();
+    let resultCode: string | null;
+    const stopDialogs = await watchUsbDialogs(srcLetter);
+    try {
+      // Detach drive letters before clean /I install so Windows Explorer cannot lock the volume or show "D: erişilemiyor / Parametre hatalı"
+      if (wantBackupRestore) {
+        // The official /Drive form needs the original mount point until launch.
+        await runPowerShell(releaseUsbViews(diskNum), { timeoutMs: 8000 }).catch(() => {});
+      } else if (effectiveCliMode === 'install' && !options.nonDestructive) {
+        await runPowerShell(
+          `${releaseUsbViews(diskNum)}
+           Get-Partition -DiskNumber ${diskNum} -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { $ap = "$($_.DriveLetter):\\"; Remove-PartitionAccessPath -DiskNumber ${diskNum} -PartitionNumber $_.PartitionNumber -AccessPath $ap -ErrorAction SilentlyContinue }`,
+          { timeoutMs: 8000 }
+        ).catch(() => {});
+        await new Promise((r) => setTimeout(r, 300));
+      }
 
-    let attemptRes = await runVentoyOnce(1);
-    let resultCode = attemptRes.code;
-
-    // Auto-retry once if a transient Windows PnP / Defender lock (ErrCode:5) occurred
-    if (
-      resultCode !== '0' &&
-      /ErrCode:5|\bcode:5\b|write error|accessing \\Device\\Harddisk/i.test(attemptRes.rawLog)
-    ) {
       onProgress({
         percent: basePct,
-        status: `USB #${diskNum}: Disk kilidi algılandı, otomatik tekrar deneniyor...`,
+        status: `USB #${diskNum} (${i + 1}/${totalDrives}) ${
+          autoUpgradeExisting
+            ? 'güncelleniyor (mevcut Ventoy algılandı, veriler korunuyor)'
+            : effectiveCliMode === 'update'
+              ? 'güncelleniyor'
+              : wantBackupRestore
+                ? 'temiz Ventoy (NTFS) kuruluyor'
+                : 'hazırlanıyor'
+        }...`,
       });
-      await new Promise((r) => setTimeout(r, 1500));
-      attemptRes = await runVentoyOnce(2);
-      resultCode = attemptRes.code;
-    }
 
-    if (resultCode === '0') {
-      succeeded.push(diskNum);
-      // Wait for Windows to mount the formatted Ventoy partition, assign a drive letter if missing, and run independent post-install steps
-      await new Promise((r) => setTimeout(r, 2000));
-      try {
-        await runPowerShell(
-          `
-          $p1 = Get-Partition -DiskNumber ${diskNum} -ErrorAction SilentlyContinue | Where-Object { $_.PartitionNumber -eq 1 } | Select-Object -First 1
-          if ($p1 -and -not $p1.DriveLetter) {
-            Add-PartitionAccessPath -DiskNumber ${diskNum} -PartitionNumber 1 -AssignDriveLetter -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 300
-            $p1 = Get-Partition -DiskNumber ${diskNum} -PartitionNumber 1 -ErrorAction SilentlyContinue
-          }
-          if ($p1 -and -not $p1.DriveLetter) {
-            $used = @((Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [string]$_.DriveLetter.ToString().ToUpper() }) + (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | ForEach-Object { $_.Name.ToUpper() })) | Select-Object -Unique
-            $pick = $null
-            if ('${preferredLetter}' -and ($used -notcontains '${preferredLetter}')) {
-              $pick = '${preferredLetter}'
-            } else {
-              foreach ($c in [char[]](68..90)) {
-                $s = [string]$c
-                if ($used -notcontains $s) { $pick = $s; break }
-              }
-            }
-            if ($pick) {
-              $curDisk = Get-Disk -Number ${diskNum} -ErrorAction SilentlyContinue
-              if ($curDisk -and $curDisk.PartitionStyle -eq 'GPT') {
-                Set-Partition -DiskNumber ${diskNum} -PartitionNumber 1 -NoDefaultDriveLetter $false -ErrorAction SilentlyContinue
-              }
-              Set-Partition -DiskNumber ${diskNum} -PartitionNumber 1 -NewDriveLetter $pick -ErrorAction SilentlyContinue
-            }
-          }
-          Get-Partition -DiskNumber ${diskNum} -ErrorAction SilentlyContinue | Where-Object { $_.PartitionNumber -eq 2 -and $_.DriveLetter } | ForEach-Object {
-            $vol = Get-Volume -Partition $_ -ErrorAction SilentlyContinue
-            if ($vol -and ($vol.FileSystemLabel -eq 'VTOYEFI' -or $_.Size -le 64MB)) {
-              $ap = "$($_.DriveLetter):\\"
-              Remove-PartitionAccessPath -DiskNumber ${diskNum} -PartitionNumber $_.PartitionNumber -AccessPath $ap -ErrorAction SilentlyContinue
-            }
-          }
-          `,
-          { timeoutMs: 15000 }
+      const runVentoyOnce = async (attempt: number): Promise<{ code: string | null; rawLog: string }> => {
+        for (const f of [doneFile, pctFile, logFile]) {
+          try {
+            if (fs.existsSync(f)) fs.unlinkSync(f);
+          } catch {}
+        }
+
+        await checkTarget();
+        const launchRes = await runPowerShell(
+          `Start-Process -FilePath '${escapePsString(exePath)}' -ArgumentList @(${argListPs}) -WorkingDirectory '${escapePsString(workDir)}' -Verb RunAs -ErrorAction Stop; Write-Output 'STARTED'`,
+          { timeoutMs: 20000 }
         );
-      } catch {}
+        if (!launchRes.stdout.includes('STARTED')) {
+          return {
+            code: 'LAUNCH_FAILED',
+            rawLog: (launchRes.stderr || launchRes.stdout || 'UAC iptal edildi veya Ventoy başlatılamadı.').trim(),
+          };
+        }
 
+        const startMs = Date.now();
+        let code: string | null = null;
+        while (Date.now() - startMs < 180000) {
+          await new Promise((r) => setTimeout(r, 350));
+          try {
+            if (fs.existsSync(pctFile)) {
+              const pRaw = parseInt(fs.readFileSync(pctFile, 'utf8').trim(), 10);
+              if (Number.isFinite(pRaw)) {
+                onProgress({
+                  percent: Math.min(99, basePct + Math.round((Math.min(100, Math.max(0, pRaw)) / 100) * slicePct)),
+                  status: `USB #${diskNum} (${i + 1}/${totalDrives})${attempt > 1 ? ' · Tekrar deneniyor' : ''} hazırlanıyor · %${pRaw}`,
+                });
+              }
+            }
+            if (fs.existsSync(doneFile)) {
+              code = fs.readFileSync(doneFile, 'utf8').trim();
+              break;
+            }
+          } catch {}
+        }
+
+        let rawLog = '';
+        try {
+          if (fs.existsSync(logFile)) rawLog = fs.readFileSync(logFile, 'utf8').trim();
+        } catch {}
+        return { code, rawLog };
+      };
+
+      const attemptRes = await runVentoyOnce(1);
+      resultCode = attemptRes.code;
+      if (resultCode === '0') {
+        // Wait for Windows to mount the formatted Ventoy partition, assign a drive letter if missing, and run independent post-install steps
+        await new Promise((r) => setTimeout(r, 2000));
+        try {
+          await runPowerShell(
+            `
+            for ($attempt = 0; $attempt -lt 15; $attempt++) {
+              $disk = Get-Disk -Number ${diskNum} -ErrorAction SilentlyContinue
+              if ($disk -and ($disk.BusType -ne 'USB' -or $disk.UniqueId -ne '${escapePsString(driveInfo.deviceId || '')}' -or $disk.Size -ne ${driveInfo.sizeBytes})) { exit 1 }
+              $p1 = Get-Partition -DiskNumber ${diskNum} -PartitionNumber 1 -ErrorAction SilentlyContinue
+              $dataVol = if ($p1) { Get-Volume -Partition $p1 -ErrorAction SilentlyContinue }
+              if ($disk -and $dataVol.FileSystem -in @('NTFS','exFAT','FAT32') -and $dataVol.Size -gt 0) { break }
+              Start-Sleep -Milliseconds 300
+            }
+            if ($attempt -ge 15) { exit 1 }
+            if ($p1 -and -not $p1.DriveLetter) {
+              Add-PartitionAccessPath -DiskNumber ${diskNum} -PartitionNumber 1 -AssignDriveLetter -ErrorAction SilentlyContinue
+              Start-Sleep -Milliseconds 300
+              $p1 = Get-Partition -DiskNumber ${diskNum} -PartitionNumber 1 -ErrorAction SilentlyContinue
+            }
+            if ($p1 -and -not $p1.DriveLetter) {
+              $used = @((Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [string]$_.DriveLetter.ToString().ToUpper() }) + (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | ForEach-Object { $_.Name.ToUpper() })) | Select-Object -Unique
+              $pick = $null
+              if ('${preferredLetter}' -and ($used -notcontains '${preferredLetter}')) {
+                $pick = '${preferredLetter}'
+              } else {
+                foreach ($c in [char[]](68..90)) {
+                  $s = [string]$c
+                  if ($used -notcontains $s) { $pick = $s; break }
+                }
+              }
+              if ($pick) {
+                $curDisk = Get-Disk -Number ${diskNum} -ErrorAction SilentlyContinue
+                if ($curDisk -and $curDisk.PartitionStyle -eq 'GPT') {
+                  Set-Partition -DiskNumber ${diskNum} -PartitionNumber 1 -NoDefaultDriveLetter $false -ErrorAction SilentlyContinue
+                }
+                Set-Partition -DiskNumber ${diskNum} -PartitionNumber 1 -NewDriveLetter $pick -ErrorAction SilentlyContinue
+              }
+            }
+            Get-Partition -DiskNumber ${diskNum} -ErrorAction SilentlyContinue | Where-Object { $_.PartitionNumber -eq 2 -and $_.DriveLetter } | ForEach-Object {
+              $vol = Get-Volume -Partition $_ -ErrorAction SilentlyContinue
+              if ($vol -and ($vol.FileSystemLabel -eq 'VTOYEFI' -or $_.Size -le 64MB)) {
+                $ap = "$($_.DriveLetter):\\"
+                Remove-PartitionAccessPath -DiskNumber ${diskNum} -PartitionNumber $_.PartitionNumber -AccessPath $ap -ErrorAction SilentlyContinue
+              }
+            }
+            `,
+            { timeoutMs: 15000 }
+          );
+        } catch {}
+      }
+    } finally {
+      stopDialogs();
+    }
+    if (resultCode === '0') {
       let letter = '';
       let targetFs = options.fileSystem || 'NTFS';
       for (let retry = 0; retry < 5; retry++) {
@@ -1123,7 +1179,7 @@ export async function installVentoyToDrives(
           const refreshed = await listUsbDrives();
           const target = refreshed.find((d) => d.diskNumber === diskNum);
           const candidate = target?.driveLetters?.[0] || '';
-          if (candidate && fs.existsSync(`${candidate}\\`)) {
+          if (target?.deviceId === driveInfo.deviceId && candidate && fs.existsSync(`${candidate}\\`)) {
             letter = candidate;
             if (target?.fileSystem) targetFs = target.fileSystem as 'NTFS' | 'EXFAT' | 'FAT32';
             break;
@@ -1131,7 +1187,25 @@ export async function installVentoyToDrives(
         } catch {}
       }
 
+      const mounted = (await listUsbDrives()).find(d => d.deviceId === driveInfo.deviceId && d.diskNumber === diskNum);
+      if (!letter || !mounted?.hasVentoy || !mounted.driveLetters.includes(letter)) {
+        failed.push({diskNumber: diskNum, error: 'Ventoy bölümleri doğrulanamadı.' + (backupDir ? ' Yedek: ' + backupDir : '')});
+        continue;
+      }
       if (letter) {
+        // Apply before restore. A label failure must never interrupt file recovery.
+        const rawLabel = options.volumeLabel?.trim() || originalLabel;
+        if (rawLabel) {
+          const applied = driveInfo.deviceId && await applyUsbVolumeLabel(letter, rawLabel, targetFs, diskNum, driveInfo.deviceId)
+            .catch(() => false);
+          const current = (await listUsbDrives()).find(d => d.diskNumber === diskNum);
+          if (!current?.hasVentoy || current.deviceId !== driveInfo.deviceId || current.sizeBytes !== driveInfo.sizeBytes || !current.driveLetters.includes(letter)) {
+            failed.push({ diskNumber: diskNum, error: 'USB bağlantısı değişti. Yazma durduruldu.' + (backupDir ? ' Yedek: ' + backupDir : '') });
+            continue;
+          }
+          if (!applied) warnings.push('USB #' + diskNum + ' için seçilen USB adı doğrulanamadı. Sürücü listesindeki adı kontrol edin.');
+        }
+
         if (backupDir && fs.existsSync(backupDir)) {
           try {
             onProgress({
@@ -1139,14 +1213,15 @@ export async function installVentoyToDrives(
               status: `USB #${diskNum} (${i + 1}/${totalDrives}) yedeklenen dosyalar geri yükleniyor...`,
             });
             const restoreRes = await runRobocopy(backupDir, `${letter}\\`);
-            if (restoreRes.ok) {
+            const restored = restoreRes.ok ? await measureUsbUsedBytes(letter) : undefined;
+            if (restored && verifiedBackup && restored.fileCount === verifiedBackup.fileCount && restored.bytes === verifiedBackup.bytes) {
               try {
                 fs.rmSync(backupDir, { recursive: true, force: true });
               } catch {}
             } else {
               failed.push({
                 diskNumber: diskNum,
-                error: `Ventoy kuruldu ancak dosyalar tam geri yüklenemedi (Robocopy kodu: ${restoreRes.exitCode}). Yedeğiniz güvende: ${backupDir}`,
+                error: `Ventoy kuruldu ancak geri yüklenen dosyalar doğrulanamadı (Robocopy kodu: ${restoreRes.exitCode}). Yedeğiniz güvende: ${backupDir}`,
               });
             }
           } catch {
@@ -1157,28 +1232,16 @@ export async function installVentoyToDrives(
           }
         }
 
-        const rawLabel =
-          typeof options.volumeLabel === 'string' && options.volumeLabel.trim()
-            ? options.volumeLabel.trim()
-            : originalLabel;
-        if (rawLabel) {
-          try {
-            await applyUsbVolumeLabel(letter, rawLabel, targetFs);
-          } catch {}
-        }
-
         try {
           const ventoyJsonDir = path.join(`${letter}\\`, 'ventoy');
           const ventoyJsonPath = path.join(ventoyJsonDir, 'ventoy.json');
           ensureDirSync(ventoyJsonDir);
-          let existingCfg: Record<string, unknown> = {};
-          if (effectiveCliMode === 'update' && fs.existsSync(ventoyJsonPath)) {
-            try {
-              existingCfg = JSON.parse(fs.readFileSync(ventoyJsonPath, 'utf8')) as Record<string, unknown>;
-            } catch {}
+          // Updates preserve the complete user-managed menu, including unknown plugins.
+          if (fs.existsSync(ventoyJsonPath)) {
+            if (!failed.some(f => f.diskNumber === diskNum)) succeeded.push(diskNum);
+            continue;
           }
           const cfg: Record<string, unknown> = {
-            ...existingCfg,
             control: [
               { VTOY_WIN11_BYPASS_CHECK: options.bypassWin11Check ? '1' : '0' },
               { VTOY_WIN11_BYPASS_NRO: options.bypassWin11Nro ? '1' : '0' },
@@ -1187,12 +1250,12 @@ export async function installVentoyToDrives(
           };
           const autoInst = applyWin11AutoInstall(`${letter}\\`, ventoyJsonDir, options.bypassWin11Nro, options.win11LocalAccountName);
           if (autoInst.length > 0) cfg.auto_install = autoInst;
-          else if (effectiveCliMode === 'update' && 'auto_install' in cfg && !options.bypassWin11Nro && !options.win11LocalAccountName) {
-            delete cfg.auto_install;
-          }
           fs.writeFileSync(ventoyJsonPath, JSON.stringify(cfg, null, 2), 'utf8');
           writePortableVentoyEditor(ventoyJsonDir);
-        } catch {}
+        } catch {
+          failed.push({diskNumber: diskNum, error: 'Ventoy kuruldu ancak menü ayarları kaydedilemedi.'});
+        }
+        if (!failed.some(f => f.diskNumber === diskNum)) succeeded.push(diskNum);
       }
     } else {
       let detail = 'Zaman aşımı veya yönetici izni (UAC) iptal edildi.';
@@ -1203,7 +1266,7 @@ export async function installVentoyToDrives(
           detail = logLines.slice(-3).join(' · ') || detail;
           if (/ErrCode:5|\bcode:5\b|write error/i.test(rawLog)) {
             detail =
-              "Windows Defender (Denetimli Klasör Erişimi / Gerçek Zamanlı Koruma) veya açık bir klasör penceresi USB diske yazmayı engelledi (ErrCode:5). Açık USB pencerelerini kapatıp Windows Güvenliği'nden geçici izin vererek tekrar deneyin.";
+              "USB diske erişilemedi. Açık dosyaları kapatıp yeniden deneyin. Güvenlik ayarlarınızı değiştirmeyin.";
           } else if (/Part Resize PreCheck Failed|NonDestInstall\s*\[FAILED\]/i.test(rawLog)) {
             detail =
               "Tahribatsız kurulum bu USB'de yapılamadı (gizli VTOYEFI bölümü hâlâ mevcut, birden fazla bölüm var veya yeterli boş alan yok). Verileri silmeden güncellemek için 'Güncelle'yi seçin; sıfırdan temiz kurulum için 'Verileri korumaya çalış (Tahribatsız kurulum)' tikini kaldırıp tekrar deneyin.";
@@ -1219,20 +1282,6 @@ export async function installVentoyToDrives(
       failed.push({ diskNumber: diskNum, error: detail });
     }
   }
-  } finally {
-    if (exclusionAdded || defenderWasPaused || shwWasStopped) {
-      await runPowerShell(
-        `
-        $ErrorActionPreference = 'SilentlyContinue'
-        ${exclusionAdded ? "Remove-MpPreference -ExclusionProcess 'Ventoy2Disk.exe' -ErrorAction SilentlyContinue" : ''}
-        ${defenderWasPaused ? 'Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction SilentlyContinue' : ''}
-        ${shwWasStopped ? "Start-Sleep -Milliseconds 400; Start-Service -Name 'ShellHWDetection' -ErrorAction SilentlyContinue" : ''}
-        `,
-        { timeoutMs: 10000 }
-      ).catch(() => {});
-    }
-  }
-
   if (failed.length > 0 && succeeded.length === 0) {
     onProgress({ percent: 0, status: 'Hata: Kurulum başarısız oldu' });
   } else if (failed.length > 0) {
@@ -1240,19 +1289,147 @@ export async function installVentoyToDrives(
   } else {
     onProgress({ percent: 100, status: 'Tamamlandı' });
   }
-  return { success: succeeded.length > 0 && failed.length === 0, succeeded, failed };
+  return { success: succeeded.length > 0 && failed.length === 0, succeeded, failed, warnings };
   } finally {
     activeUsbOpCount = Math.max(0, activeUsbOpCount - 1);
   }
 }
 
+// Scoped to a single repartitioning interval. Only cancel formatting or acknowledge
+// the transient invalid-parameter message. Existing windows are never touched.
+const usbDialogScript = String.raw`
+$ErrorActionPreference = 'Stop'
+$drive = '__DRIVE__'
+function Get-UsbDialogAction([string]$caption, [string]$body, [string]$letter) {
+  $body = $body -replace '[\u200e\u200f\u202a-\u202e\u2066-\u2069]', ''
+  $body = ($body -replace '\s+', ' ').Trim()
+  if ($body.StartsWith("$caption ")) { $body = $body.Substring($caption.Length).Trim() }
+  if ($caption -eq 'Microsoft Windows' -and (
+    $body.StartsWith("$letter sürücüsündeki diski kullanabilmek için önce biçimlendirmeniz gerekli.") -or
+    $body.StartsWith("You need to format the disk in drive $letter before you can use it."))) {
+    return 'Cancel'
+  }
+  if ($caption -in @('Konum kullanılamıyor','Location is not available') -and (
+    $body -eq "$letter\ erişilemiyor. Parametre hatalı." -or
+    $body -eq "$letter\ is not accessible. The parameter is incorrect.")) {
+    return 'OK'
+  }
+}
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class UsbPrompt {
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+}
+'@
+$root = [Windows.Automation.AutomationElement]::RootElement
+$children = [Windows.Automation.TreeScope]::Children
+$desc = [Windows.Automation.TreeScope]::Descendants
+$dialog = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')
+function Get-UsbDialogs {
+  foreach ($top in $root.FindAll($children,[Windows.Automation.Condition]::TrueCondition)) {
+    try {
+      if ($top.Current.ClassName -eq '#32770') { $top }
+      elseif ($top.Current.ClassName -eq 'CabinetWClass') {
+        foreach ($nested in $top.FindAll($children,$dialog)) { $nested }
+      }
+    } catch { continue }
+  }
+}
+$existing = @{}
+foreach ($w in (Get-UsbDialogs)) { $existing[$w.Current.NativeWindowHandle] = 1 }
+$parent = Get-Process -Id __PARENT__
+[Console]::WriteLine('USB_READY')
+$deadline = [DateTime]::UtcNow.AddMinutes(5)
+while (!$parent.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+  foreach ($w in (Get-UsbDialogs)) {
+    try {
+      if ($existing.ContainsKey($w.Current.NativeWindowHandle)) { continue }
+      $title = $w.Current.Name
+      if ($title -notin @('Microsoft Windows','Konum kullanılamıyor','Location is not available')) { continue }
+      $owner = Get-Process -Id $w.Current.ProcessId -ErrorAction Stop
+      if ($owner.Path -ne (Join-Path $env:windir 'explorer.exe')) { continue }
+      $items = $w.FindAll($desc,[Windows.Automation.Condition]::TrueCondition)
+      $text = @($items | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Text -or $_.Current.ClassName -eq 'Static' } | ForEach-Object { $_.Current.Name }) -join ' '
+      $action = Get-UsbDialogAction $title $text $drive
+      if (!$action) { continue }
+      $names = if ($action -eq 'Cancel') { @('İptal','Cancel') } else { @('Tamam','OK') }
+      $buttons = @($items | Where-Object { ($_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or $_.Current.ClassName -eq 'Button') -and ($_.Current.Name -replace '&','') -in $names })
+      if ($buttons.Count -eq 1 -and !$parent.HasExited) {
+        $pattern = $null
+        if ($buttons[0].TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+          $pattern.Invoke()
+        } elseif ($w.Current.NativeWindowHandle -and $w.Current.ProcessId -eq $owner.Id) {
+          # WM_CLOSE dismisses the identified prompt without pressing the default Format button.
+          [void][UsbPrompt]::PostMessage([IntPtr]$w.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        }
+      }
+    } catch { continue }
+  }
+  Start-Sleep -Milliseconds 85
+}
+`;
+
+async function watchUsbDialogs(letter?: string): Promise<() => void> {
+  const noop = () => {};
+  if (!letter || !/^[A-Z]:$/i.test(letter) || process.platform !== 'win32') return noop;
+  try {
+    const helper = spawn('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command', usbDialogScript.replace('__DRIVE__', letter.toUpperCase()).replace('__PARENT__', String(process.pid)),
+    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, 4500);
+      const finish = () => { clearTimeout(timer); resolve(); };
+      helper.once('error', finish);
+      helper.once('exit', finish);
+      let output = '';
+      helper.stdout.on('data', data => {
+        output += data.toString();
+        if (output.includes('USB_READY')) finish();
+      });
+    });
+    return () => {
+      setTimeout(() => {
+        if (helper.exitCode === null) helper.kill();
+      }, 3500).unref();
+    };
+  } catch { return noop; }
+}
+
+// Only redirect Explorer views rooted on the verified target. Leave other Explorer views in place.
+function releaseUsbViews(diskNumber: number): string {
+  return `
+    try {
+      $roots = @(Get-Partition -DiskNumber ${diskNumber} -ErrorAction Stop |
+        Where-Object { $_.DriveLetter -match '^[A-Za-z]$' } |
+        ForEach-Object { "$($_.DriveLetter):\\" })
+      if ($roots.Count) {
+        $shell = New-Object -ComObject Shell.Application -ErrorAction Stop
+        foreach ($view in @($shell.Windows())) {
+          try {
+            if ([IO.Path]::GetFileName($view.FullName) -ne 'explorer.exe') { continue }
+            $url = [Uri]$view.LocationURL
+            if ($url.IsFile -and $roots -contains [IO.Path]::GetPathRoot($url.LocalPath)) {
+              $view.Navigate2('shell:MyComputerFolder')
+            }
+          } catch {}
+        }
+        Start-Sleep -Milliseconds 400
+      }
+    } catch {}
+  `;
+}
+
 async function silentResetUsbToSinglePartition(
   diskNumber: number,
+  expected: UsbDriveInfo,
   volumeLabel = '',
   preferredLetter = '',
   fileSystem: 'NTFS' | 'exFAT' | 'FAT32' = 'NTFS'
 ): Promise<{ success: boolean; driveLetter?: string; error?: string }> {
-  const n = Math.floor(Number(diskNumber));
+  const n = diskNumber;
   const maxLabelLen = fileSystem === 'NTFS' ? 32 : 11;
   const cleanedLabel = volumeLabel
     .replace(/[<>:"/\\|?*\x00-\x1F]+/g, '')
@@ -1264,33 +1441,40 @@ async function silentResetUsbToSinglePartition(
   const pref = preferredLetter.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1);
   const script = `
     $ErrorActionPreference = 'Stop'
-    $shwWasRunning = $false
     try {
       $preDisk = Get-Disk -Number ${n} -ErrorAction SilentlyContinue
+      if (!$preDisk -or $preDisk.BusType -ne 'USB' -or $preDisk.IsBoot -or $preDisk.IsSystem -or $preDisk.IsReadOnly -or !$preDisk.UniqueId -or $preDisk.UniqueId -ne '${escapePsString(expected.deviceId || '')}' -or $preDisk.Size -ne ${expected.sizeBytes}) { throw 'USB kimliği değişti veya cihaz yazılabilir değil.' }
       if (-not $preDisk -or $preDisk.OperationalStatus -eq 'No Media' -or $preDisk.Size -le 0) {
         Write-Output "ERR:USB bellek 'Medya Yok / 0 GB' durumuna düşmüş (USB denetleyicisi kilitlendi veya gevşek temas). Flash belleği bilgisayardan çıkarıp 5 saniye bekleyin ve başka bir USB portuna takın."
         exit 0
       }
-      $shw = Get-Service -Name 'ShellHWDetection' -ErrorAction SilentlyContinue
-      if ($shw -and $shw.Status -eq 'Running') {
-        Stop-Service -Name 'ShellHWDetection' -Force -ErrorAction SilentlyContinue
-        $shwWasRunning = $true
-        Start-Sleep -Milliseconds 250
-      }
+      ${releaseUsbViews(n)}
       Get-Partition -DiskNumber ${n} -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object {
         $ap = "$($_.DriveLetter):\\"
         Remove-PartitionAccessPath -DiskNumber ${n} -PartitionNumber $_.PartitionNumber -AccessPath $ap -ErrorAction SilentlyContinue
       }
       Start-Sleep -Milliseconds 300
-      Clear-Disk -Number ${n} -RemoveData -RemoveOEM -Confirm:$false -ErrorAction SilentlyContinue
+      $latest = Get-Disk -Number $preDisk.Number -ErrorAction Stop
+      if ($latest.UniqueId -ne $preDisk.UniqueId -or $latest.Size -ne $preDisk.Size -or $latest.BusType -ne 'USB' -or $latest.IsSystem -or $latest.IsBoot) { throw 'USB bağlantısı değişti.' }
+      if ($preDisk.PartitionStyle -ne 'RAW') { Clear-Disk -InputObject $preDisk -RemoveData -RemoveOEM -Confirm:$false -ErrorAction Stop }
       Start-Sleep -Milliseconds 700
       $disk = Get-Disk -Number ${n}
       if ($disk.PartitionStyle -eq 'RAW') {
         Initialize-Disk -Number ${n} -PartitionStyle MBR -ErrorAction Stop | Out-Null
       }
-      $part = New-Partition -DiskNumber ${n} -UseMaximumSize -ErrorAction Stop
+      $part = New-Partition -DiskNumber ${n} -UseMaximumSize -AssignDriveLetter:$false -ErrorAction Stop
       Format-Volume -Partition $part -FileSystem ${fileSystem} ${labelArg} -Confirm:$false -Force -ErrorAction Stop | Out-Null
-      Start-Sleep -Milliseconds 300
+      # Do not expose an unformatted or still-mounting volume to Explorer.
+      $ready = $false
+      for ($attempt = 0; $attempt -lt 25; $attempt++) {
+        Start-Sleep -Milliseconds 200
+        $volume = Get-Volume -Partition $part -ErrorAction SilentlyContinue
+        if ($volume -and $volume.FileSystem -eq '${fileSystem}' -and $volume.Size -gt 0) {
+          $ready = $true
+          break
+        }
+      }
+      if (!$ready) { throw 'USB dosya sistemi henüz hazır değil. Sürücü harfi atanmadı.' }
       $part = Get-Partition -DiskNumber ${n} -PartitionNumber $part.PartitionNumber -ErrorAction Stop
       if (-not $part.DriveLetter) {
         $used = @((Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [string]$_.DriveLetter.ToString().ToUpper() }) + (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | ForEach-Object { $_.Name.ToUpper() })) | Select-Object -Unique
@@ -1315,14 +1499,15 @@ async function silentResetUsbToSinglePartition(
       if (-not $part.DriveLetter) {
         throw 'Bölüm biçimlendirildi ancak sürücü harfi atanamadı.'
       }
+      $root = "$($part.DriveLetter):\\"
+      for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        if ([IO.DriveInfo]::new($root).IsReady) { break }
+        Start-Sleep -Milliseconds 200
+      }
+      if (![IO.DriveInfo]::new($root).IsReady) { throw 'USB yeniden bağlanamadı.' }
       Write-Output "OK:$($part.DriveLetter):"
     } catch {
       Write-Output "ERR:$($_.Exception.Message)"
-    } finally {
-      if ($shwWasRunning) {
-        Start-Sleep -Milliseconds 400
-        Start-Service -Name 'ShellHWDetection' -ErrorAction SilentlyContinue
-      }
     }
   `;
   const res = await runPowerShell(script, { timeoutMs: 55000 });
@@ -1350,8 +1535,8 @@ function normalizeResetFileSystem(
 export async function repairUsbDrive(
   diskNumber: number
 ): Promise<{ success: boolean; driveLetter?: string; error?: string }> {
-  const n = Math.floor(Number(diskNumber));
-  if (!Number.isFinite(n) || n < 0) {
+  const n = diskNumber;
+  if (!Number.isSafeInteger(n) || n < 0) {
     return { success: false, error: 'Geçersiz disk numarası.' };
   }
   const usbDrives = await listUsbDrives();
@@ -1370,7 +1555,7 @@ export async function repairUsbDrive(
   const preservedFs = normalizeResetFileSystem(driveInfo.fileSystem, driveInfo.sizeBytes);
   activeUsbOpCount++;
   try {
-    return await silentResetUsbToSinglePartition(n, preservedLabel, preferredLetter, preservedFs);
+    return await silentResetUsbToSinglePartition(n, driveInfo, preservedLabel, preferredLetter, preservedFs);
   } finally {
     activeUsbOpCount = Math.max(0, activeUsbOpCount - 1);
   }
@@ -1379,8 +1564,11 @@ export async function repairUsbDrive(
 export async function uninstallVentoyFromDrives(
   diskNumbers: number[],
   backupAndRestore: boolean,
-  onProgress: (ev: { percent: number; status: string }) => void
+  onProgress: (ev: { percent: number; status: string }) => void,
+  requestedLabel: string,
+  deviceIds: string[]
 ): Promise<{
+  warnings?: string[];
   success: boolean;
   succeeded: number[];
   failed: Array<{ diskNumber: number; error: string }>;
@@ -1389,6 +1577,8 @@ export async function uninstallVentoyFromDrives(
   const succeeded: number[] = [];
   const failed: Array<{ diskNumber: number; error: string }> = [];
   let restoredFiles = 0;
+  const warnings: string[] = [];
+  const newLabel = (requestedLabel || '').trim();
 
   if (!Array.isArray(diskNumbers) || diskNumbers.length === 0) {
     return {
@@ -1406,13 +1596,24 @@ export async function uninstallVentoyFromDrives(
   const totalDrives = diskNumbers.length;
 
   for (let i = 0; i < totalDrives; i++) {
-    const diskNum = Math.floor(Number(diskNumbers[i]));
+    const diskNum = diskNumbers[i];
     if (!validUsbSet.has(diskNum)) {
       failed.push({ diskNumber: diskNum, error: `Disk #${diskNum} bir USB bellek değil (güvenlik engeli).` });
       continue;
     }
 
     const driveInfo = usbDrives.find((d) => d.diskNumber === diskNum);
+    if (!driveInfo?.hasVentoy || !driveInfo.deviceId || deviceIds?.[i] !== driveInfo.deviceId || driveInfo.partitionCount !== 2) {
+      failed.push({ diskNumber: diskNum, error: 'Standart Ventoy bölüm yapısı doğrulanamadı. Disk değiştirilmedi.' });
+      continue;
+    }
+    const preservedFs = normalizeResetFileSystem(driveInfo.fileSystem, driveInfo.sizeBytes);
+    const maxLength = preservedFs === 'NTFS' ? 32 : 11;
+    if (newLabel && (newLabel.length > maxLength || /[<>:"/\\|?*\x00-\x1F]/.test(newLabel) ||
+        (preservedFs !== 'NTFS' && /[+,;=\[\]]/.test(newLabel)))) {
+      failed.push({diskNumber: diskNum, error: 'Geçersiz USB adı. Özel işaretleri kaldırın ve en fazla ' + maxLength + ' karakter kullanın. USB değiştirilmedi.'});
+      continue;
+    }
     const basePct = Math.round((i / totalDrives) * 100);
     const slicePct = Math.round(100 / totalDrives);
 
@@ -1420,6 +1621,10 @@ export async function uninstallVentoyFromDrives(
     let backedUpCount = 0;
     const srcLetter = driveInfo?.driveLetters?.[0];
 
+    if (backupAndRestore && driveInfo.driveLetters.length !== 1) {
+      failed.push({ diskNumber: diskNum, error: 'Yedekleme için tek bir erişilebilir veri bölümü gerekli.' });
+      continue;
+    }
     if (backupAndRestore && srcLetter) {
       onProgress({
         percent: basePct,
@@ -1440,7 +1645,7 @@ export async function uninstallVentoyFromDrives(
           freeBytes = Math.max(0, Number(psFree.stdout.trim()) || 0);
         }
         const neededBytes = stats.bytes + 512 * 1024 * 1024;
-        if (freeBytes > 0 && freeBytes < neededBytes) {
+        if (freeBytes < neededBytes) {
           const needGb = (neededBytes / 1073741824).toFixed(1);
           const availGb = (freeBytes / 1073741824).toFixed(1);
           failed.push({
@@ -1470,20 +1675,21 @@ export async function uninstallVentoyFromDrives(
       }
     }
 
-    const preservedLabel = driveInfo?.volumeLabel ?? '';
-    const preservedFs = normalizeResetFileSystem(driveInfo?.fileSystem, driveInfo?.sizeBytes || 0);
+    const preservedLabel = newLabel || driveInfo.volumeLabel || '';
     const preferredLetter = srcLetter ? srcLetter.replace(':', '') : '';
 
     onProgress({
       percent: basePct + Math.round(slicePct * 0.45),
       status: `USB #${diskNum} (${i + 1}/${totalDrives}) Ventoy sessizce kaldırılıyor (${preservedFs})...`,
     });
+    const stopDialogs = await watchUsbDialogs(srcLetter);
     const resetRes = await silentResetUsbToSinglePartition(
       diskNum,
+      driveInfo,
       preservedLabel,
       preferredLetter,
       preservedFs
-    );
+    ).finally(stopDialogs);
     if (!resetRes.success || !resetRes.driveLetter) {
       let detail = resetRes.error || 'Ventoy kaldırılamadı.';
       if (backupDir && fs.existsSync(backupDir)) {
@@ -1493,8 +1699,17 @@ export async function uninstallVentoyFromDrives(
       continue;
     }
 
+    await new Promise((r) => setTimeout(r, 800));
+    const restoredDrive = (await listUsbDrives()).find(d => d.diskNumber === diskNum);
+    if (!restoredDrive || restoredDrive.deviceId !== driveInfo.deviceId || restoredDrive.sizeBytes !== driveInfo.sizeBytes ||
+        !restoredDrive.driveLetters.includes(resetRes.driveLetter)) {
+      failed.push({diskNumber: diskNum, error: 'USB bağlantısı doğrulanamadı. Yazma durdu.' + (backupDir ? ' Yedek: ' + backupDir : '')});
+      continue;
+    }
+    if (preservedLabel && restoredDrive.volumeLabel !== preservedLabel) {
+      warnings.push('USB #' + diskNum + ' için beklenen ad “' + preservedLabel + '”, okunan ad “' + (restoredDrive.volumeLabel || 'Adsız') + '”.');
+    }
     if (backupDir && fs.existsSync(backupDir)) {
-      await new Promise((r) => setTimeout(r, 800));
       onProgress({
         percent: basePct + Math.round(slicePct * 0.75),
         status: `USB #${diskNum} (${i + 1}/${totalDrives}) yedeklenen dosyalar geri yükleniyor...`,
@@ -1524,7 +1739,7 @@ export async function uninstallVentoyFromDrives(
   } else {
     onProgress({ percent: 100, status: 'Tamamlandı' });
   }
-  return { success: succeeded.length > 0 && failed.length === 0, succeeded, failed, restoredFiles };
+  return { success: succeeded.length > 0 && failed.length === 0, succeeded, failed, restoredFiles, warnings };
   } finally {
     activeUsbOpCount = Math.max(0, activeUsbOpCount - 1);
   }
@@ -2691,10 +2906,10 @@ const DEFAULT_VENTOY_CONFIG: VentoyConfigOptions = {
   gfxMode: '1920x1080',
   menuTitle: 'System Manager Pro Boot',
   subtitleText: 'Multi-Boot Kurulum Menüsü',
-  bgColor: '#0f172a',
-  titleColor: '#e2e8f0',
+  bgColor: '#18181b',
+  titleColor: '#fafafa',
   accentColor: '#38bdf8',
-  itemColor: '#cbd5e1',
+  itemColor: '#a1a1aa',
   selectedItemColor: '#ffffff',
   backgroundImagePath: '',
   menuAliases: [],
@@ -2814,15 +3029,11 @@ export async function readVentoyConfig(driveLetter: string): Promise<VentoyConfi
     }
 
     let backgroundImagePath = '';
-    const themeDir = path.join(`${clean}\\`, 'ventoy', 'theme');
-    if (fs.existsSync(themeDir)) {
-      for (const ext of ['png', 'jpg', 'jpeg']) {
-        const candidate = path.join(themeDir, `bg.${ext}`);
-        if (fs.existsSync(candidate)) {
-          backgroundImagePath = candidate;
-          break;
-        }
-      }
+    if (fs.existsSync(themeTxtPath)) {
+      const txt = fs.readFileSync(themeTxtPath, 'utf8');
+      const file = txt.match(/desktop-image:\s*"(bg\.(?:png|jpe?g))"/i)?.[1];
+      if (file) backgroundImagePath = path.join(path.dirname(themeTxtPath), file);
+      if (!txt.includes('top = 8%')) subtitleText = '';
     }
 
     const menuAliases: VentoyMenuAlias[] = (Array.isArray(raw.menu_alias) ? raw.menu_alias : [])
@@ -2859,13 +3070,14 @@ export async function readVentoyConfig(driveLetter: string): Promise<VentoyConfi
       menuAliases,
     };
   } catch {
-    return loadVentoyPreset();
+    throw new Error('Ventoy ayarları okunamadı. Mevcut dosya korunuyor.');
   }
 }
 
 export async function saveVentoyConfig(
   driveLetters: string[],
-  cfg: VentoyConfigOptions
+  cfg: VentoyConfigOptions,
+  deviceIds: string[]
 ): Promise<{ success: boolean; savedDrives: string[]; error?: string }> {
   const savedDrives: string[] = [];
   const bgColor = sanitizeHexColor(cfg.bgColor, DEFAULT_VENTOY_CONFIG.bgColor);
@@ -2873,26 +3085,6 @@ export async function saveVentoyConfig(
   const accentColor = sanitizeHexColor(cfg.accentColor, DEFAULT_VENTOY_CONFIG.accentColor);
   const itemColor = sanitizeHexColor(cfg.itemColor, DEFAULT_VENTOY_CONFIG.itemColor);
   const selectedItemColor = sanitizeHexColor(cfg.selectedItemColor, DEFAULT_VENTOY_CONFIG.selectedItemColor);
-
-  // Mirror preset inside the app's userData folder so settings persist even without a USB inserted
-  try {
-    fs.writeFileSync(
-      getVentoyPresetPath(),
-      JSON.stringify(
-        {
-          ...cfg,
-          bgColor,
-          titleColor,
-          accentColor,
-          itemColor,
-          selectedItemColor,
-        },
-        null,
-        2
-      ),
-      'utf8'
-    );
-  } catch {}
 
   const cleanLetters = Array.from(
     new Set(
@@ -2906,9 +3098,18 @@ export async function saveVentoyConfig(
   }
 
   try {
+    const live = await listUsbDrives();
+    if (isUsbOperationActive() || cleanLetters.length !== driveLetters.length ||
+        !cleanLetters.every((letter, i) => deviceIds?.[i] && live.some(d =>
+          d.hasVentoy && d.deviceId === deviceIds[i] && d.driveLetters.length === 1 && d.driveLetters[0] === letter))) {
+      return { success: false, savedDrives, error: 'USB bağlantısı değişti veya sürücü meşgul. Seçimi kontrol edin.' };
+    }
     for (const letter of cleanLetters) {
       const ventoyDir = path.join(`${letter}\\`, 'ventoy');
       ensureDirSync(ventoyDir);
+      const configPath = path.join(ventoyDir, 'ventoy.json');
+      const previous = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
+      if (!previous || typeof previous !== 'object' || Array.isArray(previous)) throw new Error('Geçersiz ventoy.json');
 
       const control: Array<Record<string, string>> = [
         { VTOY_WIN11_BYPASS_CHECK: cfg.bypassWin11Check ? '1' : '0' },
@@ -3002,18 +3203,48 @@ export async function saveVentoyConfig(
           alias: a.alias.trim(),
         }));
 
-      const payload: Record<string, unknown> = { control, theme: themeObj };
+      const managed = new Set(['VTOY_WIN11_BYPASS_CHECK','VTOY_WIN11_BYPASS_NRO','VTOY_MENU_LANGUAGE',
+        'VTOY_SECONDARY_BOOT_MENU','VTOY_MENU_TIMEOUT','VTOY_DEFAULT_SEARCH_ROOT','VTOY_DEFAULT_IMAGE']);
+      for (const entry of Array.isArray(previous.control) ? previous.control : []) {
+        const extra = Object.entries(entry || {}).filter(([key]) => !managed.has(key));
+        if (extra.length) control.push(Object.fromEntries(extra) as Record<string, string>);
+      }
+      const payload: Record<string, unknown> = { ...previous, control, theme: { ...previous.theme, ...themeObj } };
+      delete payload.menu_alias;
+      delete payload.auto_install;
       if (cleanAliases.length > 0) {
         payload.menu_alias = cleanAliases;
       }
       const autoInst = applyWin11AutoInstall(`${letter}\\`, ventoyDir, cfg.bypassWin11Nro, cfg.win11LocalAccountName);
-      if (autoInst.length > 0) {
-        payload.auto_install = autoInst;
-      }
-      fs.writeFileSync(path.join(ventoyDir, 'ventoy.json'), JSON.stringify(payload, null, 2), 'utf8');
+      const custom = Array.isArray(previous.auto_install)
+        ? previous.auto_install.filter((entry: {template?: string}) => entry?.template !== '/ventoy/smp-win11-local.xml') : [];
+      if (custom.length || autoInst.length) payload.auto_install = [...custom, ...autoInst];
+      const temp = configPath + '.smp.tmp';
+      fs.writeFileSync(temp, JSON.stringify(payload, null, 2), 'utf8');
+      fs.renameSync(temp, configPath);
       writePortableVentoyEditor(ventoyDir);
       savedDrives.push(letter);
     }
+    // Mirror preset inside the app's userData folder so settings persist even without a USB inserted
+    try {
+      fs.writeFileSync(
+        getVentoyPresetPath(),
+        JSON.stringify(
+          {
+            ...cfg,
+            bgColor,
+            titleColor,
+            accentColor,
+            itemColor,
+            selectedItemColor,
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+    } catch {}
+
     return { success: savedDrives.length > 0, savedDrives };
   } catch (err) {
     return {
@@ -3116,10 +3347,10 @@ $script:state = @{
   mode = 'GUI'
   title = 'System Manager Pro Boot'
   sub = 'Multi-Boot Kurulum Menüsü'
-  bgCol = '#0f172a'
-  titleCol = '#e2e8f0'
+  bgCol = '#18181b'
+  titleCol = '#fafafa'
   accCol = '#38bdf8'
-  itemCol = '#cbd5e1'
+  itemCol = '#a1a1aa'
   selCol = '#ffffff'
   bypassChk = $true
   bypassNro = $false
@@ -3173,115 +3404,138 @@ function ConvertTo-Brush([string]$hex, [string]$fallback) {
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Ventoy Ayar Düzenleyici — System Manager Pro"
-        Width="860" Height="740" MinWidth="780" MinHeight="640"
+        Width="1010" Height="620" MinWidth="850" MinHeight="560" UseLayoutRounding="True"
         WindowStartupLocation="CenterScreen"
-        Background="#0B0F1A" Foreground="#E2E8F0"
-        FontFamily="Segoe UI" FontSize="12">
+        Background="#18181b" Foreground="#fafafa"
+        FontFamily="Segoe UI" FontSize="13">
   <Window.Resources>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+        <Track Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True" Margin="4,0,0,0">
+          <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
+          <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+            <Border CornerRadius="3" Background="#63636c" MinHeight="18"/>
+          </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+          <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
+        </Track>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style TargetType="TextBox">
-      <Setter Property="Background" Value="#0F172A"/>
-      <Setter Property="Foreground" Value="#F8FAFC"/>
-      <Setter Property="BorderBrush" Value="#334155"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="9,6"/>
-      <Setter Property="CaretBrush" Value="#38BDF8"/>
+      <Setter Property="Background" Value="#151518"/><Setter Property="Foreground" Value="#fafafa"/>
+      <Setter Property="CaretBrush" Value="#7dd3fc"/><Setter Property="Padding" Value="10,7"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+        <Border Name="Frame" Background="{TemplateBinding Background}" BorderBrush="#404046" BorderThickness="1" CornerRadius="7">
+          <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#7dd3fc"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.55"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+        <Border Name="Row" Background="Transparent" CornerRadius="4" Padding="9,6"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#37373e"/></Trigger>
+          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="#50505a"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ComboBox">
-      <Setter Property="Background" Value="#0F172A"/>
-      <Setter Property="Foreground" Value="#0F172A"/>
-      <Setter Property="BorderBrush" Value="#334155"/>
-      <Setter Property="Padding" Value="8,5"/>
-    </Style>
-    <Style TargetType="CheckBox">
-      <Setter Property="Foreground" Value="#E2E8F0"/>
-      <Setter Property="FontSize" Value="12"/>
-    </Style>
-    <Style x:Key="CardBorder" TargetType="Border">
-      <Setter Property="Background" Value="#111827"/>
-      <Setter Property="BorderBrush" Value="#1F2937"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="14"/>
-      <Setter Property="Padding" Value="16"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+        <Grid>
+          <ToggleButton Cursor="Hand" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+            <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+              <Border Name="Outline" Background="#151518" BorderBrush="#404046" BorderThickness="1" CornerRadius="7">
+                <Path Data="M0,0 L4,4 L8,0" Stroke="#d4d4d8" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Outline" Property="BorderBrush" Value="#777780"/></Trigger>
+                <Trigger Property="IsChecked" Value="True"><Setter TargetName="Outline" Property="BorderBrush" Value="#7dd3fc"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate></ToggleButton.Template>
+          </ToggleButton>
+          <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center" Margin="10,0,28,0" IsHitTestVisible="False"/>
+          <Popup Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
+            <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" Background="#242428" BorderBrush="#52525b" BorderThickness="1" CornerRadius="7" Padding="4">
+              <ItemsPresenter/>
+            </Border>
+          </Popup>
+        </Grid>
+      </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="SecondaryBtn" TargetType="Button">
-      <Setter Property="Background" Value="#1E293B"/>
-      <Setter Property="Foreground" Value="#E2E8F0"/>
-      <Setter Property="BorderBrush" Value="#334155"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="12,6"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
+      <Setter Property="Foreground" Value="#fafafa"/><Setter Property="Background" Value="#2c2c31"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="12,7"/>
+      <Setter Property="BorderBrush" Value="#44444b"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border Name="Btn" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Btn" Property="Opacity" Value="0.82"/><Setter TargetName="Btn" Property="BorderBrush" Value="#7dd3fc"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Btn" Property="Opacity" Value="0.65"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#b6b6c1"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
+        <Border Name="Chip" CornerRadius="6" Background="Transparent" Padding="12,7" Margin="1">
+          <ContentPresenter ContentSource="Header" HorizontalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chip" Property="Background" Value="#323236"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Chip" Property="Background" Value="#fafafa"/><Setter Property="Foreground" Value="#19191c"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#fafafa"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+        <DockPanel Background="Transparent" Margin="0,5">
+          <Border Name="Box" VerticalAlignment="Center" Background="#18181b" BorderBrush="#65656f" BorderThickness="1" Width="18" Height="18" CornerRadius="5" Margin="0,0,10,0">
+            <Path Name="Mark" Visibility="Hidden" Stroke="#151518" StrokeThickness="2" Data="M0,4 L4,8 L10,1" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </Border>
+          <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
+        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="White"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
     </Style>
   </Window.Resources>
-
-  <Grid Margin="18">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-      <RowDefinition Height="Auto"/>
-    </Grid.RowDefinitions>
-
-    <!-- Header -->
-    <DockPanel Grid.Row="0" Margin="0,0,0,14">
-      <StackPanel DockPanel.Dock="Left">
-        <TextBlock Text="Ventoy Ayar Düzenleyici" FontSize="20" FontWeight="Bold" Foreground="#F8FAFC"/>
-        <TextBlock Text="System Manager Pro · Görsel USB tema, renk paleti ve menü ayarları" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0"/>
-      </StackPanel>
-      <Border DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#0EA5E922" BorderBrush="#38BDF855" BorderThickness="1" CornerRadius="99" Padding="10,4">
-        <TextBlock x:Name="UsbBadge" Text="USB" FontSize="11" FontWeight="SemiBold" Foreground="#7DD3FC"/>
+  <Grid Margin="24,18">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,18">
+      <Border DockPanel.Dock="Right" Background="#202b28" BorderBrush="#315048" BorderThickness="1" CornerRadius="16" Padding="13,6" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="#34d399" Margin="0,0,8,0"/><TextBlock x:Name="UsbBadge" Foreground="#bef5dc" FontWeight="SemiBold"/></StackPanel>
       </Border>
+      <Border Background="#28282d" CornerRadius="10" Width="44" Height="44" Margin="0,0,12,0">
+        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="22" Text="&#xE771;" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      </Border>
+      <StackPanel><TextBlock Text="Ventoy ayarları" FontSize="22" FontWeight="SemiBold"/><TextBlock Text="Önyükleme menüsünü ve kurulum seçeneklerini düzenleyin." Foreground="#b2b2bc"/></StackPanel>
     </DockPanel>
-
-    <!-- Scrollable Body -->
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-      <StackPanel>
-
-        <!-- Live Preview Card -->
-        <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12" Padding="12">
-          <StackPanel>
-            <DockPanel Margin="0,0,0,8">
-              <TextBlock Text="CANLI ÖNYÜKLEME ÖNİZLEMESİ" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" DockPanel.Dock="Left"/>
-              <TextBlock x:Name="PrevMeta" Text="GUI · 1920x1080 · tr_TR" FontSize="10" FontFamily="Consolas" Foreground="#94A3B8" HorizontalAlignment="Right"/>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="1.05*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Border Background="#202024" BorderBrush="#313136" BorderThickness="1" CornerRadius="14" Padding="16">
+        <TabControl Name="Sections" Background="Transparent" BorderThickness="0" Foreground="#fafafa">
+          <TabControl.Template><ControlTemplate TargetType="TabControl">
+            <DockPanel>
+              <Border DockPanel.Dock="Top" Background="#151518" Padding="3" CornerRadius="9" Margin="0,0,0,16">
+                <UniformGrid Rows="1" IsItemsHost="True"/>
+              </Border>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ContentPresenter ContentSource="SelectedContent"/>
+              </ScrollViewer>
             </DockPanel>
-            <Border x:Name="PrevBox" CornerRadius="10" BorderBrush="#334155" BorderThickness="1" Height="156" ClipToBounds="True">
-              <Grid>
-                <Image x:Name="PrevBgImg" Stretch="UniformToFill" Opacity="0.72"/>
-                <StackPanel VerticalAlignment="Center" Margin="22,10">
-                  <TextBlock x:Name="PrevTitle" Text="System Manager Pro Boot" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
-                  <TextBlock x:Name="PrevSub" Text="Multi-Boot Kurulum Menüsü" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,10"/>
-                  <Border Background="#FFFFFF1A" CornerRadius="6" Padding="12,5" Margin="40,0,40,3">
-                    <TextBlock x:Name="PrevItem0" Text="▸ Windows 11 26H2 Türkçe" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold"/>
-                  </Border>
-                  <Border Padding="12,4" Margin="40,0,40,0">
-                    <TextBlock x:Name="PrevItem1" Text="  Windows 7 SP1 Türkçe" FontFamily="Consolas" FontSize="11"/>
-                  </Border>
-                  <TextBlock x:Name="PrevHint" Text="F2: Gözat  ·  F6: Araçlar  ·  Enter: Başlat" FontSize="9.5" HorizontalAlignment="Center" Margin="0,8,0,0" Opacity="0.85"/>
-                </StackPanel>
-              </Grid>
-            </Border>
-          </StackPanel>
-        </Border>
-
-        <!-- 2-Column Main Settings -->
-        <Grid Margin="0,0,0,12">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="1.25*"/>
-            <ColumnDefinition Width="12"/>
-            <ColumnDefinition Width="1*"/>
-          </Grid.ColumnDefinitions>
-
-          <!-- General Card -->
-          <Border Grid.Column="0" Style="{StaticResource CardBorder}">
+          </ControlTemplate></TabControl.Template>
+          <TabItem Header="Menü">
             <StackPanel>
-              <TextBlock Text="Genel Ayarlar" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,0,0,10"/>
+              <TextBlock Text="Menü görünümü" FontSize="15" FontWeight="Bold" Foreground="#fafafa" Margin="0,0,0,10"/>
               <Grid Margin="0,0,0,10">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
@@ -3289,94 +3543,91 @@ function ConvertTo-Brush([string]$hex, [string]$fallback) {
                   <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0">
-                  <TextBlock Text="Menü Dili" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
-                  <ComboBox x:Name="CbLang" Height="32"/>
+                  <TextBlock Text="Menü Dili" FontSize="12" Foreground="#a1a1aa" Margin="0,0,0,4"/>
+                  <ComboBox x:Name="CbLang" Height="34"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2">
-                  <TextBlock Text="Çözünürlük" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
-                  <ComboBox x:Name="CbGfx" Height="32"/>
+                  <TextBlock Text="Çözünürlük" FontSize="12" Foreground="#a1a1aa" Margin="0,0,0,4"/>
+                  <ComboBox x:Name="CbGfx" Height="34"/>
                 </StackPanel>
               </Grid>
 
-              <TextBlock Text="Menü Başlığı" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
+              <TextBlock Text="Menü Başlığı" FontSize="12" Foreground="#a1a1aa" Margin="0,0,0,4"/>
               <TextBox x:Name="TbTitle" Margin="0,0,0,10"/>
 
-              <TextBlock Text="Alt Yazı" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
+              <TextBlock Text="Alt başlık" FontSize="12" Foreground="#a1a1aa" Margin="0,0,0,4"/>
               <TextBox x:Name="TbSub" Margin="0,0,0,10"/>
 
-              <TextBlock Text="Arka Plan Resmi (Opsiyonel)" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
+              <TextBlock Text="Arka plan görseli" FontSize="12" Foreground="#a1a1aa" Margin="0,0,0,4"/>
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="TbImg" Grid.Column="0" IsReadOnly="True" Foreground="#CBD5E1"/>
+                <TextBox x:Name="TbImg" Grid.Column="0" IsReadOnly="True" Foreground="#d4d4d8"/>
                 <Button x:Name="BtnImg" Grid.Column="1" Content="Seç..." Style="{StaticResource SecondaryBtn}" Margin="6,0,0,0"/>
                 <Button x:Name="BtnImgClear" Grid.Column="2" Content="Temizle" Style="{StaticResource SecondaryBtn}" Margin="6,0,0,0"/>
               </Grid>
             </StackPanel>
-          </Border>
-
-          <!-- Clickable Color Palette Card -->
-          <Border Grid.Column="2" Style="{StaticResource CardBorder}">
+          </TabItem>
+          <TabItem Header="Renkler">
             <StackPanel>
-              <TextBlock Text="Renk Paleti" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,0,0,2"/>
-              <TextBlock Text="Rengi değiştirmek için kutuya tıklayın" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,10"/>
+              <TextBlock Text="Menü renkleri" FontSize="15" FontWeight="Bold" Foreground="#fafafa" Margin="0,0,0,2"/>
+              <TextBlock Text="Rengi değiştirmek için kutuya tıklayın" FontSize="12" Foreground="#a1a1aa" Margin="0,0,0,10"/>
               <StackPanel x:Name="ColorPanel"/>
             </StackPanel>
-          </Border>
-        </Grid>
-
-        <!-- Windows 11 Options Card -->
-        <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
-          <StackPanel>
-            <TextBlock Text="Windows 11 Kurulum Seçenekleri" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,0,0,10"/>
+          </TabItem>
+          <TabItem Header="ISO">
+            <StackPanel>
+            <TextBlock Text="ISO adları" FontSize="15" FontWeight="Bold" Foreground="#fafafa" Margin="0,0,0,2"/>
+            <TextBlock TextWrapping="Wrap" Text="Flash bellekteki .ISO dosyalarına önyükleme menüsünde görünecek sade isimler verin" FontSize="12" Foreground="#a1a1aa" Margin="0,0,0,10"/>
+            <StackPanel x:Name="IsoRowsPanel"/>
+          </StackPanel>
+          </TabItem>
+          <TabItem Header="Windows">
+            <StackPanel>
+            <TextBlock Text="Windows 11 kurulumu" FontSize="15" FontWeight="Bold" Foreground="#fafafa" Margin="0,0,0,10"/>
             <CheckBox x:Name="CkBypass" Content="Win 11 TPM 2.0 / Secure Boot / 4 GB RAM kontrolünü atla" Margin="0,0,0,8"/>
             <CheckBox x:Name="CkNro" Content="Win 11 Microsoft hesabı zorunluluğunu atla (Yerel hesap)"/>
             <StackPanel Margin="22,8,0,0">
-              <TextBlock Text="Yerel Hesap Adı (Opsiyonel · Önceden Belirle)" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
-              <TextBox x:Name="TbLocalUser" MaxLength="20"/>
-              <TextBlock Text="Üstteki yerel hesap kutusu işaretliyken bir ad yazarsanız Win 11 kurulumunda şifresiz yerel hesap otomatik oluşturulur." FontSize="10" Foreground="#64748B" Margin="0,4,0,0" TextWrapping="Wrap"/>
+              <TextBlock Text="Yerel hesap adı (isteğe bağlı)" FontSize="12" Foreground="#a1a1aa" Margin="0,0,0,4"/>
+              <TextBox x:Name="TbLocalUser" IsEnabled="{Binding IsChecked, ElementName=CkNro}" MaxLength="20"/>
+              <TextBlock Text="Üstteki yerel hesap kutusu işaretliyken bir ad yazarsanız Win 11 kurulumunda şifresiz yerel hesap otomatik oluşturulur." FontSize="12" Foreground="#a1a1aa" Margin="0,4,0,0" TextWrapping="Wrap"/>
             </StackPanel>
           </StackPanel>
-        </Border>
-
-        <!-- ISO Aliases Card -->
-        <Border Style="{StaticResource CardBorder}" Margin="0,0,0,6">
-          <StackPanel>
-            <TextBlock Text="ISO Görünen Adları (menu_alias)" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,0,0,2"/>
-            <TextBlock Text="Flash bellekteki .ISO dosyalarına önyükleme menüsünde görünecek sade isimler verin" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,10"/>
-            <StackPanel x:Name="IsoRowsPanel"/>
-          </StackPanel>
-        </Border>
-
-      </StackPanel>
-    </ScrollViewer>
-
-    <!-- Footer Save Bar -->
-    <Grid Grid.Row="2" Margin="0,12,0,0">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="Auto"/>
-      </Grid.ColumnDefinitions>
-      <TextBlock x:Name="StatusText" Grid.Column="0" VerticalAlignment="Center" FontSize="11.5" Foreground="#34D399" Text=""/>
-      <Button x:Name="BtnSave" Grid.Column="1" Content="Ayarları USB Belleğe Kaydet" Height="40" Padding="24,0" FontSize="13" FontWeight="Bold" Foreground="White" Cursor="Hand" BorderThickness="0">
-        <Button.Template>
-          <ControlTemplate TargetType="Button">
-            <Border CornerRadius="10" Padding="{TemplateBinding Padding}">
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                  <GradientStop Color="#06B6D4" Offset="0"/>
-                  <GradientStop Color="#2563EB" Offset="1"/>
-                </LinearGradientBrush>
-              </Border.Background>
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-          </ControlTemplate>
-        </Button.Template>
-      </Button>
+          </TabItem>
+        </TabControl>
+      </Border>
+      <Border Grid.Column="2" Background="#202024" BorderBrush="#313136" BorderThickness="1" CornerRadius="14" Padding="16">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <DockPanel Margin="0,0,0,15">
+            <TextBlock Text="Canlı önizleme" FontSize="15" FontWeight="SemiBold"/>
+            <TextBlock x:Name="PrevMeta" Foreground="#b5b5c0" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+          </DockPanel>
+          <Border Grid.Row="1" x:Name="PrevBox" CornerRadius="10" BorderBrush="#414149" BorderThickness="1" ClipToBounds="True">
+            <Grid>
+              <Image x:Name="PrevBgImg" Stretch="UniformToFill" Opacity="0.72"/>
+              <StackPanel VerticalAlignment="Center" Margin="20,0">
+                <TextBlock x:Name="PrevTitle" TextAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="19" FontWeight="Bold"/>
+                <TextBlock x:Name="PrevSub" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"/>
+                <Border Name="SelectedRow" CornerRadius="7" Padding="14,10" Margin="0,26,0,4">
+                  <TextBlock x:Name="PrevItem0" Text="▸ Windows 11" TextTrimming="CharacterEllipsis" FontFamily="Consolas" FontSize="13" FontWeight="Bold"/>
+                </Border>
+                <TextBlock x:Name="PrevItem1" Text="  Ubuntu" TextTrimming="CharacterEllipsis" FontFamily="Consolas" FontSize="13" Margin="14,8,14,20"/>
+                <TextBlock x:Name="PrevHint" Text="F2  Gözat     ·     F6  Araçlar     ·     Enter  Başlat" FontSize="11" HorizontalAlignment="Center" Margin="0,16,0,0"/>
+              </StackPanel>
+            </Grid>
+          </Border>
+          <TextBlock Grid.Row="2" Name="PreviewNote" Foreground="#acacb6" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="12" Text="Örnek menü gösteriliyor. USB’de ISO dosyası bulunamadı."/>
+        </Grid>
+      </Border>
     </Grid>
+    <DockPanel Grid.Row="2" Margin="0,18,0,0">
+      <Button DockPanel.Dock="Right" Name="BtnSave" Content="USB’ye kaydet" Style="{StaticResource SecondaryBtn}" Background="#fafafa" Foreground="#18181b" Height="39" Padding="24,0" FontWeight="SemiBold"/>
+      <TextBlock Name="StatusText" Foreground="#b2b2bd" VerticalAlignment="Center" Margin="0,0,14,0" TextWrapping="Wrap" Text="Değişiklikler kaydettiğinizde USB’ye uygulanır."/>
+    </DockPanel>
   </Grid>
 </Window>
 "@
@@ -3409,8 +3660,8 @@ $statusText   = $win.FindName('StatusText')
 $btnSave      = $win.FindName('BtnSave')
 
 $usbBadge.Text = "USB: $usbRoot"
-@('tr_TR', 'en_US') | ForEach-Object { [void]$cbLang.Items.Add($_) }
-$cbLang.SelectedItem = if ($script:state.lang -eq 'en_US') { 'en_US' } else { 'tr_TR' }
+@('Türkçe', 'English') | ForEach-Object { [void]$cbLang.Items.Add($_) }
+$cbLang.SelectedItem = if ($script:state.lang -eq 'en_US') { 'English' } else { 'Türkçe' }
 @('1920x1080', '1280x720', '1024x768', 'max') | ForEach-Object { [void]$cbGfx.Items.Add($_) }
 $cbGfx.SelectedItem = if (@('1920x1080', '1280x720', '1024x768', 'max') -contains $script:state.gfx) { $script:state.gfx } else { '1920x1080' }
 
@@ -3426,7 +3677,7 @@ $isoFiles = @(Get-ChildItem -Path $usbRoot -Filter '*.iso' -File -ErrorAction Si
 if ($isoFiles.Count -eq 0) {
   $emptyLbl = New-Object System.Windows.Controls.TextBlock
   $emptyLbl.Text = 'USB kök dizininde henüz .ISO dosyası bulunamadı.'
-  $emptyLbl.Foreground = ConvertTo-Brush '#64748B' '#64748B'
+  $emptyLbl.Foreground = ConvertTo-Brush '#a1a1aa' '#a1a1aa'
   $emptyLbl.FontStyle = 'Italic'
   [void]$isoRowsPanel.Children.Add($emptyLbl)
 } else {
@@ -3434,7 +3685,7 @@ if ($isoFiles.Count -eq 0) {
     $rel = '/' + $iso.Name
     $rowGrid = New-Object System.Windows.Controls.Grid
     $rowGrid.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
-    $c0 = New-Object System.Windows.Controls.ColumnDefinition; $c0.Width = New-Object System.Windows.GridLength(270)
+    $c0 = New-Object System.Windows.Controls.ColumnDefinition; $c0.Width = New-Object System.Windows.GridLength(145)
     $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
     [void]$rowGrid.ColumnDefinitions.Add($c0)
     [void]$rowGrid.ColumnDefinitions.Add($c1)
@@ -3443,7 +3694,7 @@ if ($isoFiles.Count -eq 0) {
     $lbl.Text = $rel
     $lbl.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas')
     $lbl.FontSize = 11
-    $lbl.Foreground = ConvertTo-Brush '#94A3B8' '#94A3B8'
+    $lbl.Foreground = ConvertTo-Brush '#a1a1aa' '#a1a1aa'
     $lbl.VerticalAlignment = 'Center'
     $lbl.TextTrimming = 'CharacterEllipsis'
     $lbl.ToolTip = $rel
@@ -3451,9 +3702,9 @@ if ($isoFiles.Count -eq 0) {
 
     $tb = New-Object System.Windows.Controls.TextBox
     $tb.Text = if ($script:aliases.ContainsKey($rel)) { $script:aliases[$rel] } else { '' }
-    $tb.Background = ConvertTo-Brush '#0F172A' '#0F172A'
-    $tb.Foreground = ConvertTo-Brush '#F8FAFC' '#F8FAFC'
-    $tb.BorderBrush = ConvertTo-Brush '#334155' '#334155'
+    $tb.Background = ConvertTo-Brush '#18181b' '#18181b'
+    $tb.Foreground = ConvertTo-Brush '#fafafa' '#fafafa'
+    $tb.BorderBrush = ConvertTo-Brush '#3f3f46' '#3f3f46'
     $tb.Padding = New-Object System.Windows.Thickness(8, 5, 8, 5)
     $tb.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
     [System.Windows.Controls.Grid]::SetColumn($tb, 1)
@@ -3467,17 +3718,21 @@ if ($isoFiles.Count -eq 0) {
 
 $script:updatePreview = {
   $prevMeta.Text = "$($script:state.mode) · $($cbGfx.SelectedItem) · $($cbLang.SelectedItem)"
-  $prevBox.Background = ConvertTo-Brush $script:state.bgCol '#0f172a'
+  $prevBox.Background = ConvertTo-Brush $script:state.bgCol '#18181b'
   $prevTitle.Text = if ($tbTitle.Text.Trim()) { $tbTitle.Text } else { 'System Manager Pro Boot' }
-  $prevTitle.Foreground = ConvertTo-Brush $script:state.titleCol '#e2e8f0'
+  $prevTitle.Foreground = ConvertTo-Brush $script:state.titleCol '#fafafa'
   $prevSub.Text = $tbSub.Text
   $prevSub.Visibility = if ($tbSub.Text.Trim()) { 'Visible' } else { 'Collapsed' }
   $prevSub.Foreground = ConvertTo-Brush $script:state.accCol '#38bdf8'
   $prevHint.Foreground = ConvertTo-Brush $script:state.accCol '#38bdf8'
   $prevItem0.Foreground = ConvertTo-Brush $script:state.selCol '#ffffff'
-  $prevItem1.Foreground = ConvertTo-Brush $script:state.itemCol '#cbd5e1'
+  $prevItem1.Foreground = ConvertTo-Brush $script:state.itemCol '#d4d4d8'
 
+  $color = $prevItem0.Foreground.Color
+  $luma = 0.2126 * $color.ScR + 0.7152 * $color.ScG + 0.0722 * $color.ScB
+  $win.FindName('SelectedRow').Background = if ($luma -gt 0.29) { ConvertTo-Brush '#303036' '#303036' } elseif ($luma -gt 0.179) { ConvertTo-Brush '#000000' '#000000' } else { ConvertTo-Brush '#ffffff' '#ffffff' }
   if ($script:isoInputs.Count -gt 0) {
+    $win.FindName('PreviewNote').Text = "USB’de $($script:isoInputs.Count) ISO dosyası var. Önizlemede en fazla iki dosya gösterilir."
     $d0 = if ($script:isoInputs[0].TextBox.Text.Trim()) { $script:isoInputs[0].TextBox.Text.Trim() } else { [System.IO.Path]::GetFileName($script:isoInputs[0].Image) }
     $prevItem0.Text = "▸ $d0"
     if ($script:isoInputs.Count -gt 1) {
@@ -3518,11 +3773,12 @@ $colorDefs = @(
 
 foreach ($cd in $colorDefs) {
   $btn = New-Object System.Windows.Controls.Button
-  $btn.Margin = New-Object System.Windows.Thickness(0, 0, 0, 7)
+  $btn.Style = $win.FindResource('SecondaryBtn')
+  $btn.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
   $btn.Cursor = 'Hand'
   $btn.BorderThickness = New-Object System.Windows.Thickness(1)
-  $btn.BorderBrush = ConvertTo-Brush '#334155' '#334155'
-  $btn.Background = ConvertTo-Brush '#0F172A' '#0F172A'
+  $btn.BorderBrush = ConvertTo-Brush '#3f3f46' '#3f3f46'
+  $btn.Background = ConvertTo-Brush '#18181b' '#18181b'
   $btn.HorizontalContentAlignment = 'Stretch'
   $btn.Padding = New-Object System.Windows.Thickness(9, 6, 9, 6)
 
@@ -3538,13 +3794,13 @@ foreach ($cd in $colorDefs) {
   $sw.Width = 22; $sw.Height = 22
   $sw.CornerRadius = New-Object System.Windows.CornerRadius(6)
   $sw.BorderThickness = New-Object System.Windows.Thickness(1)
-  $sw.BorderBrush = ConvertTo-Brush '#FFFFFF44' '#FFFFFF44'
-  $sw.Background = ConvertTo-Brush $script:state[$cd.Key] '#0f172a'
+  $sw.BorderBrush = ConvertTo-Brush '#44FFFFFF' '#44FFFFFF'
+  $sw.Background = ConvertTo-Brush $script:state[$cd.Key] '#18181b'
   [System.Windows.Controls.Grid]::SetColumn($sw, 0)
 
   $tl = New-Object System.Windows.Controls.TextBlock
   $tl.Text = $cd.Label
-  $tl.Foreground = ConvertTo-Brush '#E2E8F0' '#E2E8F0'
+  $tl.Foreground = ConvertTo-Brush '#fafafa' '#fafafa'
   $tl.VerticalAlignment = 'Center'
   $tl.Margin = New-Object System.Windows.Thickness(4, 0, 0, 0)
   [System.Windows.Controls.Grid]::SetColumn($tl, 1)
@@ -3553,7 +3809,7 @@ foreach ($cd in $colorDefs) {
   $hx.Text = $script:state[$cd.Key].ToUpper()
   $hx.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas')
   $hx.FontSize = 11
-  $hx.Foreground = ConvertTo-Brush '#94A3B8' '#94A3B8'
+  $hx.Foreground = ConvertTo-Brush '#a1a1aa' '#a1a1aa'
   $hx.VerticalAlignment = 'Center'
   [System.Windows.Controls.Grid]::SetColumn($hx, 2)
 
@@ -3562,10 +3818,10 @@ foreach ($cd in $colorDefs) {
   [void]$g.Children.Add($hx)
   $btn.Content = $g
 
-  $keyCap = $cd.Key
-  $swCap = $sw
-  $hxCap = $hx
+  $btn.Tag = @($cd.Key, $sw, $hx)
   $btn.Add_Click({
+    param($sender,$eventArgs)
+    $keyCap, $swCap, $hxCap = $sender.Tag
     $dlg = New-Object System.Windows.Forms.ColorDialog
     $dlg.FullOpen = $true
     try {
@@ -3574,11 +3830,11 @@ foreach ($cd in $colorDefs) {
     if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       $hex = ('#{0:X2}{1:X2}{2:X2}' -f $dlg.Color.R, $dlg.Color.G, $dlg.Color.B).ToLower()
       $script:state[$keyCap] = $hex
-      $swCap.Background = ConvertTo-Brush $hex '#0f172a'
+      $swCap.Background = ConvertTo-Brush $hex '#18181b'
       $hxCap.Text = $hex.ToUpper()
       & $script:updatePreview
     }
-  }.GetNewClosure())
+  })
 
   [void]$colorPanel.Children.Add($btn)
 }
@@ -3634,7 +3890,7 @@ $btnSave.Add_Click({
     control = @(
       @{ VTOY_WIN11_BYPASS_CHECK = $(if ($ckBypass.IsChecked) { '1' } else { '0' }) },
       @{ VTOY_WIN11_BYPASS_NRO = $(if ($ckNro.IsChecked) { '1' } else { '0' }) },
-      @{ VTOY_MENU_LANGUAGE = [string]$cbLang.SelectedItem }
+      @{ VTOY_MENU_LANGUAGE = $(if ($cbLang.SelectedItem -eq 'English') { 'en_US' } else { 'tr_TR' }) }
     )
     theme = @{ file = '/ventoy/theme/theme.txt'; gfxmode = [string]$cbGfx.SelectedItem; display_mode = $script:state.mode }
   }

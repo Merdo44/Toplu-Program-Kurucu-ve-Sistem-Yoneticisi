@@ -1,4 +1,4 @@
-# 🚀 System Manager Pro v5.9.0
+# 🚀 System Manager Pro v5.10.19
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
@@ -63,7 +63,7 @@ En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Topl
 | **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.7.1-mac-arm64.dmg` | — | `SystemManagerPro-2.7.1-mac-arm64.zip` |
 | **macOS** | Intel (`x64`) | `SystemManagerPro-2.7.1-mac-x64.dmg` | — | `SystemManagerPro-2.7.1-mac-x64.zip` |
 
-> **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde tüm paketleri otomatik derleyip yayınlar.
+> **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde Windows paketlerini derleyip yayınlar. macOS için release-macos.yml elle başlatılır.
 
 ---
 

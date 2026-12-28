@@ -108,6 +108,7 @@ import {
   isUsbOperationActive,
   listOtherOsIsos,
   listUsbDrives,
+  usbProtectionStatus,
   listWindowsIsoReleases,
   openMicrosoftMct,
   openVentoyJson,
@@ -152,6 +153,11 @@ import {
   stopWirelessBatteryTaskbar,
   WirelessBatterySettings,
 } from './services/wirelessBatteryService';
+
+// Match the installed Start menu shortcut, including when launched via electron.exe.
+const windowsAppId = 'com.merdo44.systemmanagerpro';
+const productName = 'System Manager Pro';
+if (process.platform === 'win32') app.setAppUserModelId(windowsAppId);
 
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -279,13 +285,14 @@ function saveSettings(next: Partial<UserSettings>): UserSettings {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
+    title: productName,
     width: 1360,
     height: 840,
     minWidth: 1120,
     minHeight: 700,
     frame: false,
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}),
-    backgroundColor: '#0B0F1A',
+    backgroundColor: '#18181b',
     icon: getAppIconPath(),
     show: false,
     webPreferences: {
@@ -296,6 +303,17 @@ function createWindow(): void {
       backgroundThrottling: false,
     },
   });
+
+  if (process.platform === 'win32') {
+    const executable = '"' + process.execPath + '"';
+    mainWindow.setAppDetails({
+      appId: windowsAppId,
+      appIconPath: getAppIconPath() || process.execPath,
+      appIconIndex: 0,
+      relaunchDisplayName: productName,
+      relaunchCommand: app.isPackaged ? executable : executable + ' "' + app.getAppPath() + '"',
+    });
+  }
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
@@ -653,7 +671,7 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle(
     'defender:openSecurity',
-    (_e, section?: 'home' | 'virus' | 'ransomware' | 'appbrowser') => openWindowsSecurity(section)
+    (_e, section?: 'home' | 'history' | 'virus' | 'ransomware' | 'appbrowser') => openWindowsSecurity(section)
   );
 
   // Native icon extraction
@@ -800,6 +818,8 @@ function registerIpcHandlers(): void {
   );
 
   // USB & Ventoy / Windows ISO Center
+  ipcMain.handle('usb:protectionStatus', usbProtectionStatus);
+  ipcMain.handle('usb:openAutoPlay', () => shell.openExternal('ms-settings:autoplay').then(() => true, () => false));
   ipcMain.handle('usb:list', () => listUsbDrives());
   ipcMain.handle('usb:latestVentoy', () => getLatestVentoy());
   ipcMain.handle('usb:launchVentoy', () =>
@@ -823,9 +843,9 @@ function registerIpcHandlers(): void {
     listWindowsIsoReleases(winVer === '10' ? '10' : '11')
   );
   ipcMain.handle('usb:repairDrive', (_e, diskNumber: number) => repairUsbDrive(diskNumber));
-  ipcMain.handle('usb:uninstallVentoy', (_e, diskNumbers: number[], backupAndRestore = true) =>
+  ipcMain.handle('usb:uninstallVentoy', (_e, diskNumbers: number[], backupAndRestore = true, label: string, deviceIds: string[]) =>
     uninstallVentoyFromDrives(diskNumbers, backupAndRestore !== false, (ev) =>
-      mainWindow?.webContents.send('usb:ventoyProgress', ev)
+      mainWindow?.webContents.send('usb:ventoyProgress', ev), label, deviceIds
     )
   );
   ipcMain.handle('usb:downloadWinIso', (_e, opts: DirectWinIsoOptions) =>
@@ -868,8 +888,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('usb:readVentoyConfig', (_e, driveLetter: string) => readVentoyConfig(driveLetter));
   ipcMain.handle('usb:loadVentoyPreset', () => loadVentoyPreset());
   ipcMain.handle('usb:listUsbIsos', (_e, driveLetter: string) => listUsbIsos(driveLetter));
-  ipcMain.handle('usb:saveVentoyConfig', (_e, driveLetters: string[], cfg: VentoyConfigOptions) =>
-    saveVentoyConfig(driveLetters, cfg)
+  ipcMain.handle('usb:saveVentoyConfig', (_e, driveLetters: string[], cfg: VentoyConfigOptions, deviceIds: string[]) =>
+    saveVentoyConfig(driveLetters, cfg, deviceIds)
   );
   ipcMain.handle('usb:openVentoyJson', (_e, driveLetter: string) => openVentoyJson(driveLetter));
   ipcMain.handle('usb:pickImage', async () => {
