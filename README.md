@@ -1,72 +1,82 @@
-# System Manager Pro
+![System Manager Pro — Kurulum, bakım ve sistem takibi](assets/cover.png)
 
 <p align="center">
-  <img src="assets/icon.png" width="84" alt="System Manager Pro" />
+  <a href="https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest"><img src="https://img.shields.io/github/v/release/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi?label=Son%20s%C3%BCr%C3%BCm&style=flat-square&color=087f8c" alt="Son sürüm" /></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-2563eb?style=flat-square" alt="Windows 10 ve 11" />
+  <img src="https://img.shields.io/badge/Katalog-172%20uygulama-334155?style=flat-square" alt="Katalogda 172 uygulama" />
 </p>
+
+**Windows’u yeni mi kurdunuz?** System Manager Pro’da tarayıcınızı, oyun platformlarınızı ve iş araçlarınızı tek seferde seçip sırayla kurabilirsiniz. Daha sonra aynı ekrandan güncellemeleri takip edebilir, bilgisayarınızı yavaşlatan süreçleri ve diskte yer kaplayan dosyaları inceleyebilirsiniz.
 
 <p align="center">
-  <a href="https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest"><img src="https://img.shields.io/github/v/release/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi?label=Son%20s%C3%BCr%C3%BCm&style=for-the-badge&color=2563eb" alt="Son sürüm" /></a>
-  <img src="https://img.shields.io/badge/Windows-x64%20%7C%20x86-0f766e?style=for-the-badge" alt="Windows x64 ve x86" />
+  <strong><a href="https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest">Windows için indir</a></strong> &nbsp; · &nbsp;
+  <a href="#hangi-dosyayı-indirmeliyim">Hangi dosyayı indirmeliyim?</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases">Sürüm notları</a>
 </p>
 
-System Manager Pro ile Windows kurulumundan sonra ihtiyaç duyduğunuz programları topluca kurabilir, güncellemeleri takip edebilir ve bilgisayarınızın bakımını tek panelden yönetebilirsiniz.
+## Programlarınızı tek seferde kurun
 
-**[Son sürümü indir](https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest)** · [Sürüm notları](https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases) · [Ekran görüntüleri](#ekran-görüntüleri)
+1. **Program Kurucu** sayfasında **Yüklü Olmayan** sekmesini açın.
+2. İstediğiniz programları seçin. Sağdaki **İşlem Kuyruğu** içinde sürükleyerek sıralarını değiştirebilirsiniz.
+3. Listeyi kontrol edip **Seçilenleri Kur** düğmesine basın. Yüklü programların yeni sürümleri için **Güncelleme** sekmesine geçin.
 
-## İlk kurulum
+![Program Kurucu’da seçilen üç uygulama ve sağdaki kurulum sırası](assets/preview_catalog.png)
 
-1. Windows sürümünüze uygun **x64** veya **x86** paketini seçin. **Setup.exe** uygulamayı kurar. **Portable.exe** kurulum gerektirmez. **ZIP** arşivini kullanmak için önce klasöre çıkarın.
-2. **Program Kurucu → Yüklü Olmayan** sekmesinde ihtiyacınız olan uygulamaları seçin. İşlem kuyruğunu inceleyip **Seçilenleri Kur** düğmesine basın.
-3. Aynı listeyi başka bir bilgisayarda kullanmak için **Dışa Aktar** ile JSON profili kaydedin. Diğer bilgisayarda **İçe Aktar** ile listeyi açın.
+> **Bir sonraki kurulumda zaman kazanın.** Seçimlerinizi **Dışa Aktar** ile dosyaya kaydedin. Format sonrasında veya başka bir bilgisayarda **İçe Aktar** ile aynı listeyi açın.
 
-## Neler yapabilirsiniz?
+## Açık ve koyu tema
 
-| Bölüm | Özellikler |
+**Genel Bakış** ekranında işlemci, ekran kartı, bellek ve disk kullanımını birlikte izleyin. Desteklenen kablosuz kulaklık, fare ve kumandaların pil seviyelerini BatteryHub ile görebilirsiniz. Temayı değiştirmek için sağ üstteki güneş veya ay simgesine tıklayın.
+
+| Açık tema | Koyu tema |
+| :---: | :---: |
+| [![Açık temada sistem özeti](assets/preview_light.png)](assets/preview_light.png) | [![Koyu temada sistem özeti](assets/preview_dashboard.png)](assets/preview_dashboard.png) |
+
+*Görselleri büyütmek için üzerlerine tıklayın. Ekran görüntüleri v5.10.26 arayüzünden örnek verilerle alınmıştır.*
+
+## Bilgisayarınızda yer açın
+
+| Derin Kaldırıcı | Disk Temizleyici |
 | --- | --- |
-| Program Kurucu | 172 uygulama, WinGet ve Microsoft Store desteği, hazır paketler ve toplu güncelleme |
-| Derin Kaldırıcı ve Disk Temizleyici | Program kaldırma, kalan dosyaları inceleme ve büyük klasörleri bulma |
-| Sistem İzleyici ve Disk Sağlığı | CPU, GPU, RAM, disk ve S.M.A.R.T. verileri, BatteryHub ile desteklenen kablosuz cihazların pil takibi |
-| Optimizasyon ve Gizlilik | Güç planları, ekran kartı ayarları, oyun, iş ve günlük kullanım için gizlilik önerileri |
-| Ağ ve Güvenlik | Hız testi, DNS seçimi, ağ onarımı ve Microsoft Defender taramaları |
-| Sürücüler ve Başlangıç | Sürücü envanteri, yedekleme, geri yükleme ve başlangıç uygulamalarını yönetme |
-| USB ve Ventoy | Önyüklenebilir USB hazırlama, ISO indirme ve indirme hızını sınırlandırma |
+| [![Yüklü programların boyutları ve Kaldır ve Tara düğmeleri](assets/preview_uninstaller.png)](assets/preview_uninstaller.png) | [![Kategoriye göre temizlenebilecek dosyalar](assets/preview_cleaner.png)](assets/preview_cleaner.png) |
+| Programları boyuta göre sıralayın. **Kaldır & Tara** ile kaldırma sonrasında kalan dosyaları ve kayıt defteri girdilerini inceleyin. | **Analiz Et** ile ne kadar alan açabileceğinizi görün. Temizlemeden önce özellikle **Koşullu** olarak işaretlenen kategorileri kontrol edin. |
 
-> **USB hazırlamadan önce** hedef belleği kontrol edin ve önemli dosyalarınızı yedekleyin. Temiz kurulum seçili bellekteki verileri siler.
+## Windows korumasını kontrol edin
 
-## Ekran görüntüleri
+**Güvenlik** sayfasında Microsoft Defender’ın durumunu ve son tarama zamanını görebilirsiniz. Hızlı tarama başlatabilir, tüm bilgisayarı veya yalnızca seçtiğiniz klasörü tarayabilirsiniz.
 
+![Açık temada Microsoft Defender durumu ve tarama seçenekleri](assets/preview_security.png)
 
-### 1. Canlı Sistem Özeti (Dashboard) — Donanım, RAM & USB Bellekler
-Anlık CPU, RAM ve disk kullanımı, anakart modeli, işlemci/ekran kartı bilgileri, RAM modülleri (GB, DDR, MHz, Dual/Single Channel) ve takılı USB bellekler tek ekranda.
+## Diğer araçlar
 
-<p align="center">
-  <img src="assets/preview_dashboard.png" alt="System Manager Pro Genel Bakış" width="96%" />
-</p>
+| Yapmak istediğiniz işlem | Açacağınız bölüm |
+| --- | --- |
+| Belleği en çok kullanan uygulamaları bulmak | Sistem İzleyici → Süreçler |
+| SSD veya sabit disk sıcaklığını ve sağlık değerlerini görmek | Disk Sağlığı |
+| Windows açılırken çalışan uygulamaları düzenlemek | Başlangıç |
+| İnternet hızını ölçmek veya DNS değiştirmek | Ağ & Onarım |
+| Oyun, iş veya günlük kullanım için önerileri incelemek | Gizlilik & Servisler |
+| Format öncesinde sürücüleri yedeklemek | Sürücüler |
+| ISO indirmek ve önyüklenebilir USB bellek hazırlamak | USB & Ventoy |
 
-### 2. Program Kurucu ve işlem kuyruğu
-Kataloğu **Tümü**, **Yüklü**, **Yüklü Olmayan**, **Güncelleme** veya **Seçili** sekmelerinden filtreleyin. Sağdaki kuyrukta işlem sırasını sürükleyerek değiştirebilirsiniz.
+> **USB belleği hazırlarken** doğru diski seçtiğinizden emin olun. Temiz kurulum bellekteki verileri siler. Önemli dosyalarınızı önce başka bir diske yedekleyin.
 
-<p align="center">
-  <img src="assets/preview_catalog.png" alt="System Manager Pro Program Kurucu" width="96%" />
-</p>
+## Hangi dosyayı indirmeliyim?
 
-### 3. Derin Kaldırıcı ve Disk Temizleyici
-Kaldırma işleminden sonra kalan klasörleri ve kayıt defteri girdilerini inceleyin. Disk Temizleyici ile alan kaplayan dosyaları bulun.
+[İndirme sayfasında](https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest) **Assets** listesini açın. Windows’ta **Ayarlar → Sistem → Hakkında → Sistem türü** bölümünden bilgisayarınızın 64 bit mi, 32 bit mi olduğunu kontrol edebilirsiniz.
 
-<p align="center">
-  <img src="assets/preview_uninstaller.png" alt="Derin Kaldırıcı" width="48%" />
-  &nbsp;
-  <img src="assets/preview_cleaner.png" alt="Disk Temizleyici" width="48%" />
-</p>
+| Kullanım | 64 bit Windows | 32 bit Windows |
+| --- | --- | --- |
+| Bilgisayara kurmak için | `x64-Setup.exe` | `x86-Setup.exe` |
+| Kurmadan çalıştırmak için | `x64-Portable.exe` | `x86-Portable.exe` |
+| Klasöre çıkarmak için | `x64.zip` | `x86.zip` |
 
-### 4. Windows Defender & Tehdit Koruması
-Canlı koruma durumu, imza ve motor sürümü, **Gerçek Zamanlı Koruma** açma/kapama anahtarı, Windows Güvenliği kısayolu, imza güncelleme ve Hızlı / Tam / Özel klasör tarama motoru.
+Dosya adının sonuna bakın. Örneğin 64 bit Windows’a kurulum yapmak için **x64-Setup.exe** ile biten dosyayı seçin. **Source code** dosyaları geliştiriciler içindir.
 
-<p align="center">
-  <img src="assets/preview_security.png" alt="Windows Defender & Güvenlik" width="96%" />
-</p>
+Toplu program kurulumu için WinGet gerekir. Bazı sistem işlemlerinde Windows yönetici onayı isteyebilir.
 
 ---
+
 
 <details>
 <summary>Eski sürüm notları (v2.x)</summary>
@@ -136,6 +146,9 @@ Canlı koruma durumu, imza ve motor sürümü, **Gerçek Zamanlı Koruma** açma
 
 </details>
 
+<details>
+<summary>Geliştiriciler için kurulum ve proje yapısı</summary>
+
 ## 🛠️ Geliştirme & Derleme
 
 Gereksinimler: **Node.js 20+** ve **Windows 10/11 (WinGet yüklü)**.
@@ -161,15 +174,17 @@ npm run dist:mac     # macOS arm64 + x64 (DMG, ZIP)
 ## 📁 Proje Yapısı
 
 ```text
-├── .github/workflows/ # Otomatik çoklu platform GitHub Release derleme (Win x64/x86 + macOS)
+├── .github/workflows/ # Otomatik Windows ve isteğe bağlı macOS derlemesi
 ├── assets/            # Uygulama ikonu (icon.ico/png) ve gerçek arayüz ekran görüntüleri
 ├── electron/          # Electron main process, preload ve PowerShell/WinGet/Defender servisleri
 ├── src/
 │   ├── components/    # TitleBar, Sidebar, AppCard, AppIcon, DockedQueuePanel, ErrorBoundary
 │   ├── context/       # Global durum yönetimi (AppContext)
 │   ├── data/          # Uygulama kataloğu catalog.json ve preset'ler
-│   └── pages/         # 8 ana modül sayfası
+│   └── pages/         # Uygulama sayfaları
 ├── logolar/           # Yerel yüksek çözünürlüklü uygulama ikonları
 ├── scripts/           # İkon üretici ve katalog scriptleri
 └── legacy/            # Önceki v1 PowerShell/WPF sürümü
 ```
+
+</details>
