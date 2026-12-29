@@ -3,12 +3,13 @@ import { motion } from 'framer-motion';
 import { Loader2, Power, RefreshCw } from 'lucide-react';
 import { StartupItem } from '../types/smp';
 import { useApp } from '../context/AppContext';
-import { SkeletonLoader } from '../components/SkeletonLoader';
+import { SkeletonLoader, useListRows } from '../components/SkeletonLoader';
 import { AppIcon } from '../components/AppIcon';
 
 export const StartupPage: React.FC = () => {
   const { pushToast } = useApp();
   const [items, setItems] = useState<StartupItem[]>([]);
+  const loadingRows = useListRows(155, 63);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -101,9 +102,7 @@ export const StartupPage: React.FC = () => {
 
       <div className="glass-card rounded-2xl overflow-hidden">
         {loading ? (
-          <div className="p-4">
-            <SkeletonLoader variant="rows" label="Başlangıç öğeleri okunuyor..." />
-          </div>
+          <SkeletonLoader rows={loadingRows} variant="startup" label="Başlangıç öğeleri okunuyor..." />
         ) : loadError ? (
           <div className="p-12 text-center text-sm text-rose-400">
             {loadError}

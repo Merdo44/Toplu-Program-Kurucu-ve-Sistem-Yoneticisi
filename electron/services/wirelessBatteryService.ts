@@ -140,7 +140,7 @@ function findExeInDir(dir: string, depth = 0): string | null {
   return null;
 }
 
-function findInstalledBatteryHub(): { exePath: string | null; version: string | null } {
+export function findInstalledBatteryHub(): { exePath: string | null; version: string | null } {
   const baseDir = getBatteryHubBaseDir();
   if (!fs.existsSync(baseDir)) return { exePath: null, version: null };
 
@@ -640,29 +640,7 @@ export interface WirelessBatterySettings {
   overlayLowOnly: boolean;
 }
 
-const DEFAULT_BATTERY_SETTINGS: WirelessBatterySettings = {
-  taskbarWidget: true,
-  widgetStyle: 0,
-  showPercentSign: true,
-  showLevelBar: false,
-  brandColors: false,
-  otherTaskbars: true,
-  smallTaskbarIcons: false,
-  moveToTrayWhenEmpty: false,
-  taskbarOffset: 0,
-  defaultAlertThreshold: 20,
-  chargedAlert: true,
-  chargeLimitAlert: 0,
-  pollIntervalSeconds: 60,
-  idleAwarePolling: false,
-  dimSleepingDevices: true,
-  keepMouseLastKnown: false,
-  recordBatteryHistory: true,
-  idleControllerDisconnectMinutes: 0,
-  gameOverlay: false,
-  overlayNames: false,
-  overlayLowOnly: false,
-};
+import { DEFAULT_BATTERY_SETTINGS } from '../batteryDefaults';
 
 function toSignedInt32(val: unknown, fallback: number): number {
   if (val === null || val === undefined || val === '') return fallback;

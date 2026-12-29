@@ -1,3 +1,5 @@
+import { ThemedSelect } from '../components/ThemedSelect';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -422,7 +424,7 @@ export const CleanerPage: React.FC = () => {
         </div>
       )}
 
-      {safeCategories.length === 0 ? (
+      {scanning && !safeCategories.length ? <SkeletonLoader variant="cleaner" label="Temizlik alanları taranıyor…"/> : safeCategories.length === 0 ? (
         <div className="glass-card rounded-2xl p-14 flex flex-col items-center justify-center text-center gap-4">
           <div className="w-16 h-16 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center shadow-[0_0_28px_-6px_rgba(6,182,212,0.55)]">
             {scanning ? (
@@ -780,7 +782,7 @@ export const CleanerPage: React.FC = () => {
             {largeFilter === 'game' && largeCategoryCounts.games.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 pl-1">
                 <span className="text-[11px] text-[var(--text-muted)] mr-1">Oyun seç:</span>
-                <select
+                <ThemedSelect
                   value={selectedGame}
                   onChange={(e) => setSelectedGame(e.target.value)}
                   className="glass-card px-2.5 py-1 rounded-lg text-[11px] font-medium outline-none focus:border-[var(--sel-border)] bg-transparent"
@@ -793,7 +795,7 @@ export const CleanerPage: React.FC = () => {
                       {gn} ({count})
                     </option>
                   ))}
-                </select>
+                </ThemedSelect>
                 {largeCategoryCounts.games.slice(0, 6).map(([gn, count]) => (
                   <button
                     key={gn}
@@ -813,6 +815,7 @@ export const CleanerPage: React.FC = () => {
           </div>
         )}
 
+        {scanningLarge && !largeFiles.length && <SkeletonLoader variant="files" label="Büyük dosyalar taranıyor…"/>}
         {largeFiles.length > 0 && filteredLargeFiles.length === 0 && (
           <div className="rounded-xl border border-[var(--border-subtle)] bg-white/[0.02] p-4 text-center text-xs text-[var(--text-muted)]">
             Bu kategoride veya aramada eşleşen büyük dosya bulunamadı.
@@ -975,6 +978,7 @@ export const CleanerPage: React.FC = () => {
           </div>
         </div>
 
+        {scanningTreemap && !treemapNodes.length && <SkeletonLoader variant="treemap" label="Disk haritası taranıyor…"/>}
         {treemapNodes.length > 0 && (() => {
           const hasLarge = treemapNodes.some((n) => n.bytes >= 1024 * 1024);
           const visibleNodes = (hasLarge

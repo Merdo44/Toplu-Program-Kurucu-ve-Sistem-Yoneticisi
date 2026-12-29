@@ -38,6 +38,7 @@ with sync_playwright() as pw:
             nav.nth(i).click()
             page.wait_for_timeout(450)
             main = page.locator('main')
+            expect(main.locator('[data-page-loading]')).to_have_count(0)
             text = main.inner_text().strip()
             assert len(text)>15 and text not in seen, (i,text[:80])
             seen.add(text)

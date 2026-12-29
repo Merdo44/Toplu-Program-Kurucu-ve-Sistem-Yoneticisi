@@ -143,6 +143,7 @@ import {
   scanProgramLeftovers,
 } from './services/uninstallerService';
 import {
+  findInstalledBatteryHub,
   getWirelessBatterySettings,
   getWirelessBatteryState,
   installOrUpdateBatteryHub,
@@ -200,7 +201,7 @@ interface UserSettings {
   isoSpeedLimitMBps?: number;
   autoMaintenance: {
     enabled: boolean;
-    intervalDays: 7 | 14 | 30;
+    intervalDays: number;
     cleanTemp: boolean;
     checkUpdates: boolean;
     lastRunAt?: string;
@@ -469,7 +470,10 @@ function registerIpcHandlers(): void {
   });
 
   // WinGet
-  ipcMain.handle('winget:status', () => getInstalledAndUpgradable());
+  ipcMain.handle('winget:status', async () => ({
+    ...await getInstalledAndUpgradable(),
+    batteryHubPortable: Boolean(findInstalledBatteryHub().exePath),
+  }));
   ipcMain.handle('winget:versions', (_e, id: string) => getAppVersions(id));
   ipcMain.handle(
     'winget:batch',

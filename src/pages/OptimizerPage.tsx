@@ -1,3 +1,5 @@
+import { ThemedSelect } from '../components/ThemedSelect';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   BatteryCharging,
@@ -63,7 +65,7 @@ export const OptimizerPage: React.FC = () => {
   const { pushToast, settings } = useApp();
   const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
   const [state, setState] = useState<OptimizerState | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(window.smp?.optimizer));
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [busyTweak, setBusyTweak] = useState<string | null>(null);
   const [busyGame, setBusyGame] = useState<string | null>(null);
@@ -322,6 +324,7 @@ export const OptimizerPage: React.FC = () => {
         </button>
       </div>
 
+      {loading && !state ? <SkeletonLoader variant="optimizer" label="Optimizasyon ayarları okunuyor…"/> : <>
       {/* Hardware Profile Banner */}
       {profile && (
         <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 border border-blue-500/25">
@@ -437,7 +440,7 @@ export const OptimizerPage: React.FC = () => {
                   <InfoHint text="Bilgisayara dokunulmadığında monitörün kapanma süresi. Hem masaüstü hem laptopta OLED/elektrik tasarrufu sağlar." />
                 )}
               </label>
-              <select
+              <ThemedSelect
                 value={state.powerCustom.screenTimeoutMin}
                 disabled={busyPowerCustom !== null}
                 onChange={(e) => handleSetPowerCustom('screenTimeoutMin', Number(e.target.value))}
@@ -448,7 +451,7 @@ export const OptimizerPage: React.FC = () => {
                     {m === 0 ? 'Hiçbir zaman' : `${m} dakika`}
                   </option>
                 ))}
-              </select>
+              </ThemedSelect>
               {!isMinimal && (
                 <p className="text-[10px] text-[var(--text-muted)] leading-snug">
                   Bilgisayara dokunulmadığında monitörün kapanma süresi. Hem masaüstü hem laptopta OLED/elektrik tasarrufu sağlar.
@@ -463,7 +466,7 @@ export const OptimizerPage: React.FC = () => {
                   <InfoHint text="Boşta kaldığında PC'nin uyku moduna geçme süresi. Masaüstünde uzun indirme/oyun için 'Hiçbir zaman' uygundur." />
                 )}
               </label>
-              <select
+              <ThemedSelect
                 value={state.powerCustom.sleepTimeoutMin}
                 disabled={busyPowerCustom !== null}
                 onChange={(e) => handleSetPowerCustom('sleepTimeoutMin', Number(e.target.value))}
@@ -474,7 +477,7 @@ export const OptimizerPage: React.FC = () => {
                     {m === 0 ? 'Hiçbir zaman' : `${m} dakika`}
                   </option>
                 ))}
-              </select>
+              </ThemedSelect>
               {!isMinimal && (
                 <p className="text-[10px] text-[var(--text-muted)] leading-snug">
                   Boşta kaldığında PC'nin uyku moduna geçme süresi. Masaüstünde uzun indirme/oyun için "Hiçbir zaman" uygundur.
@@ -489,7 +492,7 @@ export const OptimizerPage: React.FC = () => {
                   <InfoHint text="CPU'nun boşta ineceği en düşük hız. %5 serin/sessiz tutar; %100 sadece masaüstü rekabetçi oyun içindir." />
                 )}
               </label>
-              <select
+              <ThemedSelect
                 value={state.powerCustom.minCpuPercent}
                 disabled={busyPowerCustom !== null}
                 onChange={(e) => handleSetPowerCustom('minCpuPercent', Number(e.target.value))}
@@ -500,7 +503,7 @@ export const OptimizerPage: React.FC = () => {
                     %{p}
                   </option>
                 ))}
-              </select>
+              </ThemedSelect>
               {!isMinimal && (
                 <p className="text-[10px] text-[var(--text-muted)] leading-snug">
                   CPU'nun boşta ineceği en düşük hız. %5 serin/sessiz tutar; %100 sadece masaüstü rekabetçi oyun içindir.
@@ -689,7 +692,7 @@ export const OptimizerPage: React.FC = () => {
                   <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
                     Güç Yönetimi Modu
                   </label>
-                  <select
+                  <ThemedSelect
                     disabled={busyNv3D}
                     value={state.nvidia.settings3d.powerMode}
                     onChange={(e) => handleSetNv3D({ powerMode: e.target.value as Nvidia3DSettings['powerMode'] })}
@@ -698,14 +701,14 @@ export const OptimizerPage: React.FC = () => {
                     <option value="normal" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Normal</option>
                     <option value="optimal" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Optimum Güç</option>
                     <option value="maxPerf" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Maksimum Performans</option>
-                  </select>
+                  </ThemedSelect>
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
                     Doku Süzme — Kalite
                   </label>
-                  <select
+                  <ThemedSelect
                     disabled={busyNv3D}
                     value={state.nvidia.settings3d.textureQuality}
                     onChange={(e) => handleSetNv3D({ textureQuality: e.target.value as Nvidia3DSettings['textureQuality'] })}
@@ -715,14 +718,14 @@ export const OptimizerPage: React.FC = () => {
                     <option value="perf" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Performans</option>
                     <option value="quality" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Kalite (Varsayılan)</option>
                     <option value="highQuality" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Yüksek Kalite</option>
-                  </select>
+                  </ThemedSelect>
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-semibold text-[var(--text-secondary)] block">
                     Düşük Gecikme Modu
                   </label>
-                  <select
+                  <ThemedSelect
                     disabled={busyNv3D}
                     value={state.nvidia.settings3d.lowLatency}
                     onChange={(e) => handleSetNv3D({ lowLatency: e.target.value as Nvidia3DSettings['lowLatency'] })}
@@ -731,7 +734,7 @@ export const OptimizerPage: React.FC = () => {
                     <option value="off" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Kapalı</option>
                     <option value="on" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Açık (1 Kare)</option>
                     <option value="ultra" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Ultra (Boost)</option>
-                  </select>
+                  </ThemedSelect>
                 </div>
               </div>
             </div>
@@ -767,11 +770,7 @@ export const OptimizerPage: React.FC = () => {
           </div>
         </div>
         <div className={`glass-card rounded-2xl divide-y divide-[var(--border-subtle)] ${isMinimal ? 'overflow-visible' : 'overflow-hidden'}`}>
-          {loading && !state ? (
-            <div className="p-8 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
-              <Loader2 className="w-4 h-4 animate-spin" /> Ayarlar okunuyor...
-            </div>
-          ) : (
+          {(
             (state?.tweaks || [])
               .filter((t) => tweakCat === 'all' || t.category === tweakCat)
               .map((tweak) => (
@@ -905,6 +904,7 @@ export const OptimizerPage: React.FC = () => {
           )}
         </div>
       </div>
+    </>}
     </div>
   );
 };

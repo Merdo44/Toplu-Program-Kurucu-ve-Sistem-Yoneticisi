@@ -1,13 +1,13 @@
+import { SkeletonLoader } from '../components/SkeletonLoader';
 import React, { useDeferredValue, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowUpCircle,
-  Check,
+  Eraser,
   Download,
   ListChecks,
   RefreshCw,
   Search,
-  Square,
   Upload,
   X,
 } from 'lucide-react';
@@ -27,7 +27,7 @@ const CATEGORIES: Array<AppCategory | 'All'> = [
   'Runtimes',
 ];
 
-type StatusFilter = 'all' | 'installed' | 'upgradable' | 'selected';
+type StatusFilter = 'all' | 'installed' | 'missing' | 'upgradable' | 'selected';
 
 interface CatalogPageProps {
   showDockedPanel?: boolean;
@@ -42,6 +42,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 }) => {
   const {
     catalog,
+    installedStatus,
     isCheckingStatus,
     refreshInstalledStatus,
     isAppInstalled,
@@ -68,6 +69,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     const q = deferredQuery.trim().toLowerCase();
     return catalog.filter((app) => {
       if (category !== 'All' && app.category !== category) return false;
+      if (statusFilter === 'missing' && (!installedStatus || isAppInstalled(app))) return false;
       if (statusFilter === 'installed' && !isAppInstalled(app)) return false;
       if (statusFilter === 'upgradable' && !isAppUpgradable(app)) return false;
       if (statusFilter === 'selected' && !isInQueue(app.id)) return false;
@@ -77,20 +79,12 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       }
       return true;
     });
-  }, [catalog, category, deferredQuery, isAppInstalled, isAppUpgradable, isInQueue, statusFilter]);
+  }, [catalog, category, deferredQuery, installedStatus, isAppInstalled, isAppUpgradable, isInQueue, statusFilter]);
 
   const selectedInFilteredCount = useMemo(
     () => filtered.filter((app) => isInQueue(app.id)).length,
     [filtered, isInQueue]
   );
-
-  const handleSelectAllFiltered = () => {
-    if (filtered.length === 0) return;
-    const additions = filtered.filter((app) => !isInQueue(app.id));
-    if (!additions.length) return;
-    addManyToQueue(additions);
-    pushToast('Tümü seçildi', 'info', `${additions.length} uygulama kuyruğa eklendi.`);
-  };
 
   const handleRemoveAllFiltered = () => {
     if (selectedInFilteredCount === 0) return;
@@ -216,6 +210,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             [
               ['all', 'Tümü'],
               ['installed', 'Yüklü'],
+              ['missing', 'Yüklü Olmayan'],
               ['upgradable', 'Güncelleme'],
               ['selected', `Seçili (${queue.length})`],
             ] as Array<[StatusFilter, string]>
@@ -224,6 +219,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             return (
               <button
                 key={id}
+                aria-pressed={active}
                 onClick={() => setStatusFilter(id)}
                 className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                   active
@@ -276,20 +272,12 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2.5 glass-card rounded-xl px-3.5 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={handleSelectAllFiltered}
-            disabled={filtered.length === selectedInFilteredCount}
-            className="glass-card inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-40"
-          >
-            <Check className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-            Tümünü Seç ({filtered.length})
-          </button>
-          <button
             onClick={handleRemoveAllFiltered}
             disabled={selectedInFilteredCount === 0}
             title="Yalnızca listedeki seçimi temizler, bilgisayardan kaldırmaz"
             className="glass-card inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-40"
           >
-            <Square className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            <Eraser className="w-4 h-4" />
             Seçimi Temizle
           </button>
         </div>
@@ -321,9 +309,9 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       </div>
 
       {/* Cards Grid */}
-      {filtered.length === 0 ? (
+      {isCheckingStatus && !installedStatus && (statusFilter === 'installed' || statusFilter === 'missing' || statusFilter === 'upgradable' || !catalog.length) ? <SkeletonLoader variant={showDockedPanel?'catalogDock':'catalog'} label="Programlar denetleniyor…"/> : filtered.length === 0 ? (
         <div className="glass-card rounded-2xl p-12 text-center text-sm text-[var(--text-muted)]">
-          Filtreyle eşleşen uygulama bulunamadı.
+          {statusFilter==='missing' && !installedStatus ? 'Yüklü uygulamalar okunamadı. Yenile ile tekrar deneyin.' : 'Filtreyle eşleşen uygulama bulunamadı.'}
         </div>
       ) : (
         <div

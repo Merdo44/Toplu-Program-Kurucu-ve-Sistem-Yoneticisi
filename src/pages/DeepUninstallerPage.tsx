@@ -1,5 +1,6 @@
+import { LayoutSkeleton } from '../components/SkeletonLoader';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { InstalledProgram } from '../types/smp';
 import { useApp } from '../context/AppContext';
 import { AppIcon } from '../components/AppIcon';
@@ -10,7 +11,7 @@ type UninstallerSort = 'recent' | 'size-desc' | 'size-asc' | 'name';
 export const DeepUninstallerPage: React.FC = () => {
   const { pushToast } = useApp();
   const [programs, setPrograms] = useState<InstalledProgram[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(window.smp?.uninstaller));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<UninstallerSort>('recent');
@@ -167,39 +168,36 @@ export const DeepUninstallerPage: React.FC = () => {
       </div>
 
       <div className="glass-card rounded-2xl overflow-hidden">
-        <div className="max-h-[calc(100vh-250px)] overflow-y-auto divide-y divide-[var(--border-subtle)]">
-          {loading ? (
-            <div className="p-10 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
-              <Loader2 className="w-4 h-4 animate-spin" /> Programlar taranıyor...
-            </div>
-          ) : loadError ? (
+        <LayoutSkeleton loading={loading} label="Programlar taranıyor…" className="max-h-[calc(100vh-250px)] overflow-y-auto [scrollbar-gutter:stable] divide-y divide-[var(--border-subtle)]">
+          {!loading && loadError ? (
             <div className="p-10 text-center text-sm text-rose-400">{loadError}</div>
-          ) : filtered.length === 0 ? (
+          ) : !loading && filtered.length === 0 ? (
             <div className="p-10 text-center text-sm text-[var(--text-muted)]">
               Program bulunamadı.
             </div>
           ) : (
-            filtered.map((p) => (
+            (loading ? Array<InstalledProgram | null>(Math.ceil(window.innerHeight / 40) + 1).fill(null) : filtered).map((p, index) => (
               <div
-                key={p.registryKey}
+                key={p?.registryKey ?? index} data-program-row=""
                 className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-white/5 transition"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <AppIcon name={p.displayName} exePath={p.exePath} displayIcon={p.displayIcon} size="md" />
+                  {p ? <AppIcon name={p.displayName} exePath={p.exePath} displayIcon={p.displayIcon} size="md" /> : <div className="w-9 h-9 shrink-0 rounded-xl loading-bar" />}
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold truncate">{p.displayName}</div>
+                    <div className="text-sm font-semibold truncate">{p ? p.displayName : index % 2 ? "██████████" : "███████████████"}</div>
                     <div className="text-[11px] text-[var(--text-muted)] truncate">
-                      {p.publisher || 'Bilinmeyen yayıncı'}
-                      {p.version ? ` · v${p.version}` : ''}
-                      {p.installDate ? ` · ${p.installDate}` : ''}
+                      {p ? p.publisher || 'Bilinmeyen yayıncı' : '████████████████████████'}
+                      {p?.version ? ` · v${p.version}` : ''}
+                      {p?.installDate ? ` · ${p.installDate}` : ''}
                     </div>
                   </div>
                 </div>
-                <div className="text-xs text-[var(--text-secondary)] tabular-nums shrink-0 font-medium">
-                  {formatProgramSize(p.estimatedSizeKb)}
+                <div className="text-xs text-[var(--text-secondary)] tabular-nums shrink-0 font-medium text-right min-w-[5rem]">
+                  {p ? formatProgramSize(p.estimatedSizeKb) : "000.0 MB"}
                 </div>
                 <button
-                  onClick={() => setWizardApp(p)}
+                  disabled={!p}
+                  onClick={() => p && setWizardApp(p)}
                   className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 text-xs font-medium flex items-center gap-1.5 shrink-0 transition"
                 >
                   <Trash2 className="w-3.5 h-3.5" /> Kaldır & Tara
@@ -207,7 +205,7 @@ export const DeepUninstallerPage: React.FC = () => {
               </div>
             ))
           )}
-        </div>
+        </LayoutSkeleton>
       </div>
 
       <DeepUninstallWizardModal

@@ -1,3 +1,4 @@
+import { LoadingRows, LayoutSkeleton } from '../components/SkeletonLoader';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
@@ -291,7 +292,7 @@ const SpeedometerGauge: React.FC<{
 export const NetworkPage: React.FC = () => {
   const { pushToast, setPageActivity } = useApp();
   const [state, setState] = useState<NetworkAndRepairState | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(window.smp?.network));
   const [busyDns, setBusyDns] = useState<DnsPreset | null>(null);
   const [pings, setPings] = useState<PingTargetResult[]>([]);
   const [pinging, setPinging] = useState(false);
@@ -576,6 +577,7 @@ export const NetworkPage: React.FC = () => {
         </button>
       </div>
 
+      <LayoutSkeleton loading={loading && !state} label="Ağ bağlantıları okunuyor…">
       {/* Ookla Speedtest-style Card */}
       <div className="relative glass-card rounded-2xl overflow-hidden p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1041,7 +1043,7 @@ export const NetworkPage: React.FC = () => {
           </div>
         </div>
 
-        {connections.length > 0 && (
+        {(connections.length > 0 || loadingConns) && (
           <>
             <input
               value={connQuery}
@@ -1063,6 +1065,7 @@ export const NetworkPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
+                  {loadingConns && !connections.length && <LoadingRows label="Ağ bağlantıları" columns={["72%","55%","76%","82%","62%","40%"]}/> }
                   {filteredConnections.map((c, idx) => (
                     <tr
                       key={`${c.pid}-${c.localPort}-${c.remoteAddress}-${c.remotePort}-${idx}`}
@@ -1101,6 +1104,7 @@ export const NetworkPage: React.FC = () => {
           </>
         )}
       </div>
+    </LayoutSkeleton>
     </div>
   );
 };

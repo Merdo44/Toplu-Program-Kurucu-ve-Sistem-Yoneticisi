@@ -39,7 +39,7 @@ export interface QueueItem {
 
 export interface AutoMaintenanceSettings {
   enabled: boolean;
-  intervalDays: 7 | 14 | 30;
+  intervalDays: number;
   cleanTemp: boolean;
   checkUpdates: boolean;
   lastRunAt?: string;
@@ -60,6 +60,7 @@ export interface UserSettings {
 }
 
 export interface InstalledStatusResult {
+  batteryHubPortable?: boolean;
   installedIds: string[];
   installedNames: string[];
   upgradableIds: string[];

@@ -1,4 +1,4 @@
-# 🚀 System Manager Pro v5.10.19
+# 🚀 System Manager Pro v5.10.26
 
 <p align="center">
   <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />

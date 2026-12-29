@@ -1,3 +1,7 @@
+import { PresetNumber } from '../components/PresetNumber';
+import { VentoyInfo } from '../components/SettingGuides';
+import { ThemedSelect } from '../components/ThemedSelect';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1433,7 +1437,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
               </div>
             </div>
 
-            {usbDrives.length === 0 ? (
+            {loadingUsb && !usbDrives.length ? <SkeletonLoader variant="usb" label="USB bellekler aranıyor…"/> : usbDrives.length === 0 ? (
               <div className="text-xs text-[var(--text-muted)] py-4 text-center rounded-xl border border-dashed border-[var(--border-subtle)]">
                 Şu an takılı USB bellek algılanmadı. Bir veya birden fazla USB bellek takıp &ldquo;Yenile&rdquo;ye tıklayın.
               </div>
@@ -1547,10 +1551,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
               <div>
                 <div className="text-sm font-semibold flex items-center gap-2">
                   <Usb className="w-4 h-4 text-cyan-400" />
-                  <span>2. Adım: Ventoy Kurulumu</span>
-                  {isMinimal && (
-                    <InfoHint text="Seçili USB belleğin durumuna göre en doğru kurulum otomatik hazırlanır. Bir kez kurulduktan sonra sıfırlamadan istediğiniz kadar ISO ve belge ekleyebilirsiniz." />
-                  )}
+                  <span>2. Adım: Ventoy Kurulumu</span> <VentoyInfo/>
                   {ventoyInfo && (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300">
                       {ventoyInfo.tagName}
@@ -1715,7 +1716,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
 
               <div className="flex items-center gap-1.5 text-xs">
                 <label htmlFor="usb-menu-language">Dil</label>
-                <select
+                <ThemedSelect
                   id="usb-menu-language"
                   disabled={busyUsb}
                   value={ventoyInstallLang}
@@ -1728,7 +1729,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                 >
                   <option value="tr_TR" className="bg-[var(--bg-card)] text-[var(--text-primary)]">Türkçe</option>
                   <option value="en_US" className="bg-[var(--bg-card)] text-[var(--text-primary)]">English</option>
-                </select>
+                </ThemedSelect>
               </div>
 
               {selectedDisks.size > 0 && (
@@ -2092,9 +2093,9 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                   )}
                 </div>
 
-                <div className="usb-controls flex flex-wrap items-end justify-start gap-6">
+                <div className="usb-controls iso-filters flex flex-wrap items-start justify-start gap-5">
                   <div className="space-y-2">
-                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Mimari</div>
+                    <div className="iso-caption">Mimari</div>
                     <div className="flex flex-wrap gap-1.5">
                       {(
                         [
@@ -2133,23 +2134,11 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                     </div>
                   </div>
 
-                  <div className="space-y-1">
-                    <label htmlFor="iso-speed-limit" className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                  <div className="space-y-2">
+                    <label htmlFor="iso-speed-limit" className="iso-caption">
                       İndirme Hız Limiti
                     </label>
-                    <select
-                      id="iso-speed-limit"
-                      value={settings.isoSpeedLimitMBps || 0}
-                      onChange={(e) => updateSettings({ isoSpeedLimitMBps: Number(e.target.value) || 0 })}
-                      className="glass-card px-2.5 py-1 rounded-lg text-[11px] outline-none bg-transparent"
-                    >
-                      <option value={0} className="bg-[var(--bg-card)] text-[var(--text-primary)]">Sınırsız</option>
-                      <option value={2} className="bg-[var(--bg-card)] text-[var(--text-primary)]">2 MB/sn</option>
-                      <option value={5} className="bg-[var(--bg-card)] text-[var(--text-primary)]">5 MB/sn</option>
-                      <option value={10} className="bg-[var(--bg-card)] text-[var(--text-primary)]">10 MB/sn</option>
-                      <option value={25} className="bg-[var(--bg-card)] text-[var(--text-primary)]">25 MB/sn</option>
-                      <option value={50} className="bg-[var(--bg-card)] text-[var(--text-primary)]">50 MB/sn</option>
-                    </select>
+                    <PresetNumber id="iso-speed-limit" value={settings.isoSpeedLimitMBps || 0} onSave={isoSpeedLimitMBps=>updateSettings({isoSpeedLimitMBps})}/>
                   </div>
                 </div>
 
@@ -2157,7 +2146,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                   <label htmlFor="other-os-iso-select" className="text-[11px] font-semibold text-[var(--text-secondary)] block">
                     Sürüm / ISO Seçimi
                   </label>
-                  <select
+                  <ThemedSelect
                     id="other-os-iso-select"
                     value={selectedOtherIsoId}
                     disabled={loadingOtherIsos || displayedOtherIsos.length === 0}
@@ -2175,7 +2164,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                         </option>
                       ))
                     )}
-                  </select>
+                  </ThemedSelect>
                   <p className="text-[10px] text-[var(--text-muted)]">
                     {archFallbackActive
                       ? `Seçili (${isoArchFilter}) mimaride kayıt bulunamadı; tüm mevcut sürümler gösteriliyor. `
@@ -2858,7 +2847,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                       <div className="usb-controls px-4 py-2.5 grid grid-cols-2 lg:grid-cols-4 gap-3">
                         <div className="space-y-1">
                           <label className="text-[10.5px] font-medium text-[var(--text-secondary)] block">Menü Dili</label>
-                          <select
+                          <ThemedSelect
                             value={ventoyCfg.menuLanguage}
                             onChange={(e) =>
                               editVentoyCfg((c) => ({ ...c, menuLanguage: e.target.value === 'en_US' ? 'en_US' : 'tr_TR' }))
@@ -2867,12 +2856,12 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                           >
                             <option value="tr_TR">Türkçe (tr_TR)</option>
                             <option value="en_US">English (en_US)</option>
-                          </select>
+                          </ThemedSelect>
                         </div>
 
                         <div className="space-y-1">
                           <label className="text-[10.5px] font-medium text-[var(--text-secondary)] block">Çözünürlük</label>
-                          <select
+                          <ThemedSelect
                             value={ventoyCfg.gfxMode}
                             onChange={(e) =>
                               editVentoyCfg((c) => ({ ...c, gfxMode: e.target.value as VentoyConfigOptions['gfxMode'] }))
@@ -2883,12 +2872,12 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                             <option value="1280x720">1280×720 (HD)</option>
                             <option value="1024x768">1024×768 (Klasik)</option>
                             <option value="max">Maksimum (Otomatik)</option>
-                          </select>
+                          </ThemedSelect>
                         </div>
 
                         <div className="space-y-1">
                           <label className="text-[10.5px] font-medium text-[var(--text-secondary)] block">Görüntü Modu</label>
-                          <select
+                          <ThemedSelect
                             value={ventoyCfg.displayMode}
                             onChange={(e) =>
                               editVentoyCfg((c) => ({ ...c, displayMode: e.target.value === 'CLI' ? 'CLI' : 'GUI' }))
@@ -2897,7 +2886,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                           >
                             <option value="GUI">GUI (Grafik Tema)</option>
                             <option value="CLI">CLI (Sade Metin)</option>
-                          </select>
+                          </ThemedSelect>
                         </div>
 
                         <div className="space-y-1">
@@ -3292,6 +3281,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
               </div>
             </div>
             <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
+              {loadingCtx && !filteredCtxItems.length && <SkeletonLoader variant="context" label="Menü öğeleri okunuyor…"/>}
               {filteredCtxItems.map((it) => (
                 <div
                   key={it.id}
@@ -3415,11 +3405,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                 </button>
               )}
             </div>
-            {loadingBios ? (
-              <div className="text-xs text-[var(--text-muted)] flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Anakart ve BIOS okunuyor...
-              </div>
-            ) : biosInfo ? (
+            {loadingBios ? <SkeletonLoader variant="bios" label="Anakart ve BIOS okunuyor…"/> : biosInfo ? (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-2.5">
                   <div className="text-[10px] text-[var(--text-muted)]">Anakart Üreticisi</div>

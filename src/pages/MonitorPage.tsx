@@ -1,3 +1,5 @@
+import { BatteryGuide, BatteryHubInfo } from '../components/SettingGuides';
+import { DEFAULT_BATTERY_SETTINGS } from '../../electron/batteryDefaults';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CustomCheckbox } from '../components/CustomCheckbox';
 import { InfoHint } from '../components/InfoHint';
@@ -41,7 +43,7 @@ import {
 } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
-import { SkeletonLoader } from '../components/SkeletonLoader';
+import { LoadingRows, SkeletonLoader } from '../components/SkeletonLoader';
 
 const Sparkline: React.FC<{ data: number[]; color: string }> = ({ data, color }) => {
   const width = 220;
@@ -121,13 +123,14 @@ function formatUptime(sec: number): string {
 }
 
 export const MonitorPage: React.FC = () => {
-  const { pushToast, settings } = useApp();
+  const { pushToast, settings, refreshInstalledStatus } = useApp();
   const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
   const [tab, setTab] = useState<'sensors' | 'processes' | 'wireless'>('sensors');
   const [batteryState, setBatteryState] = useState<WirelessBatteryState | null>(null);
   const [batterySettings, setBatterySettings] = useState<WirelessBatterySettings | null>(null);
   const [batterySettingsTab, setBatterySettingsTab] = useState<'look' | 'alerts' | 'overlay'>('look');
   const [savingBatterySettings, setSavingBatterySettings] = useState(false);
+  const [resetPending, setResetPending] = useState(false);
   const [batteryOffsetDraft, setBatteryOffsetDraft] = useState('0');
   const [loadingBattery, setLoadingBattery] = useState(false);
   const [busyBatteryAction, setBusyBatteryAction] = useState<'install' | 'toggle' | 'auto' | null>(null);
@@ -208,14 +211,14 @@ export const MonitorPage: React.FC = () => {
 
   const loadBattery = useCallback(async (forceCliRefresh = false) => {
     if (!window.smp?.battery?.state) return;
-    if (forceCliRefresh) setLoadingBattery(true);
+    setLoadingBattery(true);
     try {
       const st = await window.smp.battery.state(forceCliRefresh);
       setBatteryState(st);
     } catch {
       if (forceCliRefresh) pushToast('Kablosuz pil verisi alınamadı', 'error');
     } finally {
-      if (forceCliRefresh) setLoadingBattery(false);
+      setLoadingBattery(false);
     }
   }, [pushToast]);
 
@@ -229,7 +232,7 @@ export const MonitorPage: React.FC = () => {
   }, []);
 
   const handleUpdateBatterySetting = useCallback(
-    async (patch: Partial<WirelessBatterySettings>) => {
+    async (patch: Partial<WirelessBatterySettings>, reset = false) => {
       if (!window.smp?.battery?.saveSettings) return;
       setBatterySettings((prev) => (prev ? { ...prev, ...patch } : prev));
       if (patch.taskbarOffset !== undefined) {
@@ -240,6 +243,10 @@ export const MonitorPage: React.FC = () => {
         const res = await window.smp.battery.saveSettings(patch);
         setBatterySettings(res.settings);
         setBatteryOffsetDraft(String(res.settings.taskbarOffset));
+        if (reset && res.success) {
+          const matches = Object.entries(DEFAULT_BATTERY_SETTINGS).every(([k,v]) => res.settings[k as keyof WirelessBatterySettings] === v);
+          pushToast(matches ? 'BatteryHub ayarları varsayılana döndü' : 'Bazı ayarlar doğrulanamadı', matches ? 'success' : 'warning');
+        }
         if (!res.success) {
           pushToast('BatteryHub ayarı kaydedilemedi', 'error', res.error);
         }
@@ -271,6 +278,7 @@ export const MonitorPage: React.FC = () => {
     try {
       const res = await window.smp.battery.install();
       if (res.success) {
+        void refreshInstalledStatus();
         pushToast('BatteryHub kuruldu/güncellendi!', 'success', `v${res.version} hazır.`);
         await loadBattery(true);
         await loadBatterySettings();
@@ -291,6 +299,7 @@ export const MonitorPage: React.FC = () => {
         ? await window.smp.battery.stopTaskbar()
         : await window.smp.battery.startTaskbar();
       setBatteryState(next);
+      if (!running && next.installed && !batteryState?.installed) void refreshInstalledStatus();
       if (next.error) {
         pushToast('Pil göstergesi başlatılamadı', 'error', next.error);
       } else {
@@ -506,7 +515,7 @@ export const MonitorPage: React.FC = () => {
       {tab === 'sensors' ? (
         <div className="space-y-4">
           {!sensors ? (
-            <SkeletonLoader variant="cards" label="Sensörler okunuyor..." />
+            <SkeletonLoader variant="sensors" label="Sensörler okunuyor..." />
           ) : (
             <>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -847,6 +856,8 @@ export const MonitorPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
+                {loadingProcs && processes.length === 0 && <LoadingRows label="Süreçler okunuyor…" columns={["62%","72%","48%","56%","48%","46%"]}/>}
+                {!loadingProcs && filteredProcs.length === 0 && <tr><td colSpan={6} className="p-5 text-center text-[var(--text-muted)]">{procQuery ? "Eşleşen süreç yok." : "Süreç listesi boş."}</td></tr>}
                 {filteredProcs.map((p) => (
                   <tr
                     key={p.pid}
@@ -938,10 +949,7 @@ export const MonitorPage: React.FC = () => {
               <div className="space-y-1">
                 <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                   <BatteryCharging className="w-4 h-4 text-cyan-400" />
-                  <span>Kablosuz Cihaz Pil Monitörü (BatteryHub)</span>
-                  {isMinimal && (
-                    <InfoHint text="Üretici yazılımına (G HUB, Synapse, GG vb.) gerek kalmadan kablosuz kulaklık, fare, klavye ve kontrolcü pil yüzdelerini görev çubuğunda gösterir (~2 MB RAM)." />
-                  )}
+                  <span>Kablosuz Cihaz Pil Monitörü (BatteryHub)</span> <BatteryHubInfo/>
                   {batteryState?.installedVersion && (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300">
                       v{batteryState.installedVersion}
@@ -1050,7 +1058,7 @@ export const MonitorPage: React.FC = () => {
             )}
           </div>
 
-          {batteryState && batteryState.devices.length > 0 ? (
+          {loadingBattery && !batteryState ? <SkeletonLoader variant="wireless" label="Kablosuz cihazlar okunuyor…"/> : batteryState && batteryState.devices.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {batteryState.devices.map((dev) => {
                 const pct = dev.percent;
@@ -1135,19 +1143,27 @@ export const MonitorPage: React.FC = () => {
           )}
 
           {/* BatteryHub In-App Settings */}
-          {batterySettings && (
+          {batterySettings && !(loadingBattery && !batteryState) && (
             <div className="glass-card rounded-2xl p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <Sliders className="w-4 h-4 text-[var(--tone-blue-fg)] shrink-0" />
                   <h3 className="text-sm font-semibold">BatteryHub Ayarları</h3>
-                  <InfoHint text="Bu ayarlar doğrudan HKCU\Software\WirelessBattery kayıt anahtarına yazılır; görev çubuğu göstergesi açıksa değişiklikler anında yeniden başlatılarak uygulanır." />
+                  <InfoHint text="Bu bölümdeki değişiklikler otomatik kaydedilir. Varsayılana dönmek üç sekmedeki ayarları birlikte sıfırlar." />
                 </div>
                 <span className="text-[11px] text-[var(--text-muted)]">
-                  {savingBatterySettings ? 'Kaydediliyor...' : 'Görev çubuğuna anında uygulanır'}
+                  {savingBatterySettings ? 'Kaydediliyor...' : 'Otomatik kaydedilir'}
+                  <button type="button" className="glass-card inline-flex items-center gap-2 ml-3 rounded-lg px-3 py-2 text-xs font-semibold" disabled={savingBatterySettings} onClick={()=>setResetPending(true)}>
+                    <RefreshCw size={14}/> Varsayılana dön
+                  </button>
                 </span>
               </div>
 
+              {resetPending && <div role="group" aria-label="BatteryHub sıfırlama" className="flex items-center gap-3 flex-wrap rounded-xl border border-[var(--border-strong)] p-3 text-xs">
+                <span className="mr-auto">Üç sekmedeki 21 BatteryHub ayarı varsayılana dönecek. Kayıtlı pil geçmişi silinmez.</span>
+                <button className="glass-card px-3 py-2 rounded-lg" onClick={()=>setResetPending(false)}>Vazgeç</button>
+                <button className="px-3 py-2 rounded-lg bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]" disabled={savingBatterySettings} onClick={()=>{setResetPending(false);void handleUpdateBatterySetting(DEFAULT_BATTERY_SETTINGS,true)}}>Ayarları sıfırla</button>
+              </div>}
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
@@ -1178,7 +1194,7 @@ export const MonitorPage: React.FC = () => {
               {batterySettingsTab === 'look' && (
                 <div className="space-y-4">
                   <div className="space-y-2">
-                    <div className="text-xs font-medium text-[var(--text-secondary)]">Gösterim Modu</div>
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">Gösterim Modu <BatteryGuide setting="taskbarWidget" title="Gösterim Modu"/></div>
                     <div className="flex flex-wrap gap-1.5">
                       {(
                         [
@@ -1209,7 +1225,7 @@ export const MonitorPage: React.FC = () => {
 
                   {batterySettings.taskbarWidget && (
                     <div className="space-y-2">
-                      <div className="text-xs font-medium text-[var(--text-secondary)]">Pil Stili</div>
+                      <div className="text-xs font-medium text-[var(--text-secondary)]">Pil Stili <BatteryGuide setting="widgetStyle" title="Pil Stili"/></div>
                       <div className="flex flex-wrap gap-1.5">
                         {(
                           [
@@ -1258,7 +1274,7 @@ export const MonitorPage: React.FC = () => {
                           key={key}
                           className="rounded-xl bg-white/5 border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-3"
                         >
-                          <span className="text-xs font-medium">{label}</span>
+                          <span className="text-xs font-medium">{label} <BatteryGuide setting={key} title={label}/></span>
                           <button
                             type="button"
                             role="switch"
@@ -1280,7 +1296,7 @@ export const MonitorPage: React.FC = () => {
 
                   <div className="space-y-2">
                     <div className="text-xs font-medium text-[var(--text-secondary)]">
-                      Bildirim alanına uzaklık (px)
+                      Bildirim alanına uzaklık (px) <BatteryGuide setting="taskbarOffset" title="Bildirim alanına uzaklık (px)"/>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {[-12, 0, 12, 24, 48].map((px) => {
@@ -1331,7 +1347,7 @@ export const MonitorPage: React.FC = () => {
               {batterySettingsTab === 'alerts' && (
                 <div className="space-y-4">
                   <div className="space-y-2">
-                    <div className="text-xs font-medium text-[var(--text-secondary)]">Düşük Pil Uyarı Eşiği</div>
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">Düşük Pil Uyarı Eşiği <BatteryGuide setting="defaultAlertThreshold" title="Düşük Pil Uyarı Eşiği"/></div>
                     <div className="flex flex-wrap gap-1.5">
                       {(
                         [
@@ -1366,7 +1382,7 @@ export const MonitorPage: React.FC = () => {
 
                   <div className="space-y-2">
                     <div className="text-xs font-medium text-[var(--text-secondary)]">
-                      Şarj Koruma Sınırı Bildirimi
+                      Şarj Koruma Sınırı Bildirimi <BatteryGuide setting="chargeLimitAlert" title="Şarj Koruma Sınırı Bildirimi"/>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(
@@ -1400,7 +1416,7 @@ export const MonitorPage: React.FC = () => {
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-xs font-medium text-[var(--text-secondary)]">Pil Okuma Sıklığı</div>
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">Pil Okuma Sıklığı <BatteryGuide setting="pollIntervalSeconds" title="Pil Okuma Sıklığı"/></div>
                     <div className="flex flex-wrap gap-1.5">
                       {(
                         [
@@ -1434,7 +1450,7 @@ export const MonitorPage: React.FC = () => {
 
                   <div className="space-y-2">
                     <div className="text-xs font-medium text-[var(--text-secondary)]">
-                      Boştaki Bluetooth Kumandayı Kes
+                      Boştaki Bluetooth Kumandayı Kes <BatteryGuide setting="idleControllerDisconnectMinutes" title="Boştaki Bluetooth Kumandayı Kes"/>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(
@@ -1485,7 +1501,7 @@ export const MonitorPage: React.FC = () => {
                           key={key}
                           className="rounded-xl bg-white/5 border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-3"
                         >
-                          <span className="text-xs font-medium">{label}</span>
+                          <span className="text-xs font-medium">{label} <BatteryGuide setting={key} title={label}/></span>
                           <button
                             type="button"
                             role="switch"
@@ -1522,7 +1538,7 @@ export const MonitorPage: React.FC = () => {
                         key={key}
                         className="rounded-xl bg-white/5 border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-3"
                       >
-                        <span className="text-xs font-medium">{label}</span>
+                        <span className="text-xs font-medium">{label} <BatteryGuide setting={key} title={label}/></span>
                         <button
                           type="button"
                           role="switch"

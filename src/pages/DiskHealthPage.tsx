@@ -219,7 +219,7 @@ export const DiskHealthPage: React.FC = () => {
   const appVersion = releasesReport?.currentVersion || APP_VERSION;
   const [disks, setDisks] = useState<DiskHealthInfo[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(window.smp?.diskHealth));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tempUnit, setTempUnit] = useState<'C' | 'F'>('C');
   const [rawMode, setRawMode] = useState<'hex' | 'dec'>('hex');

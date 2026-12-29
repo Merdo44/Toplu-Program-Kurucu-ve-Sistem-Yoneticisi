@@ -18,7 +18,7 @@ window.smp = {
  settings:{load:async()=>({})}, system:{telemetry:async()=>null,selectFolder:async()=>'mock'},
  drivers:{list:async()=>[],backup:reject,restore:reject},
  profile:{import:async()=>({loaded:true,data:{apps:window.profile}})},
- winget:{status:async()=>({installedIds:pair.flatMap(a=>[a.wingetId,a.storeId]),installedNames:pair.map(a=>a.name)}),
+ winget:{status:async()=>({installedIds:pair.flatMap(a=>[a.wingetId,a.storeId]),installedNames:[...pair.map(a=>a.name),'PowerToys (Preview) x64','Node.js'],batteryHubPortable:true}),
   versions:async()=>[], onProgress:fn=>{window.progress=fn}, batch:async op=>{window.calls.push(op)}},
  uninstaller:{}
 };
@@ -44,12 +44,19 @@ with sync_playwright() as p:
     page.wait_for_function('window.ctx?.installedStatus')
     def click(text):
         page.get_by_role('button', name=text, exact=True).click()
+    for title in ['Node.js LTS','Microsoft PowerToys','Wireless Device Battery Monitor (BatteryHub)']:
+        assert page.evaluate('title=>ctx.isAppInstalled(ctx.catalog.find(a=>a.name===title))',title),title
+    click('Yüklü Olmayan')
+    expect(page.get_by_text('Microsoft PowerToys',exact=True)).to_have_count(0)
+    click('Yüklü')
+    expect(page.get_by_text('Microsoft PowerToys',exact=True)).to_be_visible()
+    page.locator('button[aria-pressed]').filter(has_text='Tümü').click()
     click('İçe Aktar')
     page.wait_for_function('ctx.queue.length===2')
     assert page.evaluate('ctx.queue.map(q=>({id:q.app.id,source:q.source,version:q.version}))') == page.evaluate('profile')
     click('Seçili (2)')
     page.get_by_placeholder('Program, yayıncı veya WinGet ID ara...').fill('NoSuchApp000')
-    expect(page.get_by_role('button', name='Tümünü Seç (0)')).to_be_disabled()
+    expect(page.get_by_text('Tümünü Seç',exact=False)).to_have_count(0)
     expect(page.get_by_role('button', name='Seçimi Temizle')).to_be_disabled()
     page.evaluate('ctx.setSelectedDetailApp(pair[0])')
     click('Bilgisayardan Kaldır')
@@ -64,7 +71,7 @@ with sync_playwright() as p:
     page.evaluate("progress({status:'cancelled',operation:'uninstall'})")
     search = page.get_by_placeholder('Program, yayıncı veya WinGet ID ara...')
     search.fill(page.evaluate('pair[0].name'))
-    expect(page.get_by_role('button', name='Tümünü Seç (1)')).to_be_disabled()
+    expect(page.get_by_text('Tümünü Seç',exact=False)).to_have_count(0)
     click('Seçimi Temizle')
     page.wait_for_function('ctx.queue.length===1 && ctx.queue[0].app.id===pair[1].id')
     page.evaluate("ctx.clearQueue()")

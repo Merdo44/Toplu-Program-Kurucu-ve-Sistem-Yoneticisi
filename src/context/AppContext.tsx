@@ -1,3 +1,4 @@
+import { createCatalogMatcher } from './catalogMatcher';
 import { compatible, pickUpdate } from '../updateAssets';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import catalogRaw from '../data/catalog.json';
@@ -54,6 +55,7 @@ interface AppContextValue {
   installedStatus: InstalledStatusResult | null;
   isCheckingStatus: boolean;
   refreshInstalledStatus: (notify?: boolean) => Promise<void>;
+  installationLabel: ReturnType<typeof createCatalogMatcher>;
   isAppInstalled: (app: CatalogApp) => boolean;
   isAppUpgradable: (app: CatalogApp) => boolean;
   catalogInstalledCount: number;
@@ -487,18 +489,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInstalledStatus(res);
       if (notify) {
         const upSet = new Set((res?.upgradableIds || []).map((s) => s.toLowerCase()));
-        const instSet = new Set((res?.installedIds || []).map((s) => s.toLowerCase()));
-        const instNames = (res?.installedNames || []).map((s) => s.toLowerCase());
         const upCount = catalog.filter((app) => {
           const ids = [app.wingetId, app.normalId, app.storeId].filter(Boolean).map((x) => x.toLowerCase());
           return ids.some((id) => upSet.has(id));
         }).length;
-        const instCount = catalog.filter((app) => {
-          const ids = [app.wingetId, app.normalId, app.storeId].filter(Boolean).map((x) => x.toLowerCase());
-          if (ids.some((id) => instSet.has(id))) return true;
-          const checkNames = [app.registryName, app.name].filter(Boolean).map((x) => x.toLowerCase());
-          return checkNames.some((n) => n.length >= 3 && instNames.some((inName) => inName === n || inName.startsWith(n + ' ')));
-        }).length;
+        const instCount = catalog.filter(createCatalogMatcher(res)).length;
         pushToast(
           'Liste yenilendi',
           'success',
@@ -750,29 +745,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [pushToast, refreshInstalledStatus]);
 
-  const installedIdSet = useMemo(
-    () => new Set((installedStatus?.installedIds || []).map((s) => s.toLowerCase())),
-    [installedStatus]
-  );
-  const installedNameLower = useMemo(
-    () => (installedStatus?.installedNames || []).map((s) => s.toLowerCase()),
-    [installedStatus]
-  );
+  const installationLabel = useMemo(()=>createCatalogMatcher(installedStatus),[installedStatus]);
   const upgradableIdSet = useMemo(
     () => new Set((installedStatus?.upgradableIds || []).map((s) => s.toLowerCase())),
     [installedStatus]
   );
 
-  const isAppInstalled = useCallback(
-    (app: CatalogApp) => {
-      if (!installedStatus) return false;
-      const ids = [app.wingetId, app.normalId, app.storeId].filter(Boolean).map((x) => x.toLowerCase());
-      if (ids.some((id) => installedIdSet.has(id))) return true;
-      const checkNames = [app.registryName, app.name].filter(Boolean).map((x) => x.toLowerCase());
-      return checkNames.some((n) => n.length >= 3 && installedNameLower.some((inName) => inName === n || inName.startsWith(n + ' ')));
-    },
-    [installedIdSet, installedNameLower, installedStatus]
-  );
+  const isAppInstalled = useCallback((app:CatalogApp)=>Boolean(installationLabel(app)),[installationLabel]);
 
   const isAppUpgradable = useCallback(
     (app: CatalogApp) => {
@@ -994,6 +973,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         installedStatus,
         isCheckingStatus,
         refreshInstalledStatus,
+        installationLabel,
         isAppInstalled,
         isAppUpgradable,
         catalogInstalledCount,

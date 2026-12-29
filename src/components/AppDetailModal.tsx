@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../components/ThemedSelect';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -13,7 +14,7 @@ export const AppDetailModal: React.FC = () => {
     toggleQueueItem,
     setQueueItemSource,
     setQueueItemVersion,
-    isAppInstalled,
+    installationLabel,
     isAppUpgradable,
     runBatch,
     batchRunning,
@@ -94,9 +95,9 @@ export const AppDetailModal: React.FC = () => {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-xl font-display font-bold">{app.name}</h2>
-                  {isAppInstalled(app) && (
+                  {installationLabel(app) && (
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
-                      Yüklü
+                      {installationLabel(app)}
                     </span>
                   )}
                   {isAppUpgradable(app) && (
@@ -184,7 +185,7 @@ export const AppDetailModal: React.FC = () => {
                   <span>Sürüm Seçimi</span>
                   {loadingVersions && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />}
                 </div>
-                <select
+                <ThemedSelect
                   value={queueEntry?.version || ''}
                   onChange={(e) => {
                     if (!queueEntry) toggleQueueItem(app);
@@ -198,7 +199,7 @@ export const AppDetailModal: React.FC = () => {
                       {v}
                     </option>
                   ))}
-                </select>
+                </ThemedSelect>
               </div>
             )}
 
@@ -213,8 +214,9 @@ export const AppDetailModal: React.FC = () => {
               ) : (
                 <span />
               )}
+              {installationLabel(app)==='Node.js yüklü' && <span className="text-xs text-[var(--text-secondary)]">Node.js bulundu. LTS kanalı doğrulanamadı.</span>}
               <div className="flex items-center gap-2">
-                {isAppInstalled(app) && (
+                {installationLabel(app)==='Yüklü' && (
                   <button
                     disabled={batchRunning}
                     onClick={() => setConfirmUninstall(true)}

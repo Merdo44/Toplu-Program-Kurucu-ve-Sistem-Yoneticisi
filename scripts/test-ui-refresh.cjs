@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'), read=f=>require('fs').readFileSync(f,'utf8');
+const monitor=read('src/pages/MonitorPage.tsx');
+assert(monitor.includes('DEFAULT_BATTERY_SETTINGS'));
+const guide=read('src/components/SettingGuides.tsx');
+for(const key of read('electron/batteryDefaults.ts').matchAll(/^  (\w+):/gm)) assert(guide.includes(key[1]+':'),key[1]);
+for(const key of read('electron/services/privacyService.ts').matchAll(/(?:id|name): '([\w]+)'/g)) assert(guide.includes(key[1]+':'),key[1]);
+for(const p of ['Monitor','Privacy','Network','Security','DiskHealth','Optimizer','Startup','Drivers','Toolkit','Cleaner','Catalog','DeepUninstaller','Settings']) assert(read('src/pages/'+p+'Page.tsx').includes('SkeletonLoader'),p);
+assert(guide.includes('Hizmeti başlatmak'));
+assert(!guide.includes('Hizmeti devre dışı bırakmak'));
+for(const name of ['Dashboard','Network','Security'])assert(read('src/pages/'+name+'Page.tsx').includes('<LayoutSkeleton'),name);
+assert(read('src/pages/OptimizerPage.tsx').includes('variant="optimizer"'));
+assert(!read('src/pages/OptimizerPage.tsx').includes('<LayoutSkeleton'));
+assert(!read('src/App.tsx').includes('variant="cards"'));
+assert(!read('src/pages/MonitorPage.tsx').includes('colSpan={6}><SkeletonLoader'));
+console.log('Settings and layout-specific loading coverage passed');

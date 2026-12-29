@@ -159,7 +159,7 @@ export const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = (
           {!collapsed && (
             <span className="min-w-0">
               {translate(lang, 'nav.settings')}
-              <span className="block text-[11px] truncate">{versionLabel}</span>
+              <span className={`block text-[11px] truncate ${hasAppUpdate ? 'update-available' : ''}`}>{versionLabel}</span>
             </span>
           )}
           {hasAppUpdate && (

@@ -1,3 +1,5 @@
+import { BatteryHubInfo } from '../components/SettingGuides';
+import { LayoutSkeleton } from '../components/SkeletonLoader';
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -46,7 +48,7 @@ const MiniMeterBar: React.FC<{ percent: number; className: string }> = ({ percen
 };
 
 export const DashboardPage: React.FC = () => {
-  const { telemetry, refreshTelemetry, catalog, setActivePage, installedStatus, catalogInstalledCount, catalogUpgradableCount, pushToast } = useApp();
+  const { telemetry, refreshTelemetry, catalog, setActivePage, installedStatus, catalogInstalledCount, catalogUpgradableCount, pushToast, refreshInstalledStatus } = useApp();
   const [defender, setDefender] = useState<DefenderStatus | null>(null);
   const [diskHealth, setDiskHealth] = useState<DiskHealthInfo | null>(null);
   const [sensors, setSensors] = useState<SensorSnapshot | null>(null);
@@ -110,6 +112,7 @@ export const DashboardPage: React.FC = () => {
         ? await window.smp.battery.stopTaskbar()
         : await window.smp.battery.startTaskbar();
       setBatteryState(next);
+      if (!running && next.installed && !batteryState?.installed) void refreshInstalledStatus();
       if (next.error) {
         pushToast('Pil monitörü başlatılamadı', 'error', next.error);
       } else if (running) {
@@ -171,7 +174,7 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Live System Monitor Cards (CPU / GPU / RAM) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <LayoutSkeleton loading={!telemetry && !sensors && !readTimedOut} label="Donanım okunuyor" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <button
           onClick={() => setActivePage('monitor')}
           className="glass-card rounded-2xl p-4 space-y-3 text-left hover:border-blue-500/40 transition"
@@ -320,7 +323,7 @@ export const DashboardPage: React.FC = () => {
             <MiniMeterBar percent={ramFreePct} className="bg-gradient-to-r from-emerald-500 to-teal-400" />
           </div>
         </button>
-      </div>
+      </LayoutSkeleton>
 
       {/* Wireless Device Battery Strip (BatteryHub) */}
       <div className="glass-card rounded-2xl px-4 py-2.5 space-y-2">
@@ -331,7 +334,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="text-xs font-bold flex items-center gap-2">
-                <span>Kablosuz Cihaz Pilleri</span>
+                <span>Kablosuz Cihaz Pilleri</span><BatteryHubInfo/>
                 {(batteryState?.taskbarRunning || batteryState?.legacyRunning) && (
                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300">
                     Görev Çubuğunda Aktif
@@ -528,9 +531,9 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Initial Loading Skeleton for Disks, Hardware & Peripherals */}
-      {!telemetry && (
+      {!telemetry && !readTimedOut && (
         <div className="space-y-4">
-          <div className="glass-card rounded-2xl p-4 space-y-3 animate-pulse">
+          <div className="glass-card rounded-2xl p-4 space-y-3 smp-shimmer">
             <div className="flex items-center justify-between gap-2">
               <div className="h-4 w-56 rounded-lg bg-slate-400/20" />
               <span className="text-[11px] text-[var(--text-muted)]">
@@ -548,12 +551,17 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
           </div>
-          <div className="glass-card rounded-2xl p-4 space-y-3 animate-pulse">
+          <div className="glass-card rounded-2xl p-4 space-y-3 smp-shimmer">
             <div className="h-4 w-44 rounded-lg bg-slate-400/20" />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="h-16 rounded-xl bg-slate-400/15" />
-              <div className="h-16 rounded-xl bg-slate-400/15" />
-              <div className="h-16 rounded-xl bg-slate-400/15" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[0,1,2,3].map(i=><div key={i} className="h-24 rounded-xl bg-slate-400/15" />)}
+            </div>
+            <div className="h-16 rounded-xl bg-slate-400/15" />
+          </div>
+          <div className="glass-card rounded-2xl p-4 space-y-3 smp-shimmer">
+            <div className="h-4 w-44 rounded-lg bg-slate-400/20" />
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {[0,1,2,3,4,5].map(i=><div key={i} className="h-20 rounded-xl bg-slate-400/15" />)}
             </div>
           </div>
         </div>

@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 
 export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React.memo(
   ({ app, enterIndex = 0 }) => {
-  const { isInQueue, toggleQueueItem, isAppInstalled, isAppUpgradable, setSelectedDetailApp, settings } =
+  const { isInQueue, toggleQueueItem, installationLabel, isAppUpgradable, setSelectedDetailApp, settings } =
     useApp();
   const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
 
@@ -26,7 +26,7 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
   const [logoStage, setLogoStage] = useState(0);
 
   const selected = isInQueue(app.id);
-  const installed = isAppInstalled(app);
+  const installed = installationLabel(app);
   const upgradable = isAppUpgradable(app);
   const logoSrc = logoStage < logoCandidates.length ? logoCandidates[logoStage] : null;
 
@@ -86,7 +86,7 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
         <div className="flex items-center gap-1.5 flex-wrap">
           {installed && !upgradable && (
             <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-              <Check className="w-2.5 h-2.5" /> Yüklü
+              <Check className="w-2.5 h-2.5" /> {installed}
             </span>
           )}
           {upgradable && (

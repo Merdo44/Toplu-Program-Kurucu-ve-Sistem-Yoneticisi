@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../components/ThemedSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -21,7 +22,7 @@ import { DriverEntry, DriverUpdateReport } from '../types/smp';
 import { formatBytes } from '../data/presets';
 import { useApp } from '../context/AppContext';
 import { CustomCheckbox } from '../components/CustomCheckbox';
-import { SkeletonLoader } from '../components/SkeletonLoader';
+import { LoadingRows, useListRows } from '../components/SkeletonLoader';
 
 type SortKey =
   | 'deviceName'
@@ -36,6 +37,7 @@ type SignedFilter = 'ALL' | 'SIGNED' | 'UNSIGNED';
 export const DriversPage: React.FC = () => {
   const { pushToast, setPageActivity } = useApp();
   const [drivers, setDrivers] = useState<DriverEntry[]>([]);
+  const loadingRows = useListRows(275, 49);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -320,18 +322,6 @@ export const DriversPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={handleCheckUpdates}
-            disabled={checkingUpdates || installingUpdates}
-            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50 transition"
-          >
-            {checkingUpdates ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            Güncelleme Tara
-          </button>
-          <button
             onClick={handleOpenOptionalUpdates}
             className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40"
           >
@@ -355,6 +345,18 @@ export const DriversPage: React.FC = () => {
             className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Yenile
+          </button>
+          <button
+            onClick={handleCheckUpdates}
+            disabled={checkingUpdates || installingUpdates}
+            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50 transition"
+          >
+            {checkingUpdates ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
+            Güncelleme Tara
           </button>
         </div>
       </div>
@@ -577,7 +579,7 @@ export const DriversPage: React.FC = () => {
             </button>
           )}
         </div>
-        <select
+        <ThemedSelect
           value={classFilter}
           onChange={(e) => setClassFilter(e.target.value)}
           className="h-9 px-3 rounded-xl glass-card text-xs outline-none"
@@ -587,7 +589,7 @@ export const DriversPage: React.FC = () => {
               {c === 'ALL' ? 'Tüm Sınıflar' : c}
             </option>
           ))}
-        </select>
+        </ThemedSelect>
 
         {/* Signed Filter Segmented Buttons */}
         <div className="flex items-center p-1 rounded-xl glass-card gap-0.5">
@@ -615,13 +617,9 @@ export const DriversPage: React.FC = () => {
 
       <div className="glass-card rounded-2xl overflow-hidden">
         <div className="max-h-[calc(100vh-250px)] overflow-auto">
-          {loading ? (
-            <div className="p-4">
-              <SkeletonLoader variant="rows" label="Sürücüler taranıyor..." />
-            </div>
-          ) : loadError ? (
+          {!loading && loadError ? (
             <div className="p-10 text-center text-sm text-rose-400">{loadError}</div>
-          ) : filtered.length === 0 ? (
+          ) : !loading && filtered.length === 0 ? (
             <div className="p-10 text-center text-sm text-[var(--text-muted)]">
               Eşleşen sürücü bulunamadı.
             </div>
@@ -680,6 +678,7 @@ export const DriversPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
+                {loading && !filtered.length && <LoadingRows count={loadingRows} label="Sürücüler taranıyor…" columns={["70%","60%","55%","65%","58%","42%"]}/>}
                 {filtered.map((d, i) => (
                   <tr key={`${d.infName}-${i}`} className="hover:bg-white/5 transition">
                     <td className="py-2.5 px-4 font-medium max-w-[280px] truncate">{d.deviceName}</td>

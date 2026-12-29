@@ -1,3 +1,4 @@
+import { LayoutSkeleton } from '../components/SkeletonLoader';
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -98,15 +99,17 @@ export const SecurityPage: React.FC = () => {
   const [elapsed, setElapsed] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
 
+  const [readingStatus,setReadingStatus] = useState(Boolean(window.smp?.defender));
   const loadStatus = async () => {
     if (!window.smp) return;
     try {
+      setReadingStatus(true);
       const s = await window.smp.defender.status();
       setStatus(s ?? null);
     } catch {
       setStatus(null);
       pushToast('Güvenlik durumu alınamadı', 'warning');
-    }
+    } finally { setReadingStatus(false); }
   };
 
   useEffect(() => {
@@ -293,6 +296,7 @@ export const SecurityPage: React.FC = () => {
         </div>
       </div>
 
+      <LayoutSkeleton loading={readingStatus && !status} label="Koruma durumu okunuyor…">
       {/* Hero Shield Card */}
       <div className="glass-card rounded-2xl p-6 flex flex-col md:flex-row items-center gap-6">
         <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
@@ -501,6 +505,7 @@ export const SecurityPage: React.FC = () => {
           </div>
         </div>
       )}
+    </LayoutSkeleton>
     </div>
   );
 };

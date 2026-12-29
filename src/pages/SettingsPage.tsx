@@ -1,3 +1,5 @@
+import { PresetNumber } from '../components/PresetNumber';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 import { version as APP_VERSION } from '../../package.json';
 import { compatible, pickUpdate } from '../updateAssets';
 import React, { useEffect, useState } from 'react';
@@ -117,7 +119,7 @@ export const SettingsPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Status Banner */}
+        {loadingReleases && !releasesReport && <SkeletonLoader variant="release" label="Sürümler kontrol ediliyor…"/>}
         {releasesReport && !releasesReport.error && (
           <div
             className={`rounded-xl p-3.5 border flex flex-wrap items-center justify-between gap-3 ${
@@ -574,7 +576,7 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-4 flex items-center justify-between gap-4">
+            <div className="p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-semibold flex items-center gap-1.5">
                   <span>ISO İndirme Hızı Limiti</span>
@@ -588,18 +590,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 )}
               </div>
-              <select
-                value={settings.isoSpeedLimitMBps || 0}
-                onChange={(e) => updateSettings({ isoSpeedLimitMBps: Number(e.target.value) || 0 })}
-                className="glass-card px-3 py-1.5 rounded-lg text-xs font-semibold outline-none bg-transparent"
-              >
-                <option value={0} className="bg-[var(--bg-card)] text-[var(--text-primary)]">Sınırsız</option>
-                <option value={2} className="bg-[var(--bg-card)] text-[var(--text-primary)]">2 MB/sn</option>
-                <option value={5} className="bg-[var(--bg-card)] text-[var(--text-primary)]">5 MB/sn</option>
-                <option value={10} className="bg-[var(--bg-card)] text-[var(--text-primary)]">10 MB/sn</option>
-                <option value={25} className="bg-[var(--bg-card)] text-[var(--text-primary)]">25 MB/sn</option>
-                <option value={50} className="bg-[var(--bg-card)] text-[var(--text-primary)]">50 MB/sn</option>
-              </select>
+              <PresetNumber id="settings-speed" value={settings.isoSpeedLimitMBps || 0} onSave={isoSpeedLimitMBps=>updateSettings({isoSpeedLimitMBps})}/>
             </div>
 
             <div className="p-4 flex items-center justify-between gap-4">
@@ -651,25 +642,11 @@ export const SettingsPage: React.FC = () => {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <select
-                    value={settings.autoMaintenance?.intervalDays || 7}
-                    onChange={(e) =>
-                      updateSettings({
-                        autoMaintenance: {
-                          enabled: settings.autoMaintenance?.enabled ?? false,
-                          intervalDays: Number(e.target.value) as 7 | 14 | 30,
-                          cleanTemp: settings.autoMaintenance?.cleanTemp ?? true,
-                          checkUpdates: settings.autoMaintenance?.checkUpdates ?? true,
-                          lastRunAt: settings.autoMaintenance?.lastRunAt,
-                        },
-                      })
-                    }
-                    className="glass-card px-2.5 py-1 rounded-lg text-xs outline-none bg-transparent"
-                  >
-                    <option value={7} className="bg-[var(--bg-card)] text-[var(--text-primary)]">7 günde bir</option>
-                    <option value={14} className="bg-[var(--bg-card)] text-[var(--text-primary)]">14 günde bir</option>
-                    <option value={30} className="bg-[var(--bg-card)] text-[var(--text-primary)]">30 günde bir</option>
-                  </select>
+                  <PresetNumber days id="maintenance-days" value={settings.autoMaintenance?.intervalDays || 7}
+                    onSave={intervalDays=>updateSettings({autoMaintenance:{
+                      enabled:false, cleanTemp:true, checkUpdates:true,
+                      ...settings.autoMaintenance, intervalDays
+                    }})}/>
                   <button
                     type="button"
                     role="switch"
