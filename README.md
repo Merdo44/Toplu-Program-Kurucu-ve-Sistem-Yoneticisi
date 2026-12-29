@@ -1,24 +1,40 @@
-# 🚀 System Manager Pro v5.10.26
+# System Manager Pro
 
 <p align="center">
-  <img src="assets/icon.png" width="84" alt="System Manager Pro Logo" />
+  <img src="assets/icon.png" width="84" alt="System Manager Pro" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/sürüm-v5.9.0-3b82f6?style=for-the-badge" alt="Version" />
-  <img src="https://img.shields.io/badge/Electron-33-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
-  <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
-  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Platform-Windows%20x64%2Fx86%20%7C%20macOS-10b981?style=for-the-badge" alt="Platforms" />
+  <a href="https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest"><img src="https://img.shields.io/github/v/release/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi?label=Son%20s%C3%BCr%C3%BCm&style=for-the-badge&color=2563eb" alt="Son sürüm" /></a>
+  <img src="https://img.shields.io/badge/Windows-x64%20%7C%20x86-0f766e?style=for-the-badge" alt="Windows x64 ve x86" />
 </p>
 
-<p align="center">
-  Modern <strong>Fluent 2 / Glassmorphism</strong> arayüzlü toplu yazılım kurucu (167 doğrulanmış uygulama), <strong>Revo tarzı 4 adımlı derin kaldırıcı</strong>, <strong>win-forge tarzı disk temizleyici + büyük dosya bulucu (100 MB+)</strong>, <strong>CrystalDiskInfo tarzı Disk Sağlığı &amp; S.M.A.R.T. monitörü</strong>, <strong>donanım-duyarlı Optimizasyon &amp; Oyun GPU Merkezi</strong>, <strong>Ağ, DNS &amp; Sistem Onarım Merkezi</strong>, sürücü güncelleyici, başlangıç yöneticisi, canlı donanım &amp; USB izleme ve Windows Defender yönetim paneli.
-</p>
+System Manager Pro ile Windows kurulumundan sonra ihtiyaç duyduğunuz programları topluca kurabilir, güncellemeleri takip edebilir ve bilgisayarınızın bakımını tek panelden yönetebilirsiniz.
 
----
+**[Son sürümü indir](https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest)** · [Sürüm notları](https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases) · [Ekran görüntüleri](#ekran-görüntüleri)
 
-## 📸 Ekran Görüntüleri & Arayüz Tanıtımı
+## İlk kurulum
+
+1. Windows sürümünüze uygun **x64** veya **x86** paketini seçin. **Setup.exe** uygulamayı kurar. **Portable.exe** kurulum gerektirmez. **ZIP** arşivini kullanmak için önce klasöre çıkarın.
+2. **Program Kurucu → Yüklü Olmayan** sekmesinde ihtiyacınız olan uygulamaları seçin. İşlem kuyruğunu inceleyip **Seçilenleri Kur** düğmesine basın.
+3. Aynı listeyi başka bir bilgisayarda kullanmak için **Dışa Aktar** ile JSON profili kaydedin. Diğer bilgisayarda **İçe Aktar** ile listeyi açın.
+
+## Neler yapabilirsiniz?
+
+| Bölüm | Özellikler |
+| --- | --- |
+| Program Kurucu | 172 uygulama, WinGet ve Microsoft Store desteği, hazır paketler ve toplu güncelleme |
+| Derin Kaldırıcı ve Disk Temizleyici | Program kaldırma, kalan dosyaları inceleme ve büyük klasörleri bulma |
+| Sistem İzleyici ve Disk Sağlığı | CPU, GPU, RAM, disk ve S.M.A.R.T. verileri, BatteryHub ile desteklenen kablosuz cihazların pil takibi |
+| Optimizasyon ve Gizlilik | Güç planları, ekran kartı ayarları, oyun, iş ve günlük kullanım için gizlilik önerileri |
+| Ağ ve Güvenlik | Hız testi, DNS seçimi, ağ onarımı ve Microsoft Defender taramaları |
+| Sürücüler ve Başlangıç | Sürücü envanteri, yedekleme, geri yükleme ve başlangıç uygulamalarını yönetme |
+| USB ve Ventoy | Önyüklenebilir USB hazırlama, ISO indirme ve indirme hızını sınırlandırma |
+
+> **USB hazırlamadan önce** hedef belleği kontrol edin ve önemli dosyalarınızı yedekleyin. Temiz kurulum seçili bellekteki verileri siler.
+
+## Ekran görüntüleri
+
 
 ### 1. Canlı Sistem Özeti (Dashboard) — Donanım, RAM & USB Bellekler
 Anlık CPU, RAM ve disk kullanımı, anakart modeli, işlemci/ekran kartı bilgileri, RAM modülleri (GB, DDR, MHz, Dual/Single Channel) ve takılı USB bellekler tek ekranda.
@@ -27,15 +43,15 @@ Anlık CPU, RAM ve disk kullanımı, anakart modeli, işlemci/ekran kartı bilgi
   <img src="assets/preview_dashboard.png" alt="System Manager Pro Genel Bakış" width="96%" />
 </p>
 
-### 2. Program Kurucu (161 Uygulama) — Sağa Sabitlenmiş İşlem Kuyruğu
-WinGet & Microsoft Store çift kaynak desteği, **Tümünü Seç / Seçimi Temizle / Tümünü Güncelle**, hazır paket ön ayarları (*Temel Kurulum*, *Oyuncu Paketi*, *Geliştirici & AI*, *İçerik Üreticisi*), JSON profil içe/dışa aktarma ve sağda otomatik açılan **İşlem Kuyruğu** paneli (*Seçilenleri Kur*, *Güncelle*, *Bilgisayardan Kaldır*).
+### 2. Program Kurucu ve işlem kuyruğu
+Kataloğu **Tümü**, **Yüklü**, **Yüklü Olmayan**, **Güncelleme** veya **Seçili** sekmelerinden filtreleyin. Sağdaki kuyrukta işlem sırasını sürükleyerek değiştirebilirsiniz.
 
 <p align="center">
   <img src="assets/preview_catalog.png" alt="System Manager Pro Program Kurucu" width="96%" />
 </p>
 
-### 3. Revo Tarzı 4 Adımlı Derin Kaldırıcı · win-forge Disk Temizleyici
-Gerçek Windows `.exe` ikonları ve `robocopy` destekli gerçek boyut (MB/GB) hesaplaması; **1. Kaldır → 2. Klasörler → 3. Kayıt Defteri (Regedit) → 4. Özet** onaylı temizlik sihirbazı. Disk Temizleyici ise 10 kategoride *Güvenli / Koşullu* ayrımı, aktif Windows Update uyarısı ve `C:\` büyük klasör analizi sunar.
+### 3. Derin Kaldırıcı ve Disk Temizleyici
+Kaldırma işleminden sonra kalan klasörleri ve kayıt defteri girdilerini inceleyin. Disk Temizleyici ile alan kaplayan dosyaları bulun.
 
 <p align="center">
   <img src="assets/preview_uninstaller.png" alt="Derin Kaldırıcı" width="48%" />
@@ -52,22 +68,10 @@ Canlı koruma durumu, imza ve motor sürümü, **Gerçek Zamanlı Koruma** açma
 
 ---
 
-## 📦 İndirme (GitHub Releases)
+<details>
+<summary>Eski sürüm notları (v2.x)</summary>
 
-En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Toplu-Program-Kurucu-ve-Sistem-Yoneticisi/releases/latest) sayfasından indirebilirsiniz:
-
-| Platform | Mimari | Kurulumlu | Taşınabilir (Kurulumsuz) | Arşiv |
-| :--- | :--- | :--- | :--- | :--- |
-| **Windows** | 64-bit (`x64`) | `SystemManagerPro-2.7.1-x64-Setup.exe` | `SystemManagerPro-2.7.1-x64-Portable.exe` | `SystemManagerPro-2.7.1-x64.zip` |
-| **Windows** | 32-bit (`x86`) | `SystemManagerPro-2.7.1-x86-Setup.exe` | `SystemManagerPro-2.7.1-x86-Portable.exe` | `SystemManagerPro-2.7.1-x86.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `SystemManagerPro-2.7.1-mac-arm64.dmg` | — | `SystemManagerPro-2.7.1-mac-arm64.zip` |
-| **macOS** | Intel (`x64`) | `SystemManagerPro-2.7.1-mac-x64.dmg` | — | `SystemManagerPro-2.7.1-mac-x64.zip` |
-
-> **Not:** WinGet, PowerShell, Kayıt Defteri, Sürücü ve Windows Defender modülleri Windows'a özeldir. macOS paketleri arayüz ve genel görünüm için derlenir. GitHub Actions (`.github/workflows/release.yml`) yeni bir `v*` etiketi push edildiğinde Windows paketlerini derleyip yayınlar. macOS için release-macos.yml elle başlatılır.
-
----
-
-## ✨ Neler Yeni? (v2.7.0)
+### v2.7.0
 
 - **🛍️ Microsoft Store `--architecture` Hatası Düzeltildi:** `Instagram` ve diğer Store uygulamalarının *"Paket bulunamadı"* hatası giderildi; `%100` doğrulanmış **147 uygulamalık** katalog.
 - **🧹 OBS Studio / Zen Browser / VLC Derin Temizlik Düzeltmesi:** 3+ harfli tokenlar, birleşik/tireli varyantlar, `LocalLow` ve `HKCU\SOFTWARE\Classes` taraması eklendi (`OBS` 3, `Zen` 3, `VLC` 2 kalıntı bulundu).
@@ -130,6 +134,8 @@ En güncel sürüm paketlerini [GitHub Releases](https://github.com/Merdo44/Topl
 
 ---
 
+</details>
+
 ## 🛠️ Geliştirme & Derleme
 
 Gereksinimler: **Node.js 20+** ve **Windows 10/11 (WinGet yüklü)**.
@@ -161,7 +167,7 @@ npm run dist:mac     # macOS arm64 + x64 (DMG, ZIP)
 ├── src/
 │   ├── components/    # TitleBar, Sidebar, AppCard, AppIcon, DockedQueuePanel, ErrorBoundary
 │   ├── context/       # Global durum yönetimi (AppContext)
-│   ├── data/          # 161 uygulamalık catalog.json ve preset'ler
+│   ├── data/          # Uygulama kataloğu catalog.json ve preset'ler
 │   └── pages/         # 8 ana modül sayfası
 ├── logolar/           # Yerel yüksek çözünürlüklü uygulama ikonları
 ├── scripts/           # İkon üretici ve katalog scriptleri
