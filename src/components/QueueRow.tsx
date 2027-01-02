@@ -86,7 +86,7 @@ export const QueueRow: React.FC<QueueRowProps> = ({
       </div>
 
       <div className="relative z-10 min-w-0 flex-1">
-        <div className="text-xs font-semibold truncate">{item.app.name}</div>
+        <div title={item.app.name} className="text-xs font-semibold truncate">{item.app.name}</div>
         <div className="text-[10px] text-[var(--text-muted)] truncate">
           {progress?.reason && (progress.state === 'error' || progress.state === 'warning')
             ? progress.reason

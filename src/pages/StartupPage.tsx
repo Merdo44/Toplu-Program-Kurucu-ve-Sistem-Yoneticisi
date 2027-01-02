@@ -113,7 +113,7 @@ export const StartupPage: React.FC = () => {
             Kayıtlı başlangıç uygulaması bulunamadı.
           </div>
         ) : (
-          <div className="divide-y divide-[var(--border-subtle)]">
+          <div className="smp-content-ready divide-y divide-[var(--border-subtle)]">
             {visibleItems.map((item) => (
               <div
                 key={item.id}
@@ -121,18 +121,13 @@ export const StartupPage: React.FC = () => {
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <AppIcon name={item.name} exePath={item.exePath} size="md" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold truncate">{item.name}</div>
-                    <div className="text-[11px] font-mono text-[var(--text-muted)] truncate mt-0.5">
-                      {item.command}
-                    </div>
-                  </div>
+                  <span className="truncate text-sm font-semibold" title={item.name}>{item.name}</span>
                 </div>
 
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={item.enabled}
+                  aria-label={item.name} aria-checked={item.enabled}
                   onClick={() => handleToggle(item)}
                   disabled={busyId === item.id}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${

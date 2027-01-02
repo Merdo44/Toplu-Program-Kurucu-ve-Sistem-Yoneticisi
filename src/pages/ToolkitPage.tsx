@@ -1,3 +1,4 @@
+import { SwitchGuide } from '../components/SettingGuides';
 import { PresetNumber } from '../components/PresetNumber';
 import { VentoyInfo } from '../components/SettingGuides';
 import { ThemedSelect } from '../components/ThemedSelect';
@@ -1201,9 +1202,9 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
       if (res.success) {
         setLastBackupDir(res.bundleDir);
         pushToast(
-          'Tam yedekleme tamamlandı',
-          'success',
-          `${res.appCount} uygulama${res.hasDriverBackup ? ' + sürücü yedeği' : ''} kaydedildi.`
+          includeDrivers && !res.hasDriverBackup ? 'Sürücüler yedeklenemedi' : 'Liste ve ayarlar yedeklendi',
+          includeDrivers && !res.hasDriverBackup ? 'warning' : 'success',
+          `${res.appCount} uygulama kaydı ve ayarlar kaydedildi.${res.hasDriverBackup ? ' Sürücüler de yedeklendi.' : ''}`
         );
       } else if (!res.cancelled) {
         pushToast('Yedekleme başarısız', 'error', res.error);
@@ -1325,8 +1326,8 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             {mode === 'usb'
-              ? 'Çoklu önyüklenebilir USB (Ventoy) kurulumu, güncelleme, veri korumalı kaldırma ve doğrudan Windows / Linux .ISO indirme merkezi.'
-              : 'Kilitli dosya çözücü, sağ tık menüsü yöneticisi, HTML rapor, format sonrası tam yedek ve ilk kurulum yardımcısı.'}
+              ? 'Çoklu önyüklenebilir USB (Ventoy) kurulumu, güncelleme, kaldırma ve doğrudan Windows / Linux .ISO indirme merkezi.'
+              : 'Kilitli dosya çözücü, sağ tık menüsü yöneticisi, HTML rapor, uygulama listesi ve ayar yedeği ve ilk kurulum yardımcısı.'}
           </p>
         </div>
         {mode === 'usb' && (
@@ -1356,7 +1357,13 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
           <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-1">
             <div className="font-bold text-cyan-600 dark:text-cyan-300">2. Adım · Ventoy İşlemleri</div>
             <p className="text-[11px] text-[var(--text-muted)] leading-snug">
-              Kurulum ve kaldırmada dosyaların otomatik yedeklenip geri yüklenir; bir kez kurunca tekrar sıfırlaman gerekmez.
+              {ventoyMode === 'update'
+                ? 'Güncelleme mevcut Ventoy kurulumunu yeniler. Önce önemli dosyalarınızı ayrıca yedekleyin.'
+                : backupAndRestore
+                  ? 'Dosyalar bilgisayara kopyalanır. USB biçimlendirilir ve dosyalar geri yüklenir. Önemli verileriniz için ayrı yedek tutun.'
+                  : nonDestructive
+                    ? 'Bölümleri koruyarak kurulum denenir. Önce ayrıca yedek alın.'
+                    : 'Hızlı kurulum seçili. USB bellekteki tüm veriler yedeklenmeden silinir.'}
             </p>
           </div>
           <div className="rounded-xl bg-white/[0.03] border border-[var(--border-subtle)] p-3 space-y-1">
@@ -1380,8 +1387,8 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
             [
               { id: 'lock', label: 'Kilitli Dosya Çözücü', icon: Lock },
               { id: 'context', label: 'Sağ Tık Menüsü', icon: MenuIcon },
-              { id: 'backup', label: 'Rapor & Tam Yedek', icon: Archive },
-              { id: 'firstSetup', label: 'İlk Kurulum', icon: Sparkles },
+              { id: 'backup', label: 'Rapor ve Yedekleme', icon: Archive },
+              { id: 'firstSetup', label: 'Windows İlk Kurulumu', icon: Sparkles },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -1612,7 +1619,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                     Yeni USB Algılandı ({primaryUsb.model} · {primaryUsb.fileSystem || 'Ham'} · {primaryUsb.partitionStyle})
                   </div>
                   <p className="text-[11px] opacity-90 mt-0.5">
-                    FAT32 / exFAT / NTFS fark etmez; aşağıdan dosyalarınızı otomatik yedekleyip sıfırdan temiz <strong>NTFS Ventoy</strong> kurabilirsiniz.
+                    Kurulum yöntemini aşağıdan seçin. Hızlı kurulum USB belleği yedek almadan siler.
                   </p>
                 </div>
               </div>
@@ -2256,20 +2263,6 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                 </div>
 
                 <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
-                  <button
-                    data-sel-btn=""
-                    onClick={() => void handleDownloadOtherIso(false)}
-                    disabled={downloadingOs || copyingIso || loadingOtherIsos || otherIsoOptions.length === 0}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50 transition"
-                  >
-                    {downloadingOs ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
-                    Doğrudan .ISO İndir
-                  </button>
-
                   {osChoice === 'win11' || osChoice === 'win10' ? (
                     <>
                       <button
@@ -2306,6 +2299,19 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
                       Resmi / Arşiv Sayfasını Tarayıcıda Aç <ExternalLink className="w-3.5 h-3.5" />
                     </button>
                   )}
+                  <button
+                    data-sel-btn=""
+                    onClick={() => void handleDownloadOtherIso(false)}
+                    disabled={downloadingOs || copyingIso || loadingOtherIsos || otherIsoOptions.length === 0}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow disabled:opacity-50 transition"
+                  >
+                    {downloadingOs ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    Doğrudan .ISO İndir
+                  </button>
                 </div>
               </div>
             </div>
@@ -3240,7 +3246,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
         <div className="space-y-4">
           <div className="glass-card rounded-2xl p-4 flex items-center justify-between gap-4">
             <div>
-              <div className="text-sm font-semibold">Windows 11 Klasik Sağ Tık Menüsü</div>
+              <div className="text-sm font-semibold">Windows 11 Klasik Sağ Tık Menüsü <SwitchGuide name="classicContextMenu" title="Windows 11 Klasik Sağ Tık Menüsü" enabled={Boolean(ctxState?.win11ClassicEnabled)} /></div>
               <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
                 &ldquo;Daha fazla seçenek göster&rdquo; adımını kaldırıp klasik tam sağ tık menüsünü açar (geri alınabilir).
               </p>
@@ -3248,7 +3254,7 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
             <button
               type="button"
               role="switch"
-              disabled={busyClassicMenu}
+              aria-label="Windows 11 Klasik Sağ Tık Menüsü" disabled={busyClassicMenu}
               aria-checked={Boolean(ctxState?.win11ClassicEnabled)}
               onClick={handleToggleClassicMenu}
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:opacity-50 ${
@@ -3340,12 +3346,12 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
             <div className="glass-card rounded-2xl p-5 space-y-3">
               <div className="text-sm font-bold flex items-center gap-2">
                 <Archive className="w-4 h-4 text-emerald-400" />
-                Format Sonrası Tam Yedekleme Paketi
+                Format Öncesi Yedekleme ve Geri Yükleme
               </div>
               <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-3 text-[11px] text-[var(--text-secondary)] space-y-1">
-                <div><strong>1. Format öncesi:</strong> <em>Tam Yedek Al</em> → bir klasör seçin; kurulu uygulama listeniz (<code>winget export</code>), ayarlarınız ve isterseniz sürücüleriniz kaydedilir.</div>
-                <div><strong>2. Format sonrası:</strong> <em>Yedekten Geri Yükle</em> → aynı klasörü seçin; uygulamalarınız kuyruğa eklenir.</div>
-                <div><strong>3. Güncel sürüm:</strong> Eski sürümler değil, WinGet&apos;teki <strong>en güncel sürümler</strong> indirilir.</div>
+                <p className="font-semibold">Kişisel dosyalar, program dosyaları ve Windows disk görüntüsü bu yedeğe dahil değildir.</p>
+                <p>Format öncesinde silinmeyecek bir sürücü seçin. Katalogdaki yüklü uygulamaların listesi, System Manager Pro ayarları ve isteğe bağlı olarak sürücüler kaydedilir.</p>
+                <p>Format sonrasında Yedekten Geri Yükle ile aynı klasörü seçin. Uygulama ayarları geri yüklenir ve eşleşen programlar kurulum kuyruğuna eklenir. Sürücüleri Sürücüler sayfasından ayrıca geri yükleyin.</p>
               </div>
               <div
                 role="checkbox"
@@ -3359,20 +3365,20 @@ export const ToolkitPage: React.FC<{ mode?: 'toolkit' | 'usb' }> = ({ mode = 'to
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={handleFullBackup}
-                  disabled={busyBackup}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
-                >
-                  {busyBackup ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                  Tam Yedek Al
-                </button>
-                <button
                   onClick={handleFullRestore}
-                  disabled={busyRestore}
+                  disabled={busyBackup || busyRestore}
                   className="glass-card px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 hover:border-blue-500/40 disabled:opacity-50"
                 >
                   {busyRestore ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                   Yedekten Geri Yükle
+                </button>
+                <button
+                  onClick={handleFullBackup}
+                  disabled={busyBackup || busyRestore}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
+                >
+                  {busyBackup ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                  Uygulama Listesini ve Ayarları Yedekle
                 </button>
               </div>
               {lastBackupDir && (

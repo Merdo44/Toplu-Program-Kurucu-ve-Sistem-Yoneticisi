@@ -147,10 +147,96 @@ export const usageProfiles = ['Oyun','İş','Günlük'] as const;
 export function recommendation(name:string,profile:number){
   return advice[name]?.[profile];
 }
-export function PrivacyGuide({name,title,description,service=false,usage}:{usage?:number;name:string;title:string;description:string;service?:boolean}){
- const row=advice[name];
- return <Guide title={title}>{description}
- {row&&<><p className="mt-3 font-semibold">{service?'Hizmeti başlatmak':'Gizlilik korumasını açmak'} önerilir mi?</p>
+function ProfileAdvice({row,usage}:{row:string[];usage?:number}){
+ return (
  <div className="grid grid-cols-3 my-2 gap-1">{usageProfiles.map((label,i)=><div key={label} aria-current={usage===i?true:undefined} className="rounded-lg py-1 text-center bg-[var(--bg-panel)] aria-[current=true]:ring-1 aria-[current=true]:ring-emerald-500">{label}<strong className={'block '+(row[i]==='Evet'?'text-emerald-700 dark:text-emerald-300':row[i]==='Hayır'?'text-rose-700 dark:text-rose-300':'text-amber-700 dark:text-amber-300')}>{row[i]}</strong></div>)}</div>
- <span>{row[3]}</span>{service&&<p className="mt-2">Başlat, hizmeti şimdi çalıştırır. Başlangıç türünü değiştirmez.</p>}</>}</Guide>
+ )
+}
+
+function SwitchPreview({enabled,off,on}:{enabled:boolean | undefined;off:string;on:string}){
+  return (
+    <div data-switch-preview className="grid grid-cols-2 gap-2 mb-3">
+      {[off,on].map((text,i)=>(
+        <div key={i} aria-current={enabled===Boolean(i) || undefined}
+          className="rounded-lg bg-[var(--bg-panel)] p-2 aria-[current=true]:ring-1 aria-[current=true]:ring-emerald-500">
+          <div className="flex items-center gap-2 mb-1 text-[11px] font-semibold">
+            <span aria-hidden className={'flex rounded-full w-6 h-3.5 p-0.5 '+(i?'bg-emerald-600 justify-end':'bg-slate-500')}>
+              <span className="rounded-full bg-white w-2.5 h-2.5"/>
+            </span>
+            {i?'Açık':'Kapalı'}
+          </div>
+          {text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const privacyEffects: Record<string,[string,string]> = {
+  telemetry: ['Standart tanılama','Tanılama kısıtlı'],
+  advertisingId: ['Kimlik kullanılabilir','Reklam kimliği kapalı'],
+  copilot: ['Copilot kullanılabilir','Copilot kısıtlı'],
+  recall: ['Kayıt yapılabilir','Recall kaydı kapalı'],
+  bingSearch: ['Yerel ve web','Yerel sonuçlar'],
+  suggestions: ['Öneriler görünebilir','Öneriler gizli'],
+  activityHistory: ['Geçmiş tutulabilir','Geçmiş kaydı kısıtlı'],
+  wer: ['Rapor gönderilebilir','Raporlama kapalı'],
+  backgroundApps: ['Arka plan izni','Arka plan kısıtlı'],
+  clipboardSync: ['Eşitleme mümkün','Bulut eşitleme kapalı'],
+};
+
+export function PrivacyGuide({name,title,description,service=false,usage,enabled}:{
+  usage?:number;name:string;title:string;description:string;service?:boolean;enabled:boolean | undefined;
+}){
+  const row=advice[name];
+  const [off,on]=service ? ['Durduruldu','Çalışıyor'] : privacyEffects[name] ?? ['Koruma kapalı','Koruma açık'];
+  return <Guide title={title}>
+    <p className="mb-2 font-medium">{service?'Hizmet durumu':'Gizlilik koruması'}</p>
+    <SwitchPreview enabled={enabled} off={off} on={on}/>
+    {enabled===undefined && <p className="mb-2">Hizmetin mevcut durumu bilinmiyor.</p>}
+    {description}
+    {row && <>
+      <p className="mt-3 font-semibold">{service?'Hizmeti başlatmak':'Gizlilik korumasını açmak'} önerilir mi?</p>
+      <ProfileAdvice row={row} usage={usage}/>
+      <span>{row[3]}</span>
+      {service && <p className="mt-2">Başlat ve Durdur işlemleri başlangıç türünü değiştirmez.</p>}
+    </>}
+  </Guide>
+}
+
+type Example = [string, string, string, string, string, string];
+const examplesBySwitch: Record<string, Example> = {
+  gameMode: ['Normal çalışma','Oyuna öncelik','Evet','Koşullu','Koşullu','Oyun sırasında arka plan işlemlerini sınırlamak istiyorsanız açın.'],
+  hags: ['Windows yönetir','GPU yönetir','Koşullu','Koşullu','Koşullu','Sonuç sürücüye ve oyuna bağlıdır. Yeniden başlatıp aynı sahnede karşılaştırın.'],
+  classicContextMenu: ['Modern menü','Klasik menü','Koşullu','Koşullu','Koşullu','Sık kullandığınız komutlar ikinci menüdeyse klasik görünümü deneyin.'],
+  disableTelemetry: ['Standart tanılama','Sınırlı tanılama',...advice.telemetry],
+  disableBingSearch: ['Yerel ve web','Yerel sonuçlar',...advice.bingSearch],
+  disableBgApps: ['Arka plan izni','Arka plan kısıtlı',...advice.backgroundApps],
+  disableMouseAccel: ['İvme var','İvme yok','Koşullu','Koşullu','Koşullu','Ham fare girdisi kullanan oyunlarda bu değişiklik hissedilmeyebilir.'],
+  disableGameDvr: ['Kayıt kullanılabilir','Arka kayıt kapalı','Koşullu','Koşullu','Koşullu','Son oyun anlarını klip olarak saklıyorsanız bu anahtarı kapalı bırakın.'],
+  fastShutdown: ['Normal bekleme','Kısa bekleme','Koşullu','Hayır','Hayır','Yanıt vermeyen uygulamalar kapanırken kaydedilmemiş çalışmalar kaybolabilir.'],
+  disableAdvertisingId: ['Kimlik kullanılabilir','Kimlik kapalı',...advice.advertisingId],
+  showFileExtensions: ['Rapor.pdf','Rapor.pdf.exe','Evet','Evet','Evet','Örnekteki dosyanın gerçek uzantısı .exe. Uzantılar görünürken dosya türünü kontrol edebilirsiniz.'],
+  disableWidgets: ['Hava durumu var','Widget gizli','Koşullu','Koşullu','Koşullu','Görev çubuğunda hava durumunu görmek istiyorsanız bu anahtarı kapalı bırakın.'],
+  usb: ['Sürekli güç','Boşta askıya al','Koşullu','Evet','Evet','Aygıtlar uykudan sonra yanıt vermiyorsa kapalı hâliyle karşılaştırın.'],
+  admin: ['Normal açılış','Yetki isteği','Hayır','Hayır','Hayır','Yönetici yetkisini yalnızca gerektiğinde kullanın.'],
+  tray: ['Uygulama kapanır','Tepside çalışır','Koşullu','Koşullu','Koşullu','Pencere kapandıktan sonra izleme sürsün istiyorsanız açın.'],
+  maintenance: ['Elle bakım','Planlı bakım','Koşullu','Koşullu','Koşullu','Seçtiğiniz aralıkta geçici dosyalar temizlenir.'],
+  startup: ['Elle başlat','Oturumda başlat','Koşullu','Koşullu','Koşullu','Her oturumda ihtiyaç duyduğunuz uygulamalar için açın.'],
+  gpu: ['Varsayılan tercih','Yüksek performans','Koşullu','Koşullu','Koşullu','Harici GPU ile pil tüketimi artabilir.'],
+  protection: ['Koruma kapalı','Koruma açık','Evet','Evet','Evet','Yönetilen cihazlarda kurumunuzun koruma ayarlarını izleyin.'],
+  samples: ['Otomatik gönderilmez','Otomatik gönderim','Koşullu','Koşullu','Koşullu','İş dosyaları için kurumunuzun paylaşım politikasını kontrol edin.'],
+};
+
+export function SwitchGuide({name,title,enabled,description}:{name:string;title:string;enabled:boolean;description?:string}){
+  const example=examplesBySwitch[name];
+  if (!example) return <Guide title={title}>{description}</Guide>;
+  const [off,on,...row]=example;
+  return <Guide title={title}>
+    <SwitchPreview enabled={enabled} off={off} on={on}/>
+    {description}
+    <p className="mt-2 font-semibold">Bu ayarı açmak önerilir mi?</p>
+    <ProfileAdvice row={row}/>
+    <span>{row[3]}</span>
+  </Guide>
 }

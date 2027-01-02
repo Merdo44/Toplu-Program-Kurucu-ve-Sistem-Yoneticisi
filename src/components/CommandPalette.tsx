@@ -25,23 +25,9 @@ interface PaletteItem {
   onSelect: () => void;
 }
 
-const PAGES: PageId[] = [
-  'dashboard',
-  'catalog',
-  'uninstaller',
-  'cleaner',
-  'diskHealth',
-  'monitor',
-  'optimizer',
-  'network',
-  'security',
-  'privacy',
-  'drivers',
-  'startup',
-  'usb',
-  'toolkit',
-  'settings',
-];
+import { NAV_ITEMS } from './Sidebar';
+
+const PAGES: PageId[] = [...NAV_ITEMS.map(item => item.id), 'settings'];
 
 export const CommandPalette: React.FC<{
   open: boolean;
@@ -72,6 +58,8 @@ export const CommandPalette: React.FC<{
       id: `page-${id}`,
       group: pagesLabel,
       label: translate(lang, `nav.${id}`),
+      sublabel: id === 'repair' ? (lang === 'en' ? 'SFC · DISM · Restore points' : 'SFC · DISM · Geri yükleme noktaları')
+        : id === 'network' ? (lang === 'en' ? 'DNS · Ping · Speed test' : 'DNS · Ping · Hız testi') : undefined,
       icon: <ArrowRight className="w-4 h-4 text-blue-400" />,
       onSelect: () => {
         setActivePage(id);

@@ -26,8 +26,8 @@ with sync_playwright() as pw:
     page.on('console',lambda m: errors.append(m.text) if 'ErrorBoundary caught' in m.text else None)
     page.route('**/*',local)
     page.goto('http://localhost/')
-    nav = page.locator('nav button')
-    out=root/'release'/'5.10.26-local'
+    nav = page.locator('nav button[data-page]')
+    out=root/'release'/(json.loads((root/'package.json').read_text(encoding='utf8'))['version']+'-local')
     out.mkdir(exist_ok=True,parents=True)
     page.set_viewport_size(dict(width=1360,height=840))
     page.evaluate("""() => {
@@ -35,7 +35,7 @@ with sync_playwright() as pw:
       window.smp={privacy:{state:async()=>({scorePercent:0,toggles:['telemetry','advertisingId','clipboardSync','wer','recall'].map(id=>({id,title:id,description:id,enabled:false})),services:[]}),
         setToggle:async(id,val)=>{calls.push([id,val]);return {success:true}}}}
     }""")
-    nav.nth(9).click()
+    page.locator('nav [data-page="privacy"]').click()
     profile=page.get_by_label('Kullanım profili',exact=True)
     for name,count in [('Günlük',2),('Oyun',3),('İş',3)]:
         profile.select_option(label=name)
@@ -48,14 +48,14 @@ with sync_playwright() as pw:
     page.wait_for_function("calls.length===3")
     assert page.evaluate('calls')==[['advertisingId',True],['clipboardSync',True],['recall',True]]
     page.evaluate('window.smp=undefined')
-    nav.nth(10).click()
+    page.locator('nav [data-page="drivers"]').click()
     scan=page.get_by_role('button',name='Güncelleme Tara',exact=True)
     assert scan.evaluate("e=>e===e.parentElement.lastElementChild")
     page.evaluate("""() => {
         window.saved={}
         window.smp={settings:{save:async next=>Object.assign(saved,next)}}
     }""")
-    nav.nth(14).click()
+    page.locator('nav [data-page="settings"]').click()
     def custom(key,value,expected):
         control=page.locator('#'+key)
         control.select_option(value='custom')
@@ -75,7 +75,7 @@ with sync_playwright() as pw:
           onVentoyProgress:()=>()=>{},onIsoProgress:()=>()=>{},listOtherOsIsos:async()=>[]
         },{get:(t,k)=>t[k]|| (async()=>null)})
     }""")
-    nav.nth(12).click()
+    page.locator('nav [data-page="usb"]').click()
     speed=page.locator('#iso-speed-limit')
     expect(speed).to_have_value('7.5')
     assert speed.bounding_box()['width']<=112
@@ -88,7 +88,7 @@ with sync_playwright() as pw:
     page.get_by_role('button',name='Değeri kaydet',exact=True).click()
     assert page.evaluate('saved.isoSpeedLimitMBps')==12.25
     assert page.evaluate('saved.autoMaintenance.intervalDays')==11
-    nav.nth(14).click()
+    page.locator('nav [data-page="settings"]').click()
     expect(page.locator('#settings-speed')).to_have_value('12.25')
     expect(page.locator('#maintenance-days')).to_have_value('11')
     page.locator('#maintenance-days').scroll_into_view_if_needed()

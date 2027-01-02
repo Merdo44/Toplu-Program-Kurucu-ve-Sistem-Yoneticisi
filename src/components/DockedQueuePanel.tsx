@@ -89,12 +89,12 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
     itemProgressMap,
     runBatch,
     cancelBatch,
-    isAppInstalled,
+    isAppInstalled, installationLabel, isCheckingStatus, installedStatus,
     isAppUpgradable,
   } = useApp();
 
   const notInstalledCount = queue.filter((q) => !isAppInstalled(q.app)).length;
-  const installedCount = queue.filter((q) => isAppInstalled(q.app)).length;
+  const installedCount = queue.filter((q) => installationLabel(q.app)==='Yüklü').length;
   const upgradableCount = queue.filter((q) => isAppUpgradable(q.app)).length;
 
   const logContainerRef = useRef<HTMLDivElement>(null);
@@ -117,13 +117,13 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
     if (!op) return [];
     if (op === 'upgrade') {
       const up = queue.filter((q) => isAppUpgradable(q.app));
-      return up.length > 0 ? up : queue;
+      return up;
     }
     if (op === 'uninstall') {
-      return queue.filter((q) => isAppInstalled(q.app));
+      return queue.filter((q) => installationLabel(q.app)==='Yüklü');
     }
     const notInst = queue.filter((q) => !isAppInstalled(q.app));
-    return notInst.length > 0 ? notInst : queue;
+    return notInst;
   };
 
   const handleConfirmAction = (deepClean?: boolean) => {
@@ -212,19 +212,19 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                 )}
 
                 {(batchRunning || batchLogs.length > 0) && (
-                  <div className="rounded-xl bg-black/50 border border-[var(--border-subtle)] p-2.5">
+                  <div className="rounded-xl smp-log p-2.5">
                     <div className="flex items-center justify-between gap-2 text-[11px] mb-1.5">
                       <span className="flex items-center gap-1.5 font-medium text-blue-300">
                         <Terminal className="w-3.5 h-3.5" /> Canlı Günlük
                       </span>
                       <div className="flex items-center gap-2">
-                        <div className="flex items-center rounded-md bg-white/5 border border-[var(--border-subtle)] p-0.5 text-[9px] font-semibold">
+                        <div className="flex items-center rounded-md bg-white/5 border border-[var(--border-subtle)] p-0.5 text-[10px] font-semibold">
                           <button
                             type="button"
-                            onClick={() => setLogLang('tr')}
+                            aria-pressed={logLang === 'tr'} onClick={() => setLogLang('tr')}
                             className={`px-1.5 py-0.5 rounded transition ${
                               logLang === 'tr'
-                                ? 'bg-blue-500/30 text-blue-200'
+                                ? 'font-bold'
                                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                             }`}
                           >
@@ -232,10 +232,10 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                           </button>
                           <button
                             type="button"
-                            onClick={() => setLogLang('en')}
+                            aria-pressed={logLang === 'en'} onClick={() => setLogLang('en')}
                             className={`px-1.5 py-0.5 rounded transition ${
                               logLang === 'en'
-                                ? 'bg-blue-500/30 text-blue-200'
+                                ? 'font-bold'
                                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                             }`}
                           >
@@ -256,7 +256,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                     </div>
                     <div
                       ref={logContainerRef}
-                      className="max-h-36 overflow-y-auto font-mono text-[10px] space-y-0.5 text-slate-300"
+                      className="max-h-36 overflow-y-auto font-mono space-y-0.5 smp-log-lines"
                     >
                       {batchLogs.map((l, i) => (
                         <div key={i} className="leading-relaxed break-words">
@@ -273,7 +273,7 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                 {batchRunning ? (
                   <button
                     onClick={cancelBatch}
-                    className="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
+                    className="w-full py-2.5 rounded-xl smp-stop text-xs font-semibold flex items-center justify-center gap-2 transition"
                   >
                     <Square className="w-3.5 h-3.5 fill-current" /> İşlemi Durdur
                   </button>
@@ -282,21 +282,15 @@ export const DockedQueuePanel: React.FC<DockedQueuePanelProps> = ({ open, onColl
                     {(notInstalledCount > 0 || queue.length === 0) && (
                       <button
                         onClick={() => setConfirmOp('install')}
-                        disabled={queue.length === 0}
+                        aria-busy={isCheckingStatus}
+                        disabled={!installedStatus || isCheckingStatus || queue.length === 0}
                         className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-glow disabled:opacity-40 transition"
                       >
                         <Download className="w-4 h-4" /> Seçilenleri Kur ({notInstalledCount})
                       </button>
                     )}
 
-                    {queue.length > 0 && notInstalledCount === 0 && upgradableCount === 0 && (
-                      <button
-                        onClick={() => setConfirmOp('install')}
-                        className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-medium flex items-center justify-center gap-1.5 transition"
-                      >
-                        <Download className="w-3.5 h-3.5" /> Yeniden Kur ({queue.length})
-                      </button>
-                    )}
+                    {queue.length>notInstalledCount && <p className="text-xs text-center text-[var(--text-secondary)]">{queue.length-notInstalledCount} yüklü uygulama kurulumda atlanır.</p>}
 
                     {upgradableCount > 0 && (
                       <button

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawn } from 'child_process';
 import { app, powerSaveBlocker, shell } from 'electron';
 import fs from 'fs';
@@ -6,6 +7,7 @@ import path from 'path';
 import { DESKTOP_ICON_CSHARP } from './wingetService';
 
 export interface ReleaseAssetInfo {
+  digest?: string;
   name: string;
   size: number;
   downloadUrl: string;
@@ -118,7 +120,7 @@ function isAllowedDownloadUrl(rawUrl: string): boolean {
     if (host === 'github.com') {
       return u.pathname.startsWith(`/${REPO_SLUG}/releases/download/`);
     }
-    return host.endsWith('.githubusercontent.com');
+    return false;
   } catch {
     return false;
   }
@@ -128,9 +130,9 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
   const cleanCurrent = normalizeVersion(currentVersion);
   const currentArch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'x64' : 'x86';
 
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
     const res = await fetch(RELEASES_API_URL, {
       signal: ctrl.signal,
       headers: {
@@ -138,7 +140,7 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
         Accept: 'application/vnd.github+json',
       },
     });
-    clearTimeout(timer);
+    // Keep the timeout active while reading the release list.
 
     if (!res.ok) {
       return {
@@ -164,6 +166,7 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
         name?: string;
         size?: number;
         browser_download_url?: string;
+        digest?: string;
       }>;
     }>;
 
@@ -188,6 +191,7 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
           name: String(a.name),
           size: Number(a.size) || 0,
           downloadUrl: String(a.browser_download_url),
+          digest: a.digest,
           arch: detectAssetArch(String(a.name)),
           kind: detectAssetKind(String(a.name)),
         }));
@@ -222,10 +226,26 @@ export async function getReleasesHistory(currentVersion: string): Promise<Releas
       releases: [],
       error: (err as Error).message || 'GitHub sürümleri alınamadı.',
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
+let updating = false;
+
 export async function downloadAndInstallRelease(
+  url: string, name: string, progress: (ev: UpdateDownloadProgress) => void
+): ReturnType<typeof runUpdate> {
+  if (updating) return {success:false, error:'Güncelleme zaten devam ediyor.'};
+  updating = true;
+  try {
+    return await runUpdate(url, name, progress);
+  } finally {
+    updating = false;
+  }
+}
+
+async function runUpdate(
   downloadUrl: string,
   fileName: string,
   onProgress: (ev: UpdateDownloadProgress) => void
@@ -243,6 +263,16 @@ export async function downloadAndInstallRelease(
   }
 
   const safeName = path.basename(String(fileName || 'SystemManagerPro-update.exe')).replace(/[<>:"/\\|?*]+/g, '_');
+  if (safeName !== fileName || !/^SystemManagerPro-[a-z0-9._-]+\.(exe|zip|dmg)$/i.test(safeName)) {
+    return {success:false, error:'Geçersiz güncelleme dosyası.'};
+  }
+  const report = await getReleasesHistory(app.getVersion());
+  const asset = report.releases.flatMap(r => r.assets).find(a =>
+    a.downloadUrl === downloadUrl && a.name === safeName &&
+    a.arch === report.currentArch && a.kind !== 'other');
+  if (!asset?.size || !asset.digest || !/^sha256:[a-f0-9]{64}$/i.test(asset.digest)) {
+    return {success:false, error: report.error || 'Paket bilgileri doğrulanamadı. Sürüm listesini yenileyin.'};
+  }
   const destDir = path.join(os.tmpdir(), 'SystemManagerPro-Updates');
   const destPath = path.join(destDir, safeName);
   const partPath = `${destPath}.part`;
@@ -251,7 +281,7 @@ export async function downloadAndInstallRelease(
   try {
     if (fs.existsSync(partPath)) {
       const st = fs.statSync(partPath);
-      if (st.size > 0) existingBytes = st.size;
+      if (st.size > 0 && st.size < asset.size) existingBytes = st.size;
     }
   } catch {
     existingBytes = 0;
@@ -268,9 +298,7 @@ export async function downloadAndInstallRelease(
   try {
     blockerId = powerSaveBlocker.start('prevent-app-suspension');
   } catch {}
-  try {
-    os.setPriority(process.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL);
-  } catch {}
+
 
   try {
     if (!/^[A-Za-z]:\\?$/.test(destDir) && !fs.existsSync(destDir)) {
@@ -309,6 +337,11 @@ export async function downloadAndInstallRelease(
     }
 
     const isResume = res.status === 206 && existingBytes > 0;
+    if (res.status === 206 && (!isResume || !res.headers.get('content-range')?.startsWith('bytes ' + existingBytes + '-'))) {
+      await res.body.cancel();
+      fs.rmSync(partPath, {force:true});
+      throw new Error('Sunucu indirmeye yanlış konumdan devam etti. Tekrar deneyin.');
+    }
     if (isResume) {
       const cr = res.headers.get('content-range') || '';
       const crMatch = cr.match(/\/(\d+)$/);
@@ -321,7 +354,7 @@ export async function downloadAndInstallRelease(
     }
 
     const reader = res.body.getReader();
-    const out = fs.createWriteStream(partPath, { flags: isResume ? 'a' : 'w' });
+    const out = await fs.promises.open(partPath, isResume ? 'a' : 'w');
     let lastEmit = 0;
     let lastSampleTime = Date.now();
     let lastSampleBytes = downloadedBytes;
@@ -332,7 +365,11 @@ export async function downloadAndInstallRelease(
         const { done, value } = await reader.read();
         if (done) break;
         if (value && value.byteLength > 0) {
-          out.write(Buffer.from(value));
+          if (downloadedBytes + value.byteLength > asset.size) {
+            await reader.cancel();
+            throw new Error('Paket beklenen boyutu aşıyor.');
+          }
+          await out.writeFile(value);
           downloadedBytes += value.byteLength;
           const now = Date.now();
           if (now - lastEmit >= 200) {
@@ -363,10 +400,16 @@ export async function downloadAndInstallRelease(
         }
       }
     } finally {
-      await new Promise<void>((resolve, reject) => {
-        out.once('error', reject);
-        out.end(() => resolve());
-      });
+      await out.close();
+    }
+
+    ctrl.signal.throwIfAborted();
+    const hash = createHash('sha256');
+    for await (const chunk of fs.createReadStream(partPath, {signal:ctrl.signal})) hash.update(chunk);
+    ctrl.signal.throwIfAborted();
+    if (downloadedBytes !== asset.size || 'sha256:' + hash.digest('hex') !== asset.digest.toLowerCase()) {
+      fs.rmSync(partPath, {force:true});
+      throw new Error('Paket boyutu veya SHA-256 değeri eşleşmedi. Kurulum durduruldu. Tekrar indirin.');
     }
 
     activeUpdateAbort = null;
@@ -400,9 +443,10 @@ export async function downloadAndInstallRelease(
           const escPath = (p: string) => p.replace(/'/g, "''");
           const currentExe = process.execPath;
           const programFilesExe = 'C:\\Program Files\\System Manager Pro\\System Manager Pro.exe';
-          const psFile = path.join(destDir, 'apply-update.ps1');
-          const dialogFile = path.join(destDir, 'update-dialog.ps1');
-          const statusFile = path.join(destDir, 'apply-update.status');
+          const runDir = fs.mkdtempSync(path.join(destDir, 'apply-'));
+          const psFile = path.join(runDir, 'apply-update.ps1');
+          const dialogFile = path.join(runDir, 'update-dialog.ps1');
+          const statusFile = path.join(runDir, 'apply-update.status');
           const logFile = path.join(destDir, 'apply-update.log');
           const verMatch = safeName.match(/(\d+\.\d+\.\d+)/);
           const targetVer = verMatch ? verMatch[1] : '';
@@ -519,8 +563,16 @@ function Select-UpdatedExe($exitCode, $targetVersion, $paths) {
   }
 }
 $origin = Get-Process -Id ${process.pid} -ErrorAction Stop
+$null = $origin.Handle
 Log 'START apply-update'
-[Console]::WriteLine('UPDATE_READY')
+[IO.File]::WriteAllText(($PSCommandPath + '.ready'), 'UPDATE_READY')
+$deadline = [DateTime]::UtcNow.AddSeconds(20)
+while (![IO.File]::Exists($PSCommandPath + '.ack')) {
+  if ([DateTime]::UtcNow -ge $deadline) { exit 1 }
+  Start-Sleep -Milliseconds 75
+}
+[IO.File]::Delete($PSCommandPath + '.ready')
+[IO.File]::Delete($PSCommandPath + '.ack')
 Set-Status 'PREPARE'
 try {
   Start-Process -FilePath "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -ArgumentList '-NoProfile','-STA','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','"${escPath(dialogFile)}"' -WindowStyle Hidden
@@ -601,30 +653,44 @@ ${DESKTOP_ICON_CSHARP}
           fs.writeFileSync(dialogFile, '\uFEFF' + dialogContent, 'utf8');
           fs.writeFileSync(psFile, '\uFEFF' + psContent, 'utf8');
           const sysRoot = process.env.SystemRoot || 'C:\\Windows';
-          const psExe = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-          const child = spawn(psExe,
-            ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psFile],
-            { cwd: destDir, detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
+          // A detached PowerShell may exit without executing -File. Let START
+          // give it its own console and wait for a per-attempt handshake.
+          const system32 = path.join(sysRoot, 'System32');
+          const child = spawn(path.join(system32, 'cmd.exe'),
+            ['/d', '/v:off', '/c', 'start', '""', '/min', '/wait', 'WindowsPowerShell\\v1.0\\powershell.exe',
+             '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', '"%SMP_UPDATE_SCRIPT%"'],
+            { cwd: system32, env: { ...process.env, SMP_UPDATE_SCRIPT: psFile },
+              detached: true, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' }
           );
-          await new Promise<void>((resolve, reject) => {
-            const fail = () => {
-              clearTimeout(timeout);
-              reject(new Error('Güncelleme yardımcısı başlatılamadı. Uygulama açık kalacak.'));
-            };
-            const timeout = setTimeout(() => { child.kill(); fail(); }, 15000);
-            child.once('error', fail);
-            child.once('exit', fail);
-            let output = '';
-            child.stdout.on('data', data => {
-              output += data.toString();
-              if (!output.includes('UPDATE_READY')) return;
-              clearTimeout(timeout);
-              child.removeListener('exit', fail);
-              child.stdout.destroy();
-              resolve();
-            });
-          });
           child.unref();
+          await new Promise<void>((resolve, reject) => {
+            const fail = (reason: string) => {
+              cleanup();
+              reject(new Error('Güncelleme yardımcısı başlatılamadı. ' + reason + ' Uygulama açık kalacak.'));
+            };
+            const earlyExit = (code: number | null) => fail('Hazır sinyali gelmeden kapandı (kod ' + (code ?? '?') + ').');
+            const timeout = setTimeout(() => fail('15 saniye içinde yanıt alınamadı.'), 15000);
+            const poll = setInterval(() => {
+              try {
+                if (fs.readFileSync(psFile + '.ready', 'utf8') !== 'UPDATE_READY') return;
+                fs.writeFileSync(psFile + '.ack', 'OK', {flag:'wx'});
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+                fail(String(error));
+                return;
+              }
+              cleanup();
+              resolve();
+            }, 100);
+            function cleanup() {
+              clearInterval(poll);
+              clearTimeout(timeout);
+              child.removeListener('exit', earlyExit);
+            }
+            child.once('error', error => fail(error.message));
+            child.once('exit', earlyExit);
+          });
+          // End helper handshake
           onProgress({
             fileName: safeName,
             downloadUrl,
@@ -641,7 +707,13 @@ ${DESKTOP_ICON_CSHARP}
             isInstaller: true,
           };
         } catch (error) {
-          return { success: false, error: String(error), filePath: destPath };
+          const message = error instanceof Error ? error.message : String(error);
+          onProgress({
+            fileName: safeName, downloadUrl, percent: 100, downloadedBytes,
+            totalBytes: totalBytes || downloadedBytes, elapsedSec: elapsedFinal,
+            status: 'error', error: message,
+          });
+          return { success: false, error: message, filePath: destPath };
         }
       }
 
@@ -747,9 +819,7 @@ ${DESKTOP_ICON_CSHARP}
     });
     return { success: false, error: msg };
   } finally {
-    try {
-      os.setPriority(process.pid, os.constants.priority.PRIORITY_NORMAL);
-    } catch {}
+
     if (blockerId !== null) {
       try {
         powerSaveBlocker.stop(blockerId);

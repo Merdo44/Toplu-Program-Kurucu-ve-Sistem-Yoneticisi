@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpCircle, Check, Globe, Info, Package, Store } from 'lucide-react';
+import { catalogDetails } from '../context/catalogTools';
+import { Star, ArrowUpRight, ArrowUpCircle, Check, Globe, Info, Package, Store } from 'lucide-react';
 import { CatalogApp } from '../types/smp';
 import { useApp } from '../context/AppContext';
 
 export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React.memo(
   ({ app, enterIndex = 0 }) => {
-  const { isInQueue, toggleQueueItem, installationLabel, isAppUpgradable, setSelectedDetailApp, settings } =
+  const { excluded, installedStatus, favorites, toggleFavorite, pushToast, isInQueue, toggleQueueItem, installationLabel, isAppUpgradable, setSelectedDetailApp, settings } =
     useApp();
   const isMinimal = (settings.uiStyle || 'minimal') === 'minimal';
 
@@ -28,6 +29,15 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
   const selected = isInQueue(app.id);
   const installed = installationLabel(app);
   const upgradable = isAppUpgradable(app);
+  const favorite=favorites.includes(app.id);
+  const {launch}=catalogDetails(app,installedStatus);
+  const open=async(e:React.MouseEvent)=>{
+    e.stopPropagation();
+    try {
+      if(launch && await window.smp?.winget.open(launch)) return;
+    } catch { /* report below */ }
+    pushToast('Uygulama açılamadı','warning','Başlat menüsünü kontrol edip listeyi yenileyin.');
+  };
   const logoSrc = logoStage < logoCandidates.length ? logoCandidates[logoStage] : null;
 
   return (
@@ -57,7 +67,7 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
         </div>
 
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold truncate text-[var(--text-primary)] leading-snug">
+          <h3 title={app.name} className="text-sm font-semibold truncate text-[var(--text-primary)] leading-snug">
             {app.name}
           </h3>
           {isMinimal ? (
@@ -82,9 +92,10 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-1 mt-auto border-t border-[var(--border-subtle)]">
+      <div className="flex flex-wrap items-center justify-between gap-1 pt-1 mt-auto border-t border-[var(--border-subtle)]">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {installed && !upgradable && (
+          {excluded.includes(app.id) && <span className="text-[10px] text-[var(--text-secondary)]">Güncelleme hariç</span>}
+          {installed && !upgradable && !excluded.includes(app.id) && (
             <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
               <Check className="w-2.5 h-2.5" /> {installed}
             </span>
@@ -105,6 +116,14 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
           ) : null)}
         </div>
 
+        <div className="catalog-actions flex items-center shrink-0 gap-0 ml-auto">
+          {installed && launch && <button type="button" aria-label="Aç" data-hint="Aç" onClick={open}
+            className="grid place-items-center rounded-lg h-6 w-6 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]"><ArrowUpRight size={15}/></button>}
+          <button type="button" aria-pressed={favorite} aria-label={favorite?'Favorilerden çıkar':'Favorilere ekle'} data-hint={favorite?'Favorilerden çıkar':'Favorilere ekle'}
+            onClick={e=>{e.stopPropagation();toggleFavorite(app.id)}}
+            className={'grid place-items-center h-6 w-6 rounded-lg hover:bg-[var(--bg-card-hover)] '+(favorite?'text-amber-600 dark:text-amber-300':'text-[var(--text-muted)]')}>
+            <Star size={15} fill={favorite?'currentColor':'none'}/>
+          </button>
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -113,8 +132,9 @@ export const AppCard: React.FC<{ app: CatalogApp; enterIndex?: number }> = React
           title="Detay & Sürüm Seçimi"
           className="w-6 h-6 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/10 transition"
         >
-          <Info className="w-3.5 h-3.5" />
+          <Info size={15} />
         </button>
+        </div>
       </div>
     </div>
   );

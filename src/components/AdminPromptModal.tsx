@@ -97,22 +97,9 @@ export const AdminPromptModal: React.FC = () => {
 
             <div className="flex flex-col gap-2.5">
               <button
-                onClick={handleRelaunchAlways}
-                disabled={busy !== null}
-                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-glow disabled:opacity-60 transition cursor-pointer"
-              >
-                {busy === 'always' ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <ShieldCheck className="w-4 h-4" />
-                )}
-                Yönetici Aç &amp; Her Zaman Hatırla
-              </button>
-
-              <button
                 onClick={handleRelaunchOnce}
                 disabled={busy !== null}
-                className="w-full py-2.5 px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-60 transition cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-glow disabled:opacity-60 transition cursor-pointer"
               >
                 {busy === 'once' ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -120,6 +107,19 @@ export const AdminPromptModal: React.FC = () => {
                   <ShieldAlert className="w-4 h-4" />
                 )}
                 Sadece Şimdi Yönetici Aç
+              </button>
+
+              <button
+                onClick={handleRelaunchAlways}
+                disabled={busy !== null}
+                className="glass-card w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-60 transition cursor-pointer"
+              >
+                {busy === 'always' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4" />
+                )}
+                Yönetici Aç &amp; Her Zaman Hatırla
               </button>
 
               <button

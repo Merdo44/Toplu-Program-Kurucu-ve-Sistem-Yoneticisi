@@ -1,3 +1,4 @@
+import {ProgramStorage} from '../components/ProgramStorage';
 import { LayoutSkeleton } from '../components/SkeletonLoader';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, RefreshCw, Search, Trash2, X } from 'lucide-react';
@@ -100,6 +101,7 @@ export const DeepUninstallerPage: React.FC = () => {
         </button>
       </div>
 
+      {!loadError && <ProgramStorage loading={loading} programs={programs} select={name=>setQuery(name)}/>}
       {/* Unified calm search bar + sort pills */}
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="flex-1 min-w-[220px] h-9 flex items-center gap-2 px-3 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] focus-within:border-[var(--sel-border)] transition">

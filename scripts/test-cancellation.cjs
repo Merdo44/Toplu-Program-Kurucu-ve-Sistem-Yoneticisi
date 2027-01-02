@@ -19,6 +19,7 @@ function harness(phase) {
   const cancel = () => api.cancelBatchOperation();
   const modules = {
     electron: {}, path,
+    './wingetTable': {}, './startApps': {},
     os: { tmpdir: () => '/virtual' },
     fs: {
       mkdirSync() {}, unlinkSync() {},
@@ -77,4 +78,27 @@ test('uninterrupted direct download still installs once', async () => {
   assert.equal(installers, 1);
   assert.equal(result.cancelled, false);
   assert.equal(events.at(-1), 'done');
+});
+
+test('WinGet upgrade alone proves installation, unavailable sources fail explicitly', async () => {
+  const api = {};
+  let unavailable = false;
+  const failed = {code:-1,stdout:''};
+  const modules = {
+    electron:{}, fs:{}, path, os:{},
+    './startApps':{readStartApps:async()=>[]},
+    './psRunner':{
+      getWingetPath:()=> 'mock', parsePsJson:()=>[],
+      runCommand:async (_,args)=>args[0]==='upgrade' && !unavailable ? {code:0,stdout:'Microsoft.PowerToys'} : failed,
+      runPowerShell:async()=>failed,
+    },
+    './wingetTable':{parseWingetTableIds: text=>({
+      ids:text?[text]:[],names:[],availableVersions:{},installedVersions:{}
+    })},
+  };
+  vm.runInNewContext(code,{exports:api,require:id=>modules[id]});
+  const result=await api.getInstalledAndUpgradable();
+  assert.ok(result.installedIds.includes('Microsoft.PowerToys'));
+  unavailable=true;
+  await assert.rejects(api.getInstalledAndUpgradable(),/okunamadı/);
 });

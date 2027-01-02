@@ -327,7 +327,7 @@ export const CleanerPage: React.FC = () => {
             )}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Win-Forge tarzı güvenli analiz: Temp dosyaları, önbellekler, Windows Update kalıntıları ve C:\ klasör dağılımı.
+            Geçici dosyalar, önbellekler, Windows Update kalıntıları ve C:\ klasör dağılımı.
           </p>
         </div>
 
@@ -472,7 +472,7 @@ export const CleanerPage: React.FC = () => {
                   {allSelected ? (
                     <>
                       <Square className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                      Tümünü Kaldır
+                      Seçimi Temizle
                     </>
                   ) : (
                     <>
@@ -582,7 +582,7 @@ export const CleanerPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <HardDrive className="w-4 h-4 text-blue-400" />
                   <h2 className="text-sm font-display font-bold">
-                    Win-Forge Disk Alanı Analizi (C:\)
+                    Disk Alanı Analizi (C:\)
                   </h2>
                 </div>
                 <span className="text-[11px] text-[var(--text-muted)]">
@@ -898,7 +898,7 @@ export const CleanerPage: React.FC = () => {
           <div className="space-y-1 max-w-2xl">
             <h2 className="text-sm font-display font-bold flex items-center gap-2">
               <HardDrive className="w-4 h-4 text-[var(--text-secondary)]" />
-              <span>Görsel Disk Haritası (WizTree Treemap)</span>
+              <span>Görsel Depolama Haritası</span>
             </h2>
             <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
               Diskinizde en çok yer kaplayan klasörleri orantılı renkli bloklar halinde gösterir. Alt klasörlere inmek için herhangi bir kutuya tıklayın, sağdaki klasör simgesiyle Gezgin&apos;de açın.

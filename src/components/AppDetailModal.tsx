@@ -1,3 +1,4 @@
+import { catalogDetails } from '../context/catalogTools';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import React, { useEffect, useState } from 'react';
@@ -15,7 +16,7 @@ export const AppDetailModal: React.FC = () => {
     setQueueItemSource,
     setQueueItemVersion,
     installationLabel,
-    isAppUpgradable,
+    installedStatus,excluded,toggleExclusion,isAppUpgradable,
     runBatch,
     batchRunning,
   } = useApp();
@@ -51,6 +52,7 @@ export const AppDetailModal: React.FC = () => {
     };
   }, [app]);
 
+  const details=app && catalogDetails(app,installedStatus);
   const logoSrc = app ? resolveLogoSrc(app) : null;
 
   return (
@@ -125,6 +127,18 @@ export const AppDetailModal: React.FC = () => {
               {app.details || app.description}
             </p>
 
+            {details && installationLabel(app) && (details.current||details.next) &&
+              <div className="mt-4 flex flex-wrap gap-4 text-xs rounded-xl glass-card px-4 py-3">
+                {details.current && <span>Yüklü sürüm <strong className="font-mono ml-1">{details.current}</strong></span>}
+                {details.next && <span>Yeni sürüm <strong className="font-mono ml-1 text-emerald-600 dark:text-emerald-400">{details.next}</strong></span>}
+              </div>}
+            {(installationLabel(app)||excluded.includes(app.id)) &&
+              <div className="mt-4 flex items-center flex-wrap gap-2 justify-between glass-card rounded-xl p-3 text-xs">
+                <span className="text-[var(--text-secondary)]">Bu tercih yalnızca System Manager Pro için geçerlidir.</span>
+                <button disabled={batchRunning} className="glass-card rounded-lg px-3 py-2 font-medium" onClick={()=>toggleExclusion(app.id)}>
+                  {excluded.includes(app.id)?'Güncellemelere dahil et':'Güncellemelerden hariç tut'}
+                </button>
+              </div>}
             {app.features.length > 0 && (
               <div className="mt-4">
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">

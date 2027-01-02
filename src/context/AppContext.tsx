@@ -1,3 +1,4 @@
+import { useSavedList, HistoryRecord } from './catalogTools';
 import { createCatalogMatcher } from './catalogMatcher';
 import { compatible, pickUpdate } from '../updateAssets';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +13,7 @@ import {
   CatalogApp,
   InstalledProgram,
   InstalledStatusResult,
+  PAGE_IDS,
   PageId,
   QueueItem,
   ReleaseAssetInfo,
@@ -65,6 +67,12 @@ interface AppContextValue {
   pendingCompanionPrompt: CompanionPromptState | null;
   resolveCompanionPrompt: (includeCompanion: boolean) => void;
   dismissCompanionPrompt: () => void;
+  excluded: string[];
+  toggleExclusion: (id:string)=>void;
+  favorites: string[];
+  toggleFavorite: (id:string)=>void;
+  history: HistoryRecord[];
+  clearHistory: ()=>void;
   queue: QueueItem[];
   isQueueOpen: boolean;
   setQueueOpen: (open: boolean) => void;
@@ -120,11 +128,24 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const catalog = useMemo(() => catalogRaw as CatalogApp[], []);
-  const [activePage, setActivePage] = useState<PageId>('dashboard');
+  const [activePage, setActivePage] = useState<PageId>(() => {
+    try {
+      const saved = sessionStorage.getItem('smp.activePage');
+      return PAGE_IDS.find(id => id === saved) ?? 'dashboard';
+    } catch { return 'dashboard'; }
+  });
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [installedStatus, setInstalledStatus] = useState<InstalledStatusResult | null>(null);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+  const [excluded,setExcluded]=useSavedList<string>('smp.excludedUpdates',v=>typeof v==='string');
+  const toggleExclusion=useCallback((id:string)=>setExcluded(prev=>prev.includes(id)?prev.filter(k=>k!==id):[...prev,id]),[setExcluded]);
+  const exclusionsRef=useRef(excluded);
+  exclusionsRef.current=excluded;
+  const [favorites,setFavorites]=useSavedList<string>('smp.favorites',v=>typeof v==='string');
+  const toggleFavorite=useCallback((id:string)=>setFavorites(prev=>prev.includes(id)?prev.filter(k=>k!==id):[...prev,id]),[setFavorites]);
+  const [history,setHistory]=useSavedList<HistoryRecord>('smp.catalog.history',v=>
+    !!v && ['install','upgrade','uninstall'].includes(v.operation) && [v.succeeded,v.failed,v.warnings].every(Array.isArray));
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [isQueueOpen, setQueueOpen] = useState(false);
   const [batchRunning, setBatchRunning] = useState(false);
@@ -149,10 +170,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [showUpdateBanner, setShowUpdateBanner] = useState(false);
   const [pageActivity, setPageActivityState] = useState<Partial<Record<PageId, PageActivity>>>({});
   const toastCounter = useRef(0);
-  const activePageRef = useRef<PageId>('dashboard');
+  const activePageRef = useRef<PageId>(activePage);
 
   useEffect(() => {
     activePageRef.current = activePage;
+    try { sessionStorage.setItem('smp.activePage',activePage); } catch { /* Storage unavailable. */ }
   }, [activePage]);
 
   const setPageActivity = useCallback((page: PageId, activity: PageActivity | null) => {
@@ -253,6 +275,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [updateDownloadProgress, setPageActivity]);
   const lastReleaseCheckRef = useRef(0);
   const notifiedVersionRef = useRef<string | null>(null);
+  const updateBusy = useRef(false);
   const activeUpdateAssetRef = useRef<ReleaseAssetInfo | null>(null);
   const queueRef = useRef<QueueItem[]>([]);
   const activeBatchItemsRef = useRef<QueueItem[]>([]);
@@ -331,7 +354,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const startInAppUpdate = useCallback(
     async (explicitAsset?: ReleaseAssetInfo) => {
-      if (!window.smp?.app?.downloadRelease) return;
+      if (updateBusy.current || !window.smp?.app?.downloadRelease) return;
       const rep = releasesReport;
       const latestRel = rep?.releases.find((r) => r.isLatest);
       const targetAsset = explicitAsset ?? pickUpdate(latestRel?.assets, rep);
@@ -340,6 +363,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('Uygun kurulum dosyası bulunamadı', 'warning', 'Lütfen sürüm merkezinden manuel seçin.');
         return;
       }
+      updateBusy.current = true;
       activeUpdateAssetRef.current = targetAsset;
       setDownloadingUpdate(true);
       if (!explicitAsset) {
@@ -367,20 +391,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setUpdateDownloadProgress(null);
           pushToast('Güncelleme iptal edildi', 'info');
         } else if (res.success) {
+          setUpdateDownloadProgress(prev => prev && prev.status==='downloading'
+            ? {...prev, status:res.launched ? 'launching' : 'done',percent:100} : prev);
           if (res.launched) {
             pushToast('Otomatik güncelleme başlatıldı', 'success', `${targetAsset.name} üzerine kuruluyor...`);
-            if (res.isInstaller) {
-              setTimeout(() => {
-                window.smp?.app?.quitForUpdate?.();
-              }, 1200);
-            }
+
           } else {
             pushToast('İndirme tamamlandı', 'success', `${targetAsset.name} klasörde gösterildi.`);
           }
         } else {
-          pushToast('Güncelleme başarısız', 'error', res.error);
+          throw new Error(res.error || 'Güncelleme tamamlanamadı.');
+        }
+      } catch (error) {
+        const message = (error instanceof Error ? error.message : String(error)).replace(/^Error:\s*/, '');
+        setUpdateDownloadProgress(prev => prev ? { ...prev, downloadUrl: targetAsset.downloadUrl, status: 'error', error: message } : null);
+        if (targetAsset.downloadUrl === pickUpdate(latestRel?.assets, rep)?.downloadUrl && activePageRef.current !== 'settings') {
+          setShowUpdateBanner(true);
+        } else if (activePageRef.current !== 'settings') {
+          pushToast('Güncelleme başarısız', 'error', message);
         }
       } finally {
+        updateBusy.current = false;
         setDownloadingUpdate(false);
       }
     },
@@ -428,8 +459,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDownloadingUpdate(false);
         return;
       }
-      setUpdateDownloadProgress(ev);
-      if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
+      setUpdateDownloadProgress(prev =>
+        ev.status === 'error' && prev && prev.downloadUrl === ev.downloadUrl && !ev.totalBytes
+          ? { ...prev, status:'error', error:ev.error }
+          : ev
+      );
+      if (!updateBusy.current && (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused')) {
         setDownloadingUpdate(false);
       }
     });
@@ -473,12 +508,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const telemetryBusy = useRef(false);
   const refreshTelemetry = useCallback(async () => {
     if (!window.smp) return;
+    if (telemetryBusy.current) return;
+    telemetryBusy.current = true;
     try {
       const data = await window.smp.system.telemetry();
       setTelemetry(data);
-    } catch {}
+    } catch {} finally { telemetryBusy.current = false; }
   }, []);
 
   const refreshInstalledStatus = useCallback(async (notify = false) => {
@@ -490,6 +528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (notify) {
         const upSet = new Set((res?.upgradableIds || []).map((s) => s.toLowerCase()));
         const upCount = catalog.filter((app) => {
+          if(exclusionsRef.current.includes(app.id)) return false;
           const ids = [app.wingetId, app.normalId, app.storeId].filter(Boolean).map((x) => x.toLowerCase());
           return ids.some((id) => upSet.has(id));
         }).length;
@@ -497,7 +536,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast(
           'Liste yenilendi',
           'success',
-          `${instCount} yüklü · ${upCount > 0 ? `${upCount} güncelleme mevcut` : 'Tüm uygulamalar güncel'}`
+          `${instCount} yüklü · ${upCount > 0 ? `${upCount} güncelleme mevcut` : 'Bekleyen güncelleme yok'}`
         );
       }
     } catch {
@@ -511,8 +550,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     refreshTelemetry();
     refreshInstalledStatus();
-    const timer = setInterval(refreshTelemetry, 3500);
-    return () => clearInterval(timer);
+    const poll = () => { if (!document.hidden) void refreshTelemetry(); };
+    const timer = setInterval(poll, 3500);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', poll);
+    };
   }, [refreshTelemetry, refreshInstalledStatus]);
 
   // Subscribe to WinGet batch progress
@@ -692,14 +736,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const warnNames = new Set(warningItems.map((w) => w.name.toLowerCase()));
         const cleanSucceeded = succeededItems.filter((s) => !warnNames.has(s.name.toLowerCase()));
 
-        setLastBatchSummary({
+        const summary:BatchSummary={
           operation: ev.operation,
           cancelled: ev.status === 'cancelled',
           succeeded: cleanSucceeded,
           warnings: warningItems,
           failed: failedItems,
           finishedAt: new Date().toISOString(),
-        });
+        };
+        setLastBatchSummary(summary);
+        const sources=Object.fromEntries(activeBatchItemsRef.current.map(q=>[q.app.id,q.source]));
+        // Keep only results and package identities, never raw logs or local paths.
+        const brief=({id,name}:BatchOutcomeItem)=>({id,name});
+        setHistory(prev=>[{...summary,sources,succeeded:cleanSucceeded.map(brief),
+          failed:failedItems.map(brief),warnings:warningItems.map(brief)},...prev].slice(0,50));
 
         if (ev.status === 'done') {
           const okCount = cleanSucceeded.length;
@@ -755,11 +805,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const isAppUpgradable = useCallback(
     (app: CatalogApp) => {
-      if (!installedStatus) return false;
+      if (!installedStatus || excluded.includes(app.id)) return false;
       const ids = [app.wingetId, app.normalId, app.storeId].filter(Boolean).map((x) => x.toLowerCase());
       return ids.some((id) => upgradableIdSet.has(id));
     },
-    [installedStatus, upgradableIdSet]
+    [installedStatus, upgradableIdSet, excluded]
   );
 
   const catalogInstalledCount = useMemo(
@@ -909,7 +959,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('Electron ortamı gerekli', 'warning', 'Bu işlem masaüstü uygulamasında çalışır.');
         return;
       }
-      const target = customItems ?? queue;
+      if(batchRunning) return;
+      const requested = customItems ?? queue;
+      if(operation==='install' && (!installedStatus || isCheckingStatus)){
+        pushToast('Yüklü programlar kontrol ediliyor','info','Kontrol tamamlanınca tekrar deneyin. Gerekirse Yenile düğmesini kullanın.');
+        return;
+      }
+      const seen=new Set<string>();
+      const unique=requested.filter(({app})=>{
+        if(seen.has(app.id)) return false;
+        seen.add(app.id);
+        return true;
+      });
+      const target=unique.filter(q=>operation==='install' ? !isAppInstalled(q.app)
+        : operation==='uninstall' ? installationLabel(q.app)==='Yüklü' : !exclusionsRef.current.includes(q.app.id));
+      if(operation==='install' && target.length && target.length<unique.length) pushToast('Yüklü programlar atlandı','info',String(unique.length-target.length)+' uygulama zaten yüklü.');
+      if(requested.length && !target.length){
+        pushToast(operation==='install'?'Seçilen programlar zaten yüklü':operation==='upgrade'?'Bu programlar güncellemelerden hariç tutuldu':'Kaldırılacak paket doğrulanamadı','info');
+        return;
+      }
       if (target.length === 0) {
         pushToast('Kuyruk boş', 'info', 'Önce en az bir uygulama seçin.');
         return;
@@ -949,7 +1017,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('İşlem hatası', 'error', (err as Error).message);
       }
     },
-    [activePage, pushToast, queue, settings.defaultArch, settings.createDesktopShortcut]
+    [activePage, batchRunning, installedStatus, isCheckingStatus, isAppInstalled, installationLabel, pushToast, queue, settings.defaultArch, settings.createDesktopShortcut]
   );
 
   const cancelBatch = useCallback(async () => {
@@ -970,6 +1038,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         catalog,
         telemetry,
         refreshTelemetry,
+        excluded,toggleExclusion,favorites,toggleFavorite,history,clearHistory:()=>setHistory([]),
         installedStatus,
         isCheckingStatus,
         refreshInstalledStatus,

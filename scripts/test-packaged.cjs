@@ -16,8 +16,10 @@ app.whenReady().then(async () => {
   await win.loadFile(path.join(archive, 'dist/index.html'));
   assert.equal(web.getTitle(), 'System Manager Pro v' + version);
   const seen = new Set();
-  for(let i=0;i<15;i++){
-    await web.executeJavaScript("document.querySelectorAll('nav button')["+i+"].click()");
+  const count = await web.executeJavaScript("document.querySelectorAll('nav button[data-page]').length");
+  assert.equal(count,16);
+  for(let i=0;i<count;i++){
+    await web.executeJavaScript("document.querySelectorAll('nav button[data-page]')["+i+"].click()");
     await wait(450);
     const text = await web.executeJavaScript("document.querySelector('main').innerText.trim()");
     assert.ok(text.length>15 && !seen.has(text), 'Screen '+i+' failed');

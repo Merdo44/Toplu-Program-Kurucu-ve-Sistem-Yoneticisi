@@ -26,16 +26,16 @@ with sync_playwright() as pw:
     page.on('console',lambda m: errors.append(m.text) if 'ErrorBoundary caught' in m.text else None)
     page.route('**/*',local)
     page.goto('http://localhost/')
-    nav = page.locator('nav button')
+    nav = page.locator('nav button[data-page]')
     page.set_viewport_size(dict(width=1360,height=840))
-    out=root/'release'/'5.10.26-local'
+    out=root/'release'/(json.loads((root/'package.json').read_text(encoding='utf8'))['version']+'-local')
     out.mkdir(exist_ok=True,parents=True)
     page.get_by_role("button",name="BatteryHub hakkında bilgi").click()
     expect(page.locator('.setting-guide')).to_contain_text('Görev çubuğu örneği')
     page.screenshot(path=out/'battery-info.png')
     page.keyboard.press("Escape")
     page.evaluate("""() => {window.smp={uninstaller:{list:()=>new Promise(resolve=>window.done=resolve)}}}""")
-    nav.nth(2).click()
+    page.locator('nav [data-page="uninstaller"]').click()
     rows=page.locator('[data-program-row]')
     expect(rows.first).to_be_visible()
     def positions():
@@ -49,7 +49,7 @@ with sync_playwright() as pw:
     assert initial==positions()
     assert not errors
     page.evaluate('window.smp=undefined')
-    nav.nth(12).click()
+    page.locator('nav [data-page="usb"]').click()
     page.get_by_role("button",name="Ventoy hakkında bilgi",exact=True).click()
     expect(page.locator('.setting-guide')).to_contain_text('Örnek açılış menüsü')
     assert not errors,errors

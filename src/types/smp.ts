@@ -60,6 +60,11 @@ export interface UserSettings {
 }
 
 export interface InstalledStatusResult {
+  installedVersions?: Record<string,string>;
+  availableVersions?: Record<string,string>;
+  registryVersions?: Record<string,string>;
+  launchNames?: string[];
+  batteryHubVersion?: string;
   batteryHubPortable?: boolean;
   installedIds: string[];
   installedNames: string[];
@@ -433,7 +438,7 @@ export interface DetectedGame {
   launcher: 'Steam' | 'Epic Games' | 'EA / Ubisoft / Rockstar' | 'Xbox / GOG' | 'Özel (.exe)' | 'Xbox / Other';
   installDir: string;
   exePath: string;
-  highPerfGpu: boolean;
+  gpuProfile: 'default' | 'eco' | 'high';
   isCustom?: boolean;
 }
 
@@ -921,22 +926,10 @@ export interface FullRestoreResult {
   error?: string;
 }
 
-export type PageId =
-  | 'dashboard'
-  | 'catalog'
-  | 'uninstaller'
-  | 'cleaner'
-  | 'diskHealth'
-  | 'monitor'
-  | 'optimizer'
-  | 'network'
-  | 'security'
-  | 'privacy'
-  | 'drivers'
-  | 'startup'
-  | 'usb'
-  | 'toolkit'
-  | 'settings';
+export const PAGE_IDS = [
+  'dashboard', 'catalog', 'uninstaller', 'cleaner', 'diskHealth', 'monitor', 'optimizer', 'network', 'repair', 'security', 'privacy', 'drivers', 'startup', 'usb', 'toolkit', 'settings',
+] as const;
+export type PageId = typeof PAGE_IDS[number];
 
 export interface ToastMessage {
   id: string;
@@ -971,6 +964,7 @@ declare global {
       };
       winget: {
         status: () => Promise<InstalledStatusResult>;
+        open: (name:string) => Promise<boolean>;
         versions: (id: string) => Promise<string[]>;
         batch: (
           operation: 'install' | 'upgrade' | 'uninstall',
@@ -1032,7 +1026,6 @@ declare global {
         pauseUpdateDownload: () => Promise<{ paused: boolean }>;
         cancelUpdateDownload: () => Promise<{ cancelled: boolean }>;
         onDownloadProgress: (cb: (ev: UpdateDownloadProgress) => void) => () => void;
-        quitForUpdate: () => Promise<void>;
       };
       optimizer: {
         state: () => Promise<OptimizerState>;
@@ -1042,10 +1035,10 @@ declare global {
           value: number | boolean
         ) => Promise<{ success: boolean; error?: string }>;
         setTweak: (id: string, enabled: boolean) => Promise<{ success: boolean; error?: string; requiresReboot?: boolean }>;
-        setGameGpu: (exePath: string, highPerf: boolean) => Promise<{ success: boolean; error?: string }>;
+        setGameGpu: (exePath: string, profile: 'default' | 'eco' | 'high') => Promise<{ success: boolean; error?: string }>;
         pickAndAddGame: () => Promise<{ success: boolean; cancelled?: boolean; error?: string }>;
         removeCustomGame: (id: string) => Promise<{ success: boolean }>;
-        clearNvidiaCache: () => Promise<{ success: boolean; freedMb: number }>;
+        clearNvidiaCache: () => Promise<{ success: boolean; freedMb: number; removed: number; skipped: number }>;
         openNvidiaPanel: () => Promise<boolean>;
         openNvidiaApp: () => Promise<boolean>;
         setNvidia3D: (

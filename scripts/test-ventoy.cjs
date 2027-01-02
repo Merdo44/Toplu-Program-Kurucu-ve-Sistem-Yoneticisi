@@ -23,7 +23,7 @@ async function run(mode, policy, change, mount, existing, labelOK=true) {
     else if(s.includes('Get-WinEvent'))stdout='[{"disk":7,"date":"28.12.2026 17:21"},{"disk":1,"date":"28.12.2026 19:52"}]';
     else if(s.includes('Get-Disk | Where-Object')){
       ++lists;
-      stdout=JSON.stringify([{diskNumber:7,deviceId:change&&lists>1?'other':'fake',sizeBytes:1e9,
+      stdout=JSON.stringify([...(change==='duplicate'?[{diskNumber:8,deviceId:'fake',sizeBytes:1e9,driveLetters:['W:']}]:[]),{diskNumber:7,deviceId:change===true&&lists>1?'other':'fake',sizeBytes:1e9,
         volumeLabel:reset?(existing||'Merdooo'):'Merdooo',hasVentoy:mode==='remove'?!reset:launches?mount:mode==='update',driveLetters:['V:'],partitionCount:backup&&!launches?1:2,fileSystem:'NTFS'}]);
     } else if (s.includes('Start-Process')) {launchArgs=s;launches++;stdout='STARTED'}
     return {stdout,code:0,stderr:''}
@@ -102,5 +102,7 @@ async function run(mode, policy, change, mount, existing, labelOK=true) {
   assert(safe.result.success && safe.launches===1 && safe.launchArgs.includes('/Drive:V:'));
   assert(!(await run('backup','unknown',false,true)).launches);
   assert(!(await run('backup','1',false,false)).result.success);
-  console.log('19 simulated Ventoy checks passed');
+  assert(!(await run('remove','0','duplicate',true)).reset,'ambiguous USB reset');
+  assert(!(await run('install','0','duplicate',true)).launches,'ambiguous USB install');
+  console.log('21 simulated Ventoy checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

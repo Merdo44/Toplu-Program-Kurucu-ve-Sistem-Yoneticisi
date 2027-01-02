@@ -12,7 +12,7 @@
     --border-strong: rgba(15, 23, 42, 0.18);
     --text-primary: #0f172a;
     --text-secondary: #475569;
-    --text-muted: #64748b;
+    --text-muted: #516076;
     --mesh-1: rgba(59, 130, 246, 0.11);
     --mesh-2: rgba(139, 92, 246, 0.08);
     --mesh-3: rgba(16, 185, 129, 0.06);
@@ -27,7 +27,7 @@
     --border-strong: rgba(255, 255, 255, 0.14);
     --text-primary: #f1f5f9;
     --text-secondary: #94a3b8;
-    --text-muted: #64748b;
+    --text-muted: #a5b4c8;
     --mesh-1: rgba(59, 130, 246, 0.18);
     --mesh-2: rgba(99, 102, 241, 0.14);
     --mesh-3: rgba(6, 182, 212, 0.09);
@@ -66,6 +66,9 @@
     font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
   }
 }
+
+/* Keep focus navigation and nested scrolling inside the application frame. */
+#root { position: fixed; inset: 0; overflow: clip; }
 
 .app-mesh-bg {
   background-color: var(--bg-base);
@@ -122,6 +125,8 @@
   width: 11px;
   height: 11px;
 }
+
+.sidebar-scroll::-webkit-scrollbar { width: 6px; }
 
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -188,7 +193,7 @@ html.dark.ui-minimal {
   --tone-amber-bg: rgba(245, 196, 81, 0.12);
   --tone-amber-border: rgba(245, 196, 81, 0.28);
 
-  --tone-red-fg: #f27474;
+  --tone-red-fg: #ff939d;
   --tone-red-solid: #e05c5c;
   --tone-red-bg: rgba(242, 116, 116, 0.12);
   --tone-red-border: rgba(242, 116, 116, 0.28);
@@ -225,7 +230,7 @@ html.dark.ui-minimal {
 
   --btn-danger-bg: #362024;
   --btn-danger-hover: #45282d;
-  --btn-danger-fg: #f27474;
+  --btn-danger-fg: #ff999f;
   --btn-danger-border: transparent;
 
   --nav-active-bg: #27272d;
@@ -253,23 +258,23 @@ html:not(.dark).ui-minimal {
   --text-secondary: #52525b;
   --text-muted: #71717a;
 
-  --tone-green-fg: #059669;
-  --tone-green-solid: #10b981;
+  --tone-green-fg: #056144;
+  --tone-green-solid: #07825d;
   --tone-green-bg: rgba(16, 185, 129, 0.1);
   --tone-green-border: rgba(16, 185, 129, 0.25);
 
-  --tone-amber-fg: #b47b0a;
-  --tone-amber-solid: #d99b16;
+  --tone-amber-fg: #804600;
+  --tone-amber-solid: #ad6706;
   --tone-amber-bg: rgba(217, 155, 22, 0.11);
   --tone-amber-border: rgba(217, 155, 22, 0.26);
 
-  --tone-red-fg: #c93b3b;
+  --tone-red-fg: #a32332;
   --tone-red-solid: #dc4c4c;
   --tone-red-bg: rgba(220, 76, 76, 0.1);
   --tone-red-border: rgba(220, 76, 76, 0.24);
 
-  --tone-blue-fg: #0284c7;
-  --tone-blue-solid: #0ea5e9;
+  --tone-blue-fg: #075584;
+  --tone-blue-solid: #0976ad;
   --tone-blue-bg: rgba(14, 165, 233, 0.1);
   --tone-blue-border: rgba(14, 165, 233, 0.25);
 
@@ -298,7 +303,7 @@ html:not(.dark).ui-minimal {
 
   --btn-danger-bg: #f6e2e2;
   --btn-danger-hover: #eed3d3;
-  --btn-danger-fg: #b93838;
+  --btn-danger-fg: #982331;
   --btn-danger-border: transparent;
 
   --nav-active-bg: #e4e2db;
@@ -973,8 +978,8 @@ html.ui-minimal .smp-dialog:hover,
 }
 .smp-confirm button:hover { filter: brightness(1.1); }
 .smp-confirm button:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 2px; }
-html.dark.ui-minimal { --text-muted: #a1a1aa; color-scheme: dark; }
-html.ui-minimal:not(.dark) { --text-muted: #606065; color-scheme: light; }
+html.dark.ui-minimal { --text-muted: #b0b0bc; color-scheme: dark; }
+html.ui-minimal:not(.dark) { --text-muted: #55555d; color-scheme: light; }
 
 .usb-selected-fs, .usb-action {
   display: inline-flex;
@@ -1104,9 +1109,9 @@ select[aria-expanded="true"] { outline: 2px solid var(--border-strong); outline-
 .smp-listbox [aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
 .service-row { container-type: inline-size; flex-wrap:wrap; }
 .service-row > :first-child { flex: 1 1 210px; }
-.service-row > :last-child { margin-left:auto; display:grid; grid-template-columns:92px 116px; gap:8px; }
+.service-row > :last-child { margin-left:auto; display:grid; grid-template-columns:78px 100px; gap:6px; }
 .service-row > :last-child > button, .service-row select.service-mode {
-  width:100%; height:36px !important; min-height:36px !important; padding:0 9px !important;
+  width:100%; height:30px !important; min-height:30px !important; padding:0 6px !important;
   font-size:12px !important; line-height:1.25; border-radius:9px !important; justify-content:center;
 }
 .service-row .truncate { white-space:normal; overflow-wrap:anywhere; }
@@ -1147,3 +1152,48 @@ button.setting-help:hover,button.setting-help:focus-visible {color:var(--text-pr
 .layout-mask span {position:absolute;border-radius:4px}
 .loading-bar, .layout-mask span { background:var(--loading-fill); }
 .loading-layout .glass-card::after {pointer-events:none}
+
+@media (prefers-reduced-motion:no-preference) {
+  .smp-content-ready { animation:smp-content-in 140ms ease-out; }
+  @keyframes smp-content-in { from {opacity:.72} to {opacity:1} }
+  .catalog-highlight { animation:catalog-pop 150ms ease-out; }
+  @keyframes catalog-pop { from {opacity:.35;transform:scale(.93)} to {opacity:1;transform:scale(1)} }
+}
+.catalog-actions button {position:relative;transition:background-color .15s,color .15s;}
+.catalog-actions button:is(:hover,:focus-visible) {background:var(--bg-card-hover);color:var(--text-primary);}
+.catalog-actions button[data-hint]:is(:hover,:focus-visible)::after {
+  content:attr(data-hint);position:absolute;bottom:calc(100% + 4px);right:0;z-index:3;
+  pointer-events:none;white-space:nowrap;font-size:11px;font-weight:500;
+  border-radius:8px;padding:5px 9px;background:var(--text-primary);color:var(--bg-card);
+}
+
+
+/* Shared output panels and primary stop actions */
+.smp-log {
+  background: var(--bg-inset, var(--bg-card));
+  border: 1px solid var(--border-strong);
+}
+.smp-log-lines {
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.smp-log [aria-pressed="true"] {
+  color: var(--pill-active-fg, var(--bg-base));
+  background: var(--pill-active-bg, var(--text-primary));
+}
+.smp-stop {
+  background: #b32436;
+  color: #fff;
+  border: 1px solid #971e2b;
+}
+.dark .smp-stop {
+  background: #b62b3c;
+  border-color: #e76977;
+}
+.smp-stop:hover:not(:disabled) { background: #991d30; }
+.smp-stop:active:not(:disabled) { background: #811428; }
+.smp-stop:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.smp-monogram { box-shadow: inset 0 0 0 100px rgb(0 0 0 / 35%); }

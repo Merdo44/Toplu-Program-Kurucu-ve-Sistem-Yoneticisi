@@ -1,3 +1,4 @@
+import { SwitchGuide } from '../components/SettingGuides';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { SkeletonLoader } from '../components/SkeletonLoader';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -23,6 +24,37 @@ import { DetectedGame, Nvidia3DSettings, OptimizerState, WindowsTweakItem } from
 import { useApp } from '../context/AppContext';
 import { AppIcon } from '../components/AppIcon';
 import { InfoHint } from '../components/InfoHint';
+
+type GpuProfile = DetectedGame['gpuProfile'];
+const profileLabels = {default:'Windows varsayılanı', eco:'Güç tasarrufu', high:'Yüksek performans'};
+const resultLabels = {success:'Başarılı', failed:'Başarısız', skipped:'Zaten ayarlı'};
+type GameResult = {game:DetectedGame; profile:GpuProfile; status:keyof typeof resultLabels; error?:string};
+
+function GameSummary({results}:{results:GameResult[]}) {
+  const categories = ['failed','success','skipped'] as const;
+  const groups = categories.map(status=>({status, rows:results.filter(r=>r.status===status)})).filter(g=>g.rows.length);
+  return (
+    <details data-game-summary="" className="mb-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs">
+      <summary className="cursor-pointer px-4 py-3">
+        <strong>İşlem özeti</strong>
+        {groups.map(({status,rows})=><span key={status} className={`ml-4 inline-block font-semibold ${
+          status==='failed'?'text-rose-700 dark:text-rose-300':status==='success'?'text-emerald-700 dark:text-emerald-300':'text-[var(--text-secondary)]'
+        }`}>{resultLabels[status]} · {rows.length}</span>)}
+      </summary>
+      <div className="max-h-60 overflow-auto divide-y divide-[var(--border-subtle)]">
+        {groups.map(({rows})=>rows.map(({game,profile,status,error})=>(
+          <div key={game.id} data-result={status} className="flex items-center gap-3 px-4 py-2">
+            <span className="flex-1 min-w-0 break-words">{game.name}
+              {error && <span className="block text-rose-700 dark:text-rose-300">{error}</span>}
+            </span>
+            <span className="text-[var(--text-secondary)]">{profileLabels[profile]}</span>
+            <span className="w-24 text-right">{resultLabels[status]}</span>
+          </div>
+        )))}
+      </div>
+    </details>
+  );
+}
 
 const POWER_CARDS: Array<{
   mode: 'ultimate' | 'high' | 'balanced' | 'saver';
@@ -114,17 +146,33 @@ export const OptimizerPage: React.FC = () => {
     }
   };
 
+  const openNvidia = async (target: 'panel' | 'app') => {
+    const title = target === 'panel' ? 'NVIDIA Denetim Masası' : 'NVIDIA App';
+    try {
+      const opened = await (target === 'panel' ? window.smp?.optimizer.openNvidiaPanel() : window.smp?.optimizer.openNvidiaApp());
+      if (opened) return;
+    } catch { /* The launcher can also reject when unavailable. */ }
+    pushToast(title + ' açılamadı', 'warning', 'Uygulamanın yüklü olduğunu kontrol edin.');
+  };
+
   const handleClearNvidiaCache = async () => {
     if (!window.smp?.optimizer) return;
     setClearingNvCache(true);
     try {
       const res = await window.smp.optimizer.clearNvidiaCache();
-      pushToast(
-        'NVIDIA Shader Cache temizlendi',
-        'success',
-        res?.freedMb > 0 ? `${res.freedMb} MB alan açıldı.` : 'Silinecek kullanılmayan önbellek yok.'
-      );
+      if (!res.success) {
+        pushToast('Shader Cache temizlenemedi', 'warning', 'Dosyalara erişilemedi. Açık oyunları kapatıp tekrar deneyin.');
+      } else if (!res.removed) {
+        pushToast('Temizlenecek önbellek bulunamadı', 'info');
+      } else {
+        const size = res.freedMb ? res.freedMb + ' MB' : '1 MB altında';
+        pushToast(res.skipped ? 'Shader Cache kısmen temizlendi' : 'NVIDIA Shader Cache temizlendi',
+          res.skipped ? 'warning' : 'success',
+          res.removed + ' dosya silindi · ' + size + (res.skipped ? ' · Atlanan öğe sayısı ' + res.skipped : ''));
+      }
       await load();
+    } catch {
+      pushToast('Shader Cache temizlenemedi', 'error');
     } finally {
       setClearingNvCache(false);
     }
@@ -249,55 +297,52 @@ export const OptimizerPage: React.FC = () => {
     }
   };
 
-  const handleToggleGameGpu = async (game: DetectedGame) => {
-    if (!window.smp?.optimizer) return;
-    const next = !game.highPerfGpu;
-    setBusyGame(game.id);
-    try {
-      const res = await window.smp.optimizer.setGameGpu(game.exePath, next);
-      if (res.success) {
-        setState((prev) =>
-          prev
-            ? {
-                ...prev,
-                games: prev.games.map((g) =>
-                  g.id === game.id ? { ...g, highPerfGpu: next } : g
-                ),
-              }
-            : prev
-        );
-        pushToast(
-          next ? 'Yüksek Performans GPU atandı' : 'Varsayılan GPU geri yüklendi',
-          'success',
-          game.name
-        );
-      } else {
-        pushToast('GPU tercihi değiştirilemedi', 'warning', res.error);
-      }
-    } finally {
-      setBusyGame(null);
-    }
-  };
+  const [gameResults,setGameResults] = useState<GameResult[]>([]);
 
-  const handleOptimizeAllGames = async () => {
-    if (!window.smp?.optimizer || !state || state.games.length === 0) return;
-    setOptimizingAll(true);
-    let count = 0;
+  const applyGameProfile = async (games:DetectedGame[], profile:GpuProfile, bulk=false) => {
+    const optimizer = window.smp?.optimizer;
+    if (!optimizer || optimizingAll || busyGame || loading || !games.length) return;
+    if (bulk) setOptimizingAll(true);
+    else setBusyGame(games[0].id);
+    const results:GameResult[]=[];
+    const updated = new Set<string>();
     try {
-      for (const g of state.games) {
-        if (!g.highPerfGpu) {
-          const res = await window.smp.optimizer.setGameGpu(g.exePath, true);
-          if (res.success) count++;
+      for (const game of games) {
+        if (game.gpuProfile===profile) {
+          results.push({game,profile,status:'skipped'});
+          continue;
+        }
+        try {
+          const res=await optimizer.setGameGpu(game.exePath,profile);
+          if (res.success) {
+            updated.add(game.id);
+            results.push({game,profile,status:'success'});
+          } else {
+            results.push({game,profile,status:'failed',error:res.error||'GPU tercihi kaydedilemedi.'});
+          }
+        } catch {
+          results.push({game,profile,status:'failed',error:'İşlem tamamlanamadı. Tekrar deneyin.'});
         }
       }
-      pushToast(
-        'Oyun GPU optimizasyonu tamamlandı',
-        'success',
-        count > 0 ? `${count} oyun Yüksek Performans GPU'ya ayarlandı.` : 'Tüm oyunlar zaten optimize edilmiş.'
-      );
-      await load();
+      if (updated.size) setState(prev=>prev && ({
+        ...prev, games:prev.games.map(g=>updated.has(g.id)?{...g,gpuProfile:profile}:g),
+      }));
+      setGameResults(results);
+      const failed=results.filter(r=>r.status==='failed');
+      if (failed.length) {
+        pushToast(
+          `${updated.size} oyun güncellendi, ${failed.length} oyun güncellenemedi.`,
+          updated.size?'warning':'error',failed.slice(0,3).map(r=>r.game.name).join(', ')
+        );
+      } else if (!updated.size) {
+        pushToast('Tüm oyunlar zaten optimize edilmiş.', 'info');
+      } else {
+        pushToast(bulk?'Oyun GPU optimizasyonu tamamlandı':games[0].name,'success',
+          `${profileLabels[profile]} · ${updated.size} oyun`);
+      }
     } finally {
-      setOptimizingAll(false);
+      if (bulk) setOptimizingAll(false);
+      else setBusyGame(null);
     }
   };
 
@@ -317,7 +362,7 @@ export const OptimizerPage: React.FC = () => {
         </div>
         <button
           onClick={() => load(true)}
-          disabled={loading}
+          disabled={loading || optimizingAll}
           className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Yenile
@@ -515,14 +560,12 @@ export const OptimizerPage: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <div className="text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
                   <span>USB Seçmeli Askı</span>
-                  {isMinimal && (
-                    <InfoHint text="Kullanılmayan USB portlarını uyutur. Laptopta pil kazandırır; masaüstünde kablosuz fare/kulaklık kopmaması için kapalı tutulabilir." />
-                  )}
+                  <SwitchGuide name="usb" title="USB Seçmeli Askı" enabled={Boolean(state.powerCustom.usbSelectiveSuspend)} description="Kullanılmayan USB portlarını uyutur. Laptopta pil kazandırır; masaüstünde kablosuz fare/kulaklık kopmaması için kapalı tutulabilir." />
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={state.powerCustom.usbSelectiveSuspend}
+                  aria-label="USB Seçmeli Askı" aria-checked={state.powerCustom.usbSelectiveSuspend}
                   disabled={busyPowerCustom !== null}
                   onClick={() =>
                     handleSetPowerCustom(
@@ -573,34 +616,37 @@ export const OptimizerPage: React.FC = () => {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={handleClearNvidiaCache}
-                disabled={clearingNvCache}
-                className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-emerald-500/40 disabled:opacity-50 transition"
+                onClick={() => void openNvidia('panel')}
+                className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-emerald-500/40 transition"
               >
-                {clearingNvCache ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5 text-emerald-400" />
-                )}
-                Shader Cache Temizle ({state.nvidia.shaderCacheMb} MB)
+                <ExternalLink className="w-3.5 h-3.5" />
+                NVIDIA Denetim Masası'nı Aç
               </button>
-              {isMinimal && (
-                <InfoHint text="Oyunların önceden derlediği gölgelendirici dosyalarıdır. Temizlemek bozuk önbellek kaynaklı takılmaları azaltır ve disk alanı açar." />
-              )}
               <button
-                onClick={() => window.smp?.optimizer.openNvidiaApp()}
+                onClick={() => void openNvidia('app')}
                 className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-emerald-500/40 transition"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 NVIDIA App'i Aç
               </button>
-              <button
-                onClick={() => window.smp?.optimizer.openNvidiaPanel()}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 transition"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                NVIDIA Denetim Masası'nı Aç
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  data-sel-btn=""
+                  onClick={handleClearNvidiaCache}
+                  disabled={clearingNvCache}
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+                >
+                  {clearingNvCache ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  Shader Cache Temizle ({state.nvidia.shaderCacheMb} MB)
+                </button>
+                {isMinimal && (
+                  <InfoHint text="Shader Cache, oyunların önceden derlediği dosyaları saklar. Temizlikten sonra ilk açılış yavaşlayabilir. Kullanımdaki dosyalar atlanır." />
+                )}
+              </div>
             </div>
           </div>
 
@@ -781,7 +827,7 @@ export const OptimizerPage: React.FC = () => {
                 <div className="min-w-0">
                   <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
                     <span>{tweak.title}</span>
-                    {isMinimal && tweak.description && <InfoHint text={tweak.description} />}
+                    <SwitchGuide name={tweak.id} title={tweak.title} enabled={tweak.enabled} description={tweak.description} />
                     {tweak.requiresAdmin && (
                       <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                         <Shield className="w-2.5 h-2.5" /> Yönetici
@@ -804,7 +850,7 @@ export const OptimizerPage: React.FC = () => {
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={tweak.enabled}
+                  aria-label={tweak.title} aria-checked={tweak.enabled}
                   disabled={busyTweak !== null}
                   onClick={() => handleToggleTweak(tweak)}
                   className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-50 ${
@@ -835,6 +881,7 @@ export const OptimizerPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               onClick={handleAddCustomGame}
+              disabled={optimizingAll}
               className="glass-card px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 transition"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -842,8 +889,9 @@ export const OptimizerPage: React.FC = () => {
             </button>
             {state && state.games.length > 0 && (
               <button
-                onClick={handleOptimizeAllGames}
-                disabled={optimizingAll}
+                onClick={()=>applyGameProfile(state.games,'high',true)}
+                title="Tüm oyunların GPU profilini Yüksek performans olarak değiştirir."
+                disabled={optimizingAll || !!busyGame || loading}
                 className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
               >
                 {optimizingAll && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -853,6 +901,10 @@ export const OptimizerPage: React.FC = () => {
           </div>
         </div>
 
+        <p className="text-xs text-[var(--text-secondary)] mb-3">
+          GPU profili oyuna özel kaydedilir. Toplu işlem tüm oyunları yüksek performansa geçirir.
+        </p>
+        {gameResults.length>0 && <GameSummary results={gameResults} />}
         <div className="glass-card rounded-2xl overflow-hidden divide-y divide-[var(--border-subtle)]">
           {!state || state.games.length === 0 ? (
             <div className="p-8 text-center text-xs text-[var(--text-muted)]">
@@ -874,24 +926,20 @@ export const OptimizerPage: React.FC = () => {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => handleToggleGameGpu(g)}
-                    disabled={busyGame === g.id}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
-                      g.highPerfGpu
-                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                        : 'glass-card hover:border-blue-500/40'
-                    }`}
-                  >
-                    {busyGame === g.id
-                      ? 'Kaydediliyor...'
-                      : g.highPerfGpu
-                      ? 'Yüksek Performans GPU ✓'
-                      : 'GPU Önceliği Ver'}
-                  </button>
+                  {busyGame===g.id && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <ThemedSelect data-game-profile="" aria-label={g.name+' GPU profili'}
+                    className="w-44 text-xs rounded-lg px-3 py-1.5"
+                    value={g.gpuProfile}
+                    disabled={optimizingAll || !!busyGame || loading}
+                    onChange={e=>void applyGameProfile([g],e.target.value as GpuProfile)}>
+                    {Object.entries(profileLabels).map(([value,label])=>(
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </ThemedSelect>
                   {g.isCustom && (
                     <button
                       onClick={() => handleRemoveCustomGame(g.id)}
+                      disabled={optimizingAll || busyGame===g.id}
                       title="Listeden kaldır"
                       className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition"
                     >

@@ -1,6 +1,9 @@
+import {diskLevel,diskAdvice,useDiskReports} from '../context/DiskReports';
 import { version as APP_VERSION } from '../../package.json';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Copy,
   Download,
   Eye,
@@ -214,48 +217,197 @@ const SpecRow: React.FC<{
   </HoverTip>
 );
 
+type AlertGroup = {
+  direction: 'up' | 'down' | 'visible';
+  level: 'bad' | 'caution';
+  count: number;
+  index: number;
+};
+
+function SmartAlerts({scroll, attributes}: {
+  scroll: React.RefObject<HTMLDivElement>;
+  attributes: SmartAttribute[];
+}) {
+  const { settings } = useApp();
+  const en = settings.language === 'en';
+  const [groups,setGroups] = useState<AlertGroup[]>([]);
+
+  useEffect(() => {
+    const box = scroll.current;
+    const table = box?.querySelector('table');
+    if (!box || !table || !attributes.some(a=>a.status==='bad' || a.status==='caution')) {
+      setGroups([]);
+      return;
+    }
+    const rows = Array.from(table.tBodies[0].rows);
+    const alerts = rows.filter(row=>row.dataset.alert);
+    const measure = () => {
+      const top = table.tHead!.getBoundingClientRect().bottom;
+      const bottom = box.getBoundingClientRect().top + box.clientHeight;
+      const next: AlertGroup[] = [];
+      for (const row of alerts) {
+        const rect = row.getBoundingClientRect();
+        const direction = rect.top < top-1 ? 'up' : rect.bottom > bottom+1 ? 'down' : 'visible';
+        const level = row.dataset.alert === 'bad' ? 'bad' : 'caution';
+        const group = next.find(g=>g.direction===direction && g.level===level);
+        if (!group) next.push({direction, level, count:1, index:row.sectionRowIndex});
+        else {
+          group.count++;
+          if (direction==='up') group.index=row.sectionRowIndex;
+        }
+      }
+      setGroups(prev => prev.length===next.length && prev.every((g,i)=>
+        g.direction===next[i].direction && g.level===next[i].level &&
+        g.count===next[i].count && g.index===next[i].index) ? prev : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(table);
+    box.addEventListener('scroll',measure,{passive:true});
+    return () => {
+      observer.disconnect();
+      box.removeEventListener('scroll',measure);
+    };
+  },[attributes,scroll]);
+
+  if (!groups.length) return null;
+  const jump = (index:number) => {
+    const box = scroll.current;
+    const table = box?.querySelector('table');
+    const row = table?.tBodies[0].rows[index];
+    if (!box || !table || !row) return;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    const bounds = box.getBoundingClientRect();
+    const header = table.tHead?.getBoundingClientRect().height ?? 0;
+    const rect = row.getBoundingClientRect();
+    const top = box.scrollTop + rect.top - bounds.top - header - (box.clientHeight-header-rect.height)/2;
+    row.focus({preventScroll:true});
+    box.scrollTo({top,behavior});
+
+    // Only reveal the panel if it is clipped by main. Never scroll the window.
+    const main = box.closest('main');
+    if (!main) return;
+    const viewport = main.getBoundingClientRect();
+    const panelTop = box.parentElement!.getBoundingClientRect().top;
+    const shift = bounds.bottom > viewport.bottom ? bounds.bottom-viewport.bottom :
+      Math.min(0,panelTop-viewport.top);
+    if (shift) main.scrollBy({top:shift,behavior});
+  };
+  return (
+    <div data-smart-alerts="" className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-[var(--border-subtle)]">
+      <span className="mr-auto text-xs font-semibold text-[var(--text-secondary)]">
+        {en ? 'S.M.A.R.T. alerts' : 'S.M.A.R.T. uyarıları'}
+      </span>
+      {groups.map(({direction,level,count,index})=>{
+        const critical = level==='bad';
+        const Arrow = direction==='up' ? ArrowUp : ArrowDown;
+        const label = en ? (critical ? 'critical' : count===1 ? 'warning' : 'warnings') : (critical ? 'kritik' : 'uyarı');
+        const position = direction==='up' ? (en?'Above':'Yukarıda') :
+          direction==='down' ? (en?'Below':'Aşağıda') : (en?'In view':'Ekranda');
+        return (
+          <button key={level+direction} type="button" data-level={level} data-direction={direction}
+            title={attributes[index]?.name} onClick={()=>jump(index)}
+            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              critical ? 'border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-800 dark:text-rose-300'
+                : 'border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-900 dark:text-amber-300'
+            }`}>
+            <span className={`h-2 w-2 rounded-full ${critical?'bg-rose-500':'bg-amber-400'}`} />
+            {position} · {count} {label}
+            {direction!=='visible' && <Arrow aria-hidden="true" className="w-3.5 h-3.5" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function alertName(d:DiskHealthInfo,a:SmartAttribute) {
+  if (d.smartProtocol==='nvme') {
+    if (a.id==='10') return 'Yüksek sıcaklıkta geçen süre';
+    if (a.id==='11') return 'Kritik sıcaklıkta geçen süre';
+    if (a.name.startsWith('Temperature Sensor')) return a.name.replace('Temperature Sensor','Sıcaklık sensörü');
+  }
+  return a.name;
+}
+
+function DiskInsights({disk,unit}:{disk:DiskHealthInfo;unit:'C'|'F'}) {
+  const {samples}=useDiskReports();
+  const rows=samples[disk.diskNumber];
+  const temps=(rows??[]).flatMap(r=>r.temp===null?[]:[r.temp]);
+  const health=(rows??[]).filter(r=>r.health!==null);
+  const date=(at:number)=>new Date(at).toLocaleString('tr-TR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+  const alerts=disk.attributes.filter(a=>a.status==='bad'||a.status==='caution')
+    .sort((a,b)=>Number(b.status==='bad')-Number(a.status==='bad'));
+  const level=diskLevel(disk);
+  return (
+    <div className="mx-5 mb-4 space-y-3">
+      {level && <div data-disk-advice="" className="space-y-2">
+        {(alerts.length?alerts:[undefined]).map(a=>{
+          const bad=(a?.status??level)==='bad';
+          return <div key={a?.id??'disk'} className={`rounded-xl border px-4 py-3 text-xs ${bad?'bg-rose-500/5 border-rose-500/30':'bg-amber-500/5 border-amber-500/30'}`}>
+            <strong className={bad?'text-rose-800 dark:text-rose-300':'text-amber-900 dark:text-amber-300'}>
+              {bad?'Kritik uyarı':'Uyarı'} · {a ? a.id+' · '+alertName(disk,a) : disk.healthLabel}
+            </strong>
+            <p className="mt-1 leading-relaxed text-[var(--text-primary)]">{diskAdvice(disk,a)}</p>
+          </div>;
+        })}
+      </div>}
+      <details data-disk-history="" className="rounded-xl border border-[var(--border-subtle)] text-xs">
+        <summary className="py-3 px-4 cursor-pointer font-semibold">
+          Sağlık ve sıcaklık geçmişi
+          {rows && <span className="ml-2 font-normal text-[var(--text-secondary)]">{rows.length} ölçüm</span>}
+        </summary>
+        <div className="px-4 pb-3 space-y-3">
+          {!rows ? <p>Disk kimliği ayırt edilemediği için geçmiş kaydedilmiyor.</p> : <>
+            <div className="grid grid-cols-3 gap-2">
+              {['En düşük','Ortalama','En yüksek'].map((label,i)=>{
+                const temp=temps.length?[Math.min(...temps),temps.reduce((a,b)=>a+b,0)/temps.length,Math.max(...temps)][i]:null;
+                return <div key={label} className="rounded-lg bg-[var(--bg-panel)] px-3 py-2">
+                  <span className="text-[var(--text-secondary)]">{label}</span>
+                  <strong className="block mt-1 text-base tabular-nums">{temp===null?'—':formatTemp(temp,unit)}</strong>
+                </div>;
+              })}
+            </div>
+            {health.length>=2 ? <>
+              <div className="flex justify-between"><strong>Disk sağlığı</strong>
+                <span>%{health[0].health} → %{health[health.length-1].health}</span>
+              </div>
+              <svg role="img" aria-label="Ölçüm sırasına göre disk sağlığı, yüzde 0 ile 100 arası" viewBox="0 0 600 110" preserveAspectRatio="none" className="w-full h-24 text-sky-700 dark:text-sky-400">
+                {[5,55,105].map(y=><path key={y} d={`M0 ${y}H600`} stroke="currentColor" opacity=".2" />)}
+                <polyline fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" strokeWidth="2.5"
+                  points={health.map((r,i)=>`${i*600/(health.length-1)},${105-r.health!}`).join(' ')} />
+              </svg>
+              <div className="flex justify-between"><span>{date(health[0].at)}</span><span>{date(health[health.length-1].at)}</span></div>
+            </> : <p>{health.length?'Grafik ikinci sağlık ölçümünden sonra görünür.':'Disk sağlık yüzdesi bildirmedi.'}</p>}
+            <p className="text-[var(--text-secondary)]">Disk okunduğunda kaydedilen son 100 ölçüm. Eksik değerler ortalamaya katılmaz.</p>
+          </>}
+        </div>
+      </details>
+    </div>
+  );
+}
+
 export const DiskHealthPage: React.FC = () => {
   const { pushToast, releasesReport } = useApp();
   const appVersion = releasesReport?.currentVersion || APP_VERSION;
-  const [disks, setDisks] = useState<DiskHealthInfo[]>([]);
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [loading, setLoading] = useState(Boolean(window.smp?.diskHealth));
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const smartScroll = React.useRef<HTMLDivElement>(null);
+  const {disks,loading,loadError,refresh,selected,setSelected,problem}=useDiskReports();
   const [tempUnit, setTempUnit] = useState<'C' | 'F'>('C');
   const [rawMode, setRawMode] = useState<'hex' | 'dec'>('hex');
   const [hideSerial, setHideSerial] = useState(false);
   const [autoRefreshIdx, setAutoRefreshIdx] = useState(0);
 
-  const loadDisks = useCallback(
-    async (notify = false) => {
-      if (!window.smp?.diskHealth) return;
-      setLoading(true);
-      setLoadError(null);
-      try {
-        const list = await window.smp.diskHealth.list();
-        const safe = Array.isArray(list) ? list : [];
-        setDisks(safe);
-        setSelectedIdx((prev) => (prev >= safe.length ? 0 : prev));
-        if (notify) {
-          pushToast(
-            'Disk S.M.A.R.T. verileri yenilendi',
-            'success',
-            `${safe.length} fiziksel disk okundu.`
-          );
-        }
-      } catch (err) {
-        setLoadError((err as Error)?.message || 'Disk sağlığı bilgileri okunamadı.');
-        if (notify) pushToast('Disk bilgileri alınamadı', 'error');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [pushToast]
-  );
+  const loadDisks = useCallback(async (notify=false,force=true)=>{
+    try {
+      const list=await refresh(force);
+      if (notify) pushToast('Disk S.M.A.R.T. verileri yenilendi','success',list.length+' fiziksel disk okundu.');
+    } catch (error) {
+      if (notify) pushToast('Disk bilgileri alınamadı','error',String(error));
+    }
+  },[refresh,pushToast]);
 
-  useEffect(() => {
-    loadDisks();
-  }, [loadDisks]);
+  useEffect(()=>{ void loadDisks(false,false); },[loadDisks]);
 
   // F5 refresh shortcut
   useEffect(() => {
@@ -277,7 +429,7 @@ export const DiskHealthPage: React.FC = () => {
     return () => clearInterval(t);
   }, [autoRefreshIdx, loadDisks]);
 
-  const activeDisk = useMemo(() => disks[selectedIdx] ?? null, [disks, selectedIdx]);
+  const activeDisk = disks.find(d=>d.diskNumber===selected) ?? problem ?? disks[0];
 
   const handleCopyReport = async () => {
     if (disks.length === 0) return;
@@ -441,12 +593,12 @@ export const DiskHealthPage: React.FC = () => {
         <div className="glass-card rounded-2xl overflow-hidden border border-[var(--border-subtle)]">
           {/* Top CrystalDiskInfo Disk Selector Tab Strip */}
           <div className="flex items-stretch overflow-x-auto border-b border-[var(--border-subtle)] bg-black/[0.03] dark:bg-black/25 px-2 pt-2 gap-1.5">
-            {disks.map((d, idx) => {
-              const selected = idx === selectedIdx;
+            {disks.map((d) => {
+              const selected = d === activeDisk;
               return (
                 <button
                   key={`${d.diskNumber}-${d.serialNumber}`}
-                  onClick={() => setSelectedIdx(idx)}
+                  onClick={() => setSelected(d.diskNumber)}
                   className={`relative min-w-[116px] px-3.5 py-2 rounded-t-xl flex flex-col items-center justify-center gap-0.5 transition border border-b-0 ${
                     selected
                       ? 'bg-[var(--bg-card)] border-sky-500/40 text-[var(--text-primary)]'
@@ -454,8 +606,8 @@ export const DiskHealthPage: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-center gap-1.5">
-                    <StatusOrb status={d.healthStatus} size="sm" />
-                    <span className="text-[11px] font-semibold">{d.healthLabel}</span>
+                    <StatusOrb status={diskLevel(d) ?? d.healthStatus} size="sm" />
+                    <span className="text-[11px] font-semibold">{diskLevel(d) ? (diskLevel(d)==='bad'?'Kritik uyarı':'Uyarı') : d.healthLabel}</span>
                   </div>
                   <div className="text-xs font-bold tabular-nums">
                     {formatTemp(d.temperatureC, tempUnit)}
@@ -500,7 +652,7 @@ export const DiskHealthPage: React.FC = () => {
                   <HoverTip content={healthTip} align="left" className="w-full max-w-[164px]">
                     <div className="w-full text-center cursor-help">
                       <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5">
-                        Sağlık Durumu
+                        Genel sağlık durumu
                       </div>
                       <div
                         data-disk-badge={activeDisk.healthStatus}
@@ -700,9 +852,11 @@ export const DiskHealthPage: React.FC = () => {
             </div>
           )}
 
+          <DiskInsights disk={activeDisk} unit={tempUnit} />
           {/* S.M.A.R.T. Attributes Table */}
-          <div className="border-t border-[var(--border-subtle)] bg-black/[0.02] dark:bg-black/20">
-            <div className="max-h-[calc(100vh-445px)] min-h-[260px] overflow-auto">
+          <div key={activeDisk.diskNumber} className="border-t border-[var(--border-subtle)] bg-black/[0.02] dark:bg-black/20">
+            <SmartAlerts scroll={smartScroll} attributes={activeDisk.attributes} />
+            <div ref={smartScroll} className="max-h-[calc(100vh-445px)] min-h-[260px] overflow-auto">
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 z-10 bg-[var(--bg-panel)] backdrop-blur-xl border-b border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)]">
                   <tr>
@@ -732,6 +886,7 @@ export const DiskHealthPage: React.FC = () => {
                     </tr>
                   ) : (
                     activeDisk.attributes.map((attr) => {
+                      const alert = attr.status==='bad' || attr.status==='caution' ? attr.status : undefined;
                       const rawDisplay = rawMode === 'hex' ? attr.rawHex : attr.rawDec;
                       const attrDesc =
                         SMART_DESCRIPTIONS[
@@ -742,10 +897,17 @@ export const DiskHealthPage: React.FC = () => {
                       return (
                         <tr
                           key={attr.id}
+                          data-alert={alert}
+                          tabIndex={alert ? -1 : undefined}
                           title={attrDesc || attr.name}
-                          className="hover:bg-sky-500/[0.08] transition-colors cursor-help"
+                          className={`transition-colors cursor-help outline-offset-[-2px] ${
+                            alert==='bad' ? 'bg-rose-500/10 focus:bg-rose-500/20 focus:outline focus:outline-rose-500'
+                            : alert==='caution' ? 'bg-amber-500/10 focus:bg-amber-500/20 focus:outline focus:outline-amber-500'
+                            : 'hover:bg-sky-500/[0.08]'
+                          }`}
                         >
                           <td className="py-1.5 pl-4 pr-2 text-center">
+                            {alert && <span className="sr-only">{alert==='bad' ? 'Kritik' : 'Uyarı'}</span>}
                             <StatusOrb status={attr.status} size="sm" />
                           </td>
                           <td className="py-1.5 px-2 font-mono font-semibold text-[var(--text-secondary)]">

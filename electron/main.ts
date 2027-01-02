@@ -14,6 +14,7 @@ import {
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { openStartApp } from './services/startApps';
 import { escapePsString, runPowerShell, sanitizeIconFilePath } from './services/psRunner';
 import {
   BatchItemInput,
@@ -470,10 +471,12 @@ function registerIpcHandlers(): void {
   });
 
   // WinGet
-  ipcMain.handle('winget:status', async () => ({
-    ...await getInstalledAndUpgradable(),
-    batteryHubPortable: Boolean(findInstalledBatteryHub().exePath),
-  }));
+  ipcMain.handle('winget:open', (_e, name:string) => openStartApp(name));
+  ipcMain.handle('winget:status', async () => {
+    const status=await getInstalledAndUpgradable();
+    const hub=findInstalledBatteryHub();
+    return {...status,batteryHubPortable:Boolean(hub.exePath),batteryHubVersion:hub.version ?? undefined};
+  });
   ipcMain.handle('winget:versions', (_e, id: string) => getAppVersions(id));
   ipcMain.handle(
     'winget:batch',
@@ -584,17 +587,19 @@ function registerIpcHandlers(): void {
     }
   });
   ipcMain.handle('app:releases', () => getReleasesHistory(app.getVersion()));
-  ipcMain.handle('app:downloadRelease', (_e, downloadUrl: string, fileName: string) =>
-    downloadAndInstallRelease(downloadUrl, fileName, (ev) => {
-      mainWindow?.webContents.send('app:downloadProgress', ev);
-    })
-  );
+  ipcMain.handle('app:downloadRelease', async (_e, downloadUrl: string, fileName: string) => {
+    const result = await downloadAndInstallRelease(downloadUrl, fileName, (ev) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('app:downloadProgress', ev);
+    });
+    if (result.success && result.launched && result.isInstaller && app.isPackaged && process.platform === 'win32') {
+      isQuitting = true;
+      setImmediate(() => app.quit());
+    }
+    return result;
+  });
   ipcMain.handle('app:pauseUpdateDownload', () => pauseUpdateDownload());
   ipcMain.handle('app:cancelUpdateDownload', () => cancelUpdateDownload());
-  ipcMain.handle('app:quitForUpdate', () => {
-    isQuitting = true;
-    setTimeout(() => app.quit(), 300);
-  });
+
 
   // Optimizer
   ipcMain.handle('optimizer:state', () => getOptimizerState());
@@ -612,8 +617,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('optimizer:setTweak', (_e, id: string, enabled: boolean) =>
     setWindowsTweak(id, Boolean(enabled))
   );
-  ipcMain.handle('optimizer:setGameGpu', (_e, exePath: string, highPerf: boolean) =>
-    setGameGpuPreference(exePath, Boolean(highPerf))
+  ipcMain.handle('optimizer:setGameGpu', (_e, exePath: string, profile: 'default' | 'eco' | 'high') =>
+    setGameGpuPreference(exePath, profile)
   );
   ipcMain.handle('optimizer:pickAndAddGame', async () => {
     if (!mainWindow) return { success: false, error: 'Pencere hazır değil.' };

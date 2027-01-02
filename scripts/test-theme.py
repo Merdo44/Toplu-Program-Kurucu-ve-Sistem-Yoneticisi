@@ -26,8 +26,8 @@ with sync_playwright() as pw:
     page.on('console',lambda m: errors.append(m.text) if 'ErrorBoundary caught' in m.text else None)
     page.route('**/*',local)
     page.goto('http://localhost/')
-    nav = page.locator('nav button')
-    expect(nav).to_have_count(15)
+    nav = page.locator('nav button[data-page]')
+    expect(nav).to_have_count(16)
     version = json.loads((root/'package.json').read_text(encoding='utf8'))['version']
     expect(page).to_have_title('System Manager Pro v'+version)
     page.evaluate("""() => {
@@ -41,7 +41,7 @@ with sync_playwright() as pw:
         installVentoy:async options=>{window.calls++;window.usbName=options.volumeLabel;return {success:false,preflight:'controlled-access',succeeded:[],failed:[{diskNumber:1,error:'Denetimli Klasör Erişimi disk yazımını engelleyebilir. USB değiştirilmedi.'}]}},
       },{get:(o,k)=>o[k]||(/Config|Preset/.test(k)?undefined:k.startsWith('on')?()=>()=>{}:async()=>[])})};
     }""")
-    nav.nth(12).click()
+    page.locator('nav [data-page="usb"]').click()
     page.wait_for_timeout(600)
     print(errors,page.locator('main').inner_text()[:250])
     trigger=page.get_by_role('button',name='Yedekle & Ventoy Kur')

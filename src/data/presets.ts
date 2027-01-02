@@ -101,7 +101,7 @@ export const BUNDLE_PRESETS: BundlePreset[] = [
   },
   {
     id: 'gamer',
-    name: 'Oyuncu Paketi',
+    name: 'Oyuncu',
     description: 'Oyun başlatıcıları, iletişim ve performans araçları',
     accent: 'from-violet-500 to-fuchsia-500',
     appNames: [
@@ -118,8 +118,18 @@ export const BUNDLE_PRESETS: BundlePreset[] = [
     ],
   },
   {
+    id:'office', name:'Ofis', accent:'from-blue-500 to-indigo-500',
+    description:'Belgeler, e-posta, toplantılar ve dosya paylaşımı',
+    appNames:['LibreOffice','Thunderbird','Microsoft Teams','Microsoft OneDrive','PDF24 Creator','7-Zip'],
+  },
+  {
+    id:'student', name:'Öğrenci', accent:'from-sky-500 to-teal-500',
+    description:'Ders notları, ödevler, çevrimiçi dersler ve PDF okuma',
+    appNames:['LibreOffice','Obsidian','Zoom Meetings','Adobe Acrobat Reader','VLC Media Player','Mozilla Firefox'],
+  },
+  {
     id: 'dev',
-    name: 'Geliştirici & AI',
+    name: 'Yazılımcı',
     description: 'Modern kod editörleri, SDK ve AI CLI araçları',
     accent: 'from-emerald-500 to-teal-500',
     appNames: [

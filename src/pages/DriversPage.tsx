@@ -376,6 +376,14 @@ export const DriversPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
+            onClick={handleRestoreDrivers}
+            disabled={backingUp || restoring}
+            className="glass-card px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 disabled:opacity-50 transition"
+          >
+            {restoring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            Yedekten Geri Yükle
+          </button>
+          <button
             data-sel-btn=""
             onClick={handleBackupDrivers}
             disabled={backingUp || restoring}
@@ -383,14 +391,6 @@ export const DriversPage: React.FC = () => {
           >
             {backingUp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
             Tüm Sürücüleri Yedekle
-          </button>
-          <button
-            onClick={handleRestoreDrivers}
-            disabled={backingUp || restoring}
-            className="glass-card px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:border-blue-500/40 disabled:opacity-50 transition"
-          >
-            {restoring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            Yedekten Geri Yükle
           </button>
         </div>
       </div>
@@ -470,7 +470,7 @@ export const DriversPage: React.FC = () => {
                   {allUpdatesSelected ? (
                     <>
                       <Square className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                      Tümünü Kaldır
+                      Seçimi Temizle
                     </>
                   ) : (
                     <>
@@ -538,13 +538,13 @@ export const DriversPage: React.FC = () => {
           )}
 
           {updateLogs.length > 0 && (
-            <div className="rounded-xl bg-black/50 border border-[var(--border-subtle)] p-3">
+            <div className="rounded-xl smp-log p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-blue-300 mb-1.5">
                 <Terminal className="w-3.5 h-3.5" /> Canlı Güncelleme Günlüğü
               </div>
               <div
                 ref={logContainerRef}
-                className="max-h-36 overflow-y-auto font-mono text-[10px] space-y-0.5 text-slate-300"
+                className="max-h-36 overflow-y-auto font-mono space-y-0.5 smp-log-lines"
               >
                 {updateLogs.map((line, i) => (
                   <div key={i} className="leading-relaxed break-words">
@@ -677,7 +677,7 @@ export const DriversPage: React.FC = () => {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
+              <tbody className={`divide-y divide-[var(--border-subtle)] ${loading ? '' : 'smp-content-ready'}`}>
                 {loading && !filtered.length && <LoadingRows count={loadingRows} label="Sürücüler taranıyor…" columns={["70%","60%","55%","65%","58%","42%"]}/>}
                 {filtered.map((d, i) => (
                   <tr key={`${d.infName}-${i}`} className="hover:bg-white/5 transition">

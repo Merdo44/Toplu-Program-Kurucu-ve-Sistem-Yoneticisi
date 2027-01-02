@@ -230,6 +230,13 @@ function findVentoyExe(dir: string): string | null {
   return null;
 }
 
+function uniqueUsbTarget(drives: UsbDriveInfo[], number: number) {
+  const disk = drives.find(d => d.diskNumber === number);
+  const id = disk?.deviceId?.trim().toLowerCase();
+  if (!id || drives.filter(d => d.deviceId?.trim().toLowerCase() === id).length !== 1) return undefined;
+  return disk;
+}
+
 export async function listUsbDrives(): Promise<UsbDriveInfo[]> {
   const script = `
     $ErrorActionPreference = 'SilentlyContinue'
@@ -903,7 +910,7 @@ export async function installVentoyToDrives(
       } catch {}
     }
 
-    const driveInfo = usbDrives.find((d) => d.diskNumber === diskNum);
+    const driveInfo = uniqueUsbTarget(usbDrives, diskNum);
     if (!driveInfo?.deviceId || driveInfo.deviceId !== options.deviceIds?.[i]) {
       failed.push({diskNumber: diskNum, error: 'Seçtiğiniz USB değişti. Disk değiştirilmedi.'});
       continue;
@@ -1025,7 +1032,7 @@ export async function installVentoyToDrives(
     const preferredLetter = (srcLetter || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1);
 
     const checkTarget = async () => {
-      const current = (await listUsbDrives()).find(d => d.diskNumber === diskNum);
+      const current = uniqueUsbTarget(await listUsbDrives(), diskNum);
       if (!current?.deviceId || current.deviceId !== driveInfo.deviceId || current.sizeBytes !== driveInfo.sizeBytes ||
           (wantBackupRestore && (current.driveLetters.length !== 1 || current.driveLetters[0] !== srcLetter))) {
         throw new Error('USB kimliği değişti. İşlem durduruldu.' + (backupDir ? ' Yedek: ' + backupDir : ''));
@@ -1198,7 +1205,7 @@ export async function installVentoyToDrives(
         if (rawLabel) {
           const applied = driveInfo.deviceId && await applyUsbVolumeLabel(letter, rawLabel, targetFs, diskNum, driveInfo.deviceId)
             .catch(() => false);
-          const current = (await listUsbDrives()).find(d => d.diskNumber === diskNum);
+          const current = uniqueUsbTarget(await listUsbDrives(), diskNum);
           if (!current?.hasVentoy || current.deviceId !== driveInfo.deviceId || current.sizeBytes !== driveInfo.sizeBytes || !current.driveLetters.includes(letter)) {
             failed.push({ diskNumber: diskNum, error: 'USB bağlantısı değişti. Yazma durduruldu.' + (backupDir ? ' Yedek: ' + backupDir : '') });
             continue;
@@ -1455,7 +1462,7 @@ async function silentResetUsbToSinglePartition(
       }
       Start-Sleep -Milliseconds 300
       $latest = Get-Disk -Number $preDisk.Number -ErrorAction Stop
-      if ($latest.UniqueId -ne $preDisk.UniqueId -or $latest.Size -ne $preDisk.Size -or $latest.BusType -ne 'USB' -or $latest.IsSystem -or $latest.IsBoot) { throw 'USB bağlantısı değişti.' }
+      if ($latest.UniqueId -ne $preDisk.UniqueId -or $latest.Size -ne $preDisk.Size -or $latest.BusType -ne 'USB' -or $latest.IsSystem -or $latest.IsBoot -or $latest.IsReadOnly) { throw 'USB bağlantısı değişti.' }
       if ($preDisk.PartitionStyle -ne 'RAW') { Clear-Disk -InputObject $preDisk -RemoveData -RemoveOEM -Confirm:$false -ErrorAction Stop }
       Start-Sleep -Milliseconds 700
       $disk = Get-Disk -Number ${n}
@@ -1540,7 +1547,7 @@ export async function repairUsbDrive(
     return { success: false, error: 'Geçersiz disk numarası.' };
   }
   const usbDrives = await listUsbDrives();
-  const driveInfo = usbDrives.find((d) => d.diskNumber === n);
+  const driveInfo = uniqueUsbTarget(usbDrives, n);
   if (!driveInfo) {
     return { success: false, error: `Disk #${n} bir USB bellek değil (güvenlik engeli).` };
   }
@@ -1602,7 +1609,7 @@ export async function uninstallVentoyFromDrives(
       continue;
     }
 
-    const driveInfo = usbDrives.find((d) => d.diskNumber === diskNum);
+    const driveInfo = uniqueUsbTarget(usbDrives, diskNum);
     if (!driveInfo?.hasVentoy || !driveInfo.deviceId || deviceIds?.[i] !== driveInfo.deviceId || driveInfo.partitionCount !== 2) {
       failed.push({ diskNumber: diskNum, error: 'Standart Ventoy bölüm yapısı doğrulanamadı. Disk değiştirilmedi.' });
       continue;
@@ -1700,7 +1707,7 @@ export async function uninstallVentoyFromDrives(
     }
 
     await new Promise((r) => setTimeout(r, 800));
-    const restoredDrive = (await listUsbDrives()).find(d => d.diskNumber === diskNum);
+    const restoredDrive = uniqueUsbTarget(await listUsbDrives(), diskNum);
     if (!restoredDrive || restoredDrive.deviceId !== driveInfo.deviceId || restoredDrive.sizeBytes !== driveInfo.sizeBytes ||
         !restoredDrive.driveLetters.includes(resetRes.driveLetter)) {
       failed.push({diskNumber: diskNum, error: 'USB bağlantısı doğrulanamadı. Yazma durdu.' + (backupDir ? ' Yedek: ' + backupDir : '')});

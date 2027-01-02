@@ -239,7 +239,7 @@ export const AppIcon: React.FC<AppIconProps> = React.memo(
     if (!imgSrc) {
       return (
         <div
-          className={`shrink-0 bg-gradient-to-br ${monogram.gradient} border border-white/15 flex items-center justify-center overflow-hidden shadow-sm ${sizeBox} ${className}`}
+          className={`smp-monogram shrink-0 bg-gradient-to-br ${monogram.gradient} border border-white/15 flex items-center justify-center overflow-hidden shadow-sm ${sizeBox} ${className}`}
         >
           <span className={`font-display font-bold tracking-tight text-white select-none leading-none ${monoText}`}>
             {monogram.letters}

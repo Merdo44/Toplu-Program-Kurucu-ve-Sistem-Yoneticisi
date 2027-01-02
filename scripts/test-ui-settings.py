@@ -26,7 +26,7 @@ with sync_playwright() as pw:
     page.on('console',lambda m: errors.append(m.text) if 'ErrorBoundary caught' in m.text else None)
     page.route('**/*',local)
     page.goto('http://localhost/')
-    nav = page.locator('nav button')
+    nav = page.locator('nav button[data-page]')
     page.set_viewport_size(dict(width=1140,height=760))
     page.evaluate("""() => {
       window.saved=[]; window.serviceCalls=[];
@@ -38,7 +38,7 @@ with sync_playwright() as pw:
           setService:async (...args)=>{serviceCalls.push(args);return {success:true}}}
       }
     }""")
-    nav.nth(5).click()
+    page.locator('nav [data-page="monitor"]').click()
     page.get_by_text('Süreçler',exact=True).click()
     expect(page.locator('tbody .smp-shimmer').first).to_be_visible()
     page.get_by_text('Kablosuz Piller',exact=True).click()
@@ -57,7 +57,7 @@ with sync_playwright() as pw:
     page.get_by_text('Varsayılana dön',exact=True).click()
     page.get_by_text('Ayarları sıfırla',exact=True).click()
     assert page.evaluate('Object.keys(saved[0]).length')==21
-    nav.nth(9).click()
+    page.locator('nav [data-page="privacy"]').click()
     page.locator('.service-row .setting-help').first.hover()
     expect(page.locator('.setting-guide')).to_contain_text('Günlük')
     expect(page.locator('.setting-guide')).to_contain_text('Hizmeti başlatmak')
@@ -66,7 +66,7 @@ with sync_playwright() as pw:
         page.set_viewport_size(dict(width=w,height=800))
         page.wait_for_timeout(300)
         for row in page.locator('.service-row').all():
-            assert row.evaluate("e=>e.scrollWidth<=e.clientWidth+2 && e.querySelector('select').offsetHeight===e.lastElementChild.querySelector('button').offsetHeight")
+            assert row.evaluate("e=>e.scrollWidth<=e.clientWidth+2 && e.querySelector('select').offsetHeight===30 && e.querySelector('select').offsetHeight===e.lastElementChild.querySelector('button').offsetHeight")
     sel=page.locator('.service-mode').first
     sel.click()
     expect(page.locator('.smp-listbox')).to_be_visible()

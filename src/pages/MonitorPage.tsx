@@ -149,8 +149,10 @@ export const MonitorPage: React.FC = () => {
   const [cleaningRam, setCleaningRam] = useState(false);
   const [lastRamClean, setLastRamClean] = useState<RamCleanResult | null>(null);
 
+  const sensorsBusy = React.useRef(false);
   const loadSensors = useCallback(async () => {
-    if (!window.smp?.monitor) return;
+    if (!window.smp?.monitor || sensorsBusy.current) return;
+    sensorsBusy.current = true;
     try {
       const snap = await window.smp.monitor.sensors();
       setSensors(snap);
@@ -186,7 +188,7 @@ export const MonitorPage: React.FC = () => {
           ramMaxPct: Math.max(prev.ramMaxPct, snap.ramUsedPercent),
         };
       });
-    } catch {}
+    } catch {} finally { sensorsBusy.current = false; }
   }, []);
 
   const loadProcesses = useCallback(async () => {
@@ -840,7 +842,7 @@ export const MonitorPage: React.FC = () => {
           </div>
 
           <p className="text-[11px] text-[var(--text-muted)]">
-            Arka planda çalışan uygulamalar ve RAM/CPU kullanımları — dijital imza doğrulaması ile güvenli / bilinmeyen / şüpheli ayrımı yapılır.
+            “İmzalı” dosyanın dijital imzasının doğrulandığını gösterir. Geçerli bir imza tek başına güvenlik garantisi vermez.
           </p>
 
           <div className="max-h-[460px] overflow-y-auto rounded-xl border border-[var(--border-subtle)]">
@@ -877,7 +879,7 @@ export const MonitorPage: React.FC = () => {
                           title={p.publisher || 'Microsoft Windows'}
                           className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-600 dark:text-blue-300"
                         >
-                          <ShieldCheck className="w-3 h-3" /> Güvenli · Sistem
+                          <ShieldCheck className="w-3 h-3" /> Sistem Bileşeni
                         </span>
                       ) : p.trustLevel === 'signed' ? (
                         <span
@@ -888,7 +890,7 @@ export const MonitorPage: React.FC = () => {
                         </span>
                       ) : p.trustLevel === 'suspicious' ? (
                         <span
-                          title="Geçici/İndirilenler klasöründen imzasız çalışıyor"
+                          title="Geçici klasör veya İndirilenler içinde çalışıyor. Geçerli imza bulunamadı."
                           className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-300"
                         >
                           <ShieldAlert className="w-3 h-3" /> Şüpheli Konum

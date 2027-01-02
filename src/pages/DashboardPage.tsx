@@ -1,3 +1,5 @@
+import {diskLevel,useDiskReports} from '../context/DiskReports';
+import {HealthSummary} from '../components/HealthSummary';
 import { BatteryHubInfo } from '../components/SettingGuides';
 import { LayoutSkeleton } from '../components/SkeletonLoader';
 import React, { useEffect, useState } from 'react';
@@ -32,7 +34,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatBytes, formatUptime } from '../data/presets';
-import { DefenderStatus, DiskHealthInfo, SensorSnapshot, WirelessBatteryDevice, WirelessBatteryState } from '../types/smp';
+import { SensorSnapshot, WirelessBatteryDevice, WirelessBatteryState } from '../types/smp';
 
 const MiniMeterBar: React.FC<{ percent: number; className: string }> = ({ percent, className }) => {
   const clamped = Math.max(0, Math.min(100, percent));
@@ -49,8 +51,8 @@ const MiniMeterBar: React.FC<{ percent: number; className: string }> = ({ percen
 
 export const DashboardPage: React.FC = () => {
   const { telemetry, refreshTelemetry, catalog, setActivePage, installedStatus, catalogInstalledCount, catalogUpgradableCount, pushToast, refreshInstalledStatus } = useApp();
-  const [defender, setDefender] = useState<DefenderStatus | null>(null);
-  const [diskHealth, setDiskHealth] = useState<DiskHealthInfo | null>(null);
+  const {disks:diskReports,problem,refresh,setSelected,defender,setDefender}=useDiskReports();
+  const diskHealth=problem ?? diskReports[0];
   const [sensors, setSensors] = useState<SensorSnapshot | null>(null);
   const [batteryState, setBatteryState] = useState<WirelessBatteryState | null>(null);
   const [readTimedOut, setReadTimedOut] = useState(!window.smp);
@@ -62,13 +64,8 @@ export const DashboardPage: React.FC = () => {
   const [busyBattery, setBusyBattery] = useState(false);
 
   useEffect(() => {
-    window.smp?.defender.status().then(setDefender).catch(() => {});
-    window.smp?.diskHealth
-      .list()
-      .then((list) => {
-        if (Array.isArray(list) && list.length > 0) setDiskHealth(list[0]);
-      })
-      .catch(() => {});
+    window.smp?.defender?.status?.().then(setDefender).catch(() => setDefender(null));
+    void refresh().catch(()=>{});
     const fetchSensors = () => {
       window.smp?.monitor?.sensors?.().then(setSensors).catch(() => setSensors(null));
     };
@@ -173,6 +170,18 @@ export const DashboardPage: React.FC = () => {
         </div>}
       </div>
 
+      {problem && <button type="button" data-disk-notice="" onClick={()=>{
+        setSelected(problem.diskNumber);
+        setActivePage('diskHealth');
+      }} className={`flex flex-wrap w-full items-center gap-2 rounded-xl border px-4 py-3 text-left text-sm transition-colors ${
+        diskLevel(problem)==='bad' ? 'border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-800 dark:text-rose-300'
+        : 'border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-900 dark:text-amber-300'}`}>
+        <strong>{diskLevel(problem)==='bad'?'Kritik disk uyarısı':'Disk uyarısı'}</strong>
+        <span>{problem.driveLetters} · {problem.model}</span>
+        {diskReports.filter(d=>diskLevel(d)).length>1 && <span>ve diğer diskler</span>}
+        <span className="ml-auto font-semibold text-xs">Uyarıları incele →</span>
+      </button>}
+      <HealthSummary defender={defender} disks={diskReports}/>
       {/* Live System Monitor Cards (CPU / GPU / RAM) */}
       <LayoutSkeleton loading={!telemetry && !sensors && !readTimedOut} label="Donanım okunuyor" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <button
@@ -496,15 +505,15 @@ export const DashboardPage: React.FC = () => {
               id: 'diskHealth' as const,
               title: 'Disk Sağlığı',
               desc: diskHealth
-                ? `${diskHealth.healthLabel}${diskHealth.healthPercent !== null ? ` · %${diskHealth.healthPercent}` : ''}${
+                ? `${diskLevel(diskHealth) ? 'Uyarı var' : diskHealth.healthLabel}${diskHealth.healthPercent !== null ? ` · %${diskHealth.healthPercent}` : ''}${
                     diskHealth.temperatureC !== null ? ` · ${diskHealth.temperatureC} °C` : ''
                   }`
                 : 'S.M.A.R.T. izleme',
               icon: HardDrive,
               color:
-                diskHealth?.healthStatus === 'bad'
+                diskHealth && diskLevel(diskHealth) === 'bad'
                   ? 'text-rose-400'
-                  : diskHealth?.healthStatus === 'caution'
+                  : diskHealth && diskLevel(diskHealth) === 'caution'
                   ? 'text-amber-400'
                   : 'text-sky-400',
             },
@@ -515,7 +524,10 @@ export const DashboardPage: React.FC = () => {
               key={a.id}
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.98 }}
-              onClick={() => setActivePage(a.id)}
+              onClick={() => {
+                if (a.id==='diskHealth' && problem) setSelected(problem.diskNumber);
+                setActivePage(a.id);
+              }}
               className="glass-card rounded-2xl p-3.5 flex items-center gap-3 text-left"
             >
               <div className={`w-10 h-10 shrink-0 rounded-xl bg-white/5 border border-[var(--border-subtle)] flex items-center justify-center ${a.color}`}>

@@ -304,7 +304,7 @@ export async function getProcessList(): Promise<ProcessEntry[]> {
       try { $desc = $_.Description } catch {}
       $trust = 'unknown'
       $pub = ''
-      if (-not $p -and ($_.Id -le 4 -or $_.ProcessName -in @('System','Idle','Registry','Memory Compression','smss','csrss','wininit','services','lsass','svchost','dwm'))) {
+      if (-not $p -and $_.Id -in @(0,4)) {
         $trust = 'system'
         $pub = 'Microsoft Windows'
       } elseif ($p) {
@@ -313,20 +313,18 @@ export async function getProcessList(): Promise<ProcessEntry[]> {
           $trust = $sigCache[$key].trust
           $pub = $sigCache[$key].pub
         } else {
-          $isWinDir = $key.StartsWith('c:\\windows\\')
           try {
             $sig = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction Stop
             if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate) {
               $subj = [string]$sig.SignerCertificate.Subject
               if ($subj -match 'CN=([^,]+)') { $pub = $Matches[1].Trim('"') }
-              if ($isWinDir -or $pub -match 'Microsoft') { $trust = 'system' } else { $trust = 'signed' }
+              $trust = 'signed'
             } else {
-              if ($isWinDir) { $trust = 'system'; $pub = 'Windows' }
-              elseif ($key -match '\\\\temp\\\\|\\\\appdata\\\\local\\\\temp\\\\|\\\\downloads\\\\') { $trust = 'suspicious' }
+              if ($key -match '\\\\temp\\\\|\\\\appdata\\\\local\\\\temp\\\\|\\\\downloads\\\\') { $trust = 'suspicious' }
               else { $trust = 'unknown' }
             }
           } catch {
-            if ($isWinDir) { $trust = 'system'; $pub = 'Windows' } else { $trust = 'unknown' }
+            $trust = 'unknown'
           }
           $sigCache[$key] = @{ trust = $trust; pub = $pub }
         }

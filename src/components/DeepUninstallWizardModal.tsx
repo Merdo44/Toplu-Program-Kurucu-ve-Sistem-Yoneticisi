@@ -339,7 +339,7 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
                     {allFilesSelected ? (
                       <>
                         <Square className="w-3 h-3 text-[var(--text-muted)]" />
-                        Tümünü Kaldır
+                        Seçimi Temizle
                       </>
                     ) : (
                       <>
@@ -429,7 +429,7 @@ export const DeepUninstallWizardModal: React.FC<DeepUninstallWizardModalProps> =
                     {allRegsSelected ? (
                       <>
                         <Square className="w-3 h-3 text-[var(--text-muted)]" />
-                        Tümünü Kaldır
+                        Seçimi Temizle
                       </>
                     ) : (
                       <>

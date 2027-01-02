@@ -147,6 +147,7 @@ export const PrivacyPage: React.FC = () => {
           </ThemedSelect>
           <button
             data-sel-btn=""
+            title="Yalnızca gizlilik ayarları değişir. Windows hizmetleri değişmez."
             onClick={()=> usage===3 ? handleProfile('recommended') : applyUsage()}
             disabled={locked || !state || (usage!==3 && !pending.length)}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-2 shadow-glow disabled:opacity-50 transition"
@@ -160,32 +161,6 @@ export const PrivacyPage: React.FC = () => {
           </button>
         </div>
       </div>
-
-      {state && usage!==3 && <div role="status" className="text-xs text-[var(--text-secondary)]">
-        <strong>{usageProfiles[usage]}</strong> · {pending.length ? pending.length+' önerilen koruma açılacak.' : 'Önerilen korumalar açık.'} Diğer ayarlar ve Windows servisleri değişmez.
-      </div>}
-      {/* Score Banner */}
-      {state && (
-        <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="text-xs font-semibold text-[var(--text-secondary)]">Gizlilik Koruma Skoru</div>
-            <div className="text-2xl font-display font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-              %{state.scorePercent}
-            </div>
-          </div>
-          <div className="flex-1 min-w-[180px] max-w-md space-y-1.5">
-            <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
-                style={{ width: `${state.scorePercent}%` }}
-              />
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)]">
-              {state.toggles.filter((t) => t.enabled).length} / {state.toggles.length} gizlilik ayarı korumalı
-            </div>
-          </div>
-        </div>
-      )}
 
       {loading && !state ? (
         <SkeletonLoader variant="privacy" label="Ayarlar okunuyor..." />
@@ -213,7 +188,7 @@ export const PrivacyPage: React.FC = () => {
                         >
                           <div className="min-w-0 flex items-center gap-2 flex-wrap">
                             <span className="text-[13px] font-medium">{item.title}</span>
-                            {item.description && <PrivacyGuide usage={usage} name={item.id} title={item.title} description={item.description} />}
+                            <PrivacyGuide enabled={item.enabled} usage={usage} name={item.id} title={item.title} description={item.description} />
                             {usage!==3 && recommendation(item.id,usage)==='Evet' &&
                               <span className="rounded-full px-2 py-0.5 text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Önerilen</span>}
                             {item.requiresAdmin && (
@@ -225,6 +200,7 @@ export const PrivacyPage: React.FC = () => {
                           <button
                             type="button"
                             role="switch"
+                            aria-label={item.title}
                             aria-checked={item.enabled}
                             disabled={locked}
                             onClick={() => handleToggle(item)}
@@ -272,7 +248,7 @@ export const PrivacyPage: React.FC = () => {
                         >
                           <div className="min-w-0 flex items-center gap-2 flex-wrap">
                             <span className="text-[13px] font-medium truncate">{svc.displayName}</span>
-                            <PrivacyGuide usage={usage} name={svc.name} title={svc.displayName} description={svc.description} service />
+                            <PrivacyGuide enabled={svc.status === 'Unknown' ? undefined : running} usage={usage} name={svc.name} title={svc.displayName} description={svc.description} service />
                             <span
                               className={`text-[10px] px-1.5 py-0.5 rounded-full border font-medium shrink-0 ${
                                 running
@@ -280,7 +256,7 @@ export const PrivacyPage: React.FC = () => {
                                   : 'bg-white/[0.05] border-[var(--border-subtle)] text-[var(--text-muted)]'
                               }`}
                             >
-                              {running ? 'Çalışıyor' : 'Durduruldu'}
+                              {svc.status === 'Unknown' ? 'Bilinmiyor' : running ? 'Çalışıyor' : 'Durduruldu'}
                             </span>
                           </div>
 

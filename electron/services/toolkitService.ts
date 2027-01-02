@@ -1,4 +1,4 @@
-import { shell } from 'electron';
+import { app, shell } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -474,7 +474,7 @@ export async function createFullBackupBundle(
     const privacy = await getPrivacyState();
     const manifest = {
       createdAt: new Date().toISOString(),
-      appVersion: '5.9.2',
+      appVersion: app.getVersion(),
       settings,
       installedAppIds,
       privacyToggles: privacy.toggles.map((t) => ({ id: t.id, enabled: t.enabled })),

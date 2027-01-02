@@ -51,7 +51,7 @@ const REPAIR_TOOLS: Array<{ id: RepairTool; title: string; desc: string; Icon: R
   { id: 'winsock', title: 'Winsock & IP Sıfırla', desc: 'Ağ yığınını onarır', Icon: RotateCcw },
   { id: 'sfc', title: 'SFC /scannow', desc: 'Bozuk sistem dosyalarını onarır', Icon: ShieldCheck },
   { id: 'dism', title: 'DISM /RestoreHealth', desc: 'Windows bileşen deposunu onarır', Icon: Wrench },
-  { id: 'restorePoint', title: 'Geri Yükleme Noktası', desc: 'Mevcut sistem yedeği alır', Icon: History },
+  { id: 'restorePoint', title: 'Geri Yükleme Noktası', desc: 'Windows ayarları için geri yükleme noktası oluşturur', Icon: History },
 ];
 
 // Non-linear Ookla Speedtest scale stops (0..1000 Mbps across 270 deg arc)
@@ -289,7 +289,7 @@ const SpeedometerGauge: React.FC<{
   );
 };
 
-export const NetworkPage: React.FC = () => {
+export const NetworkPage: React.FC<{repair?: boolean}> = ({repair = false}) => {
   const { pushToast, setPageActivity } = useApp();
   const [state, setState] = useState<NetworkAndRepairState | null>(null);
   const [loading, setLoading] = useState(Boolean(window.smp?.network));
@@ -436,13 +436,13 @@ export const NetworkPage: React.FC = () => {
   const handleDiagnose = async () => {
     if (!window.smp?.network) return;
     setDiagnosing(true);
-    setPageActivity('network', { status: 'running' });
+    setPageActivity('repair', { status: 'running' });
     try {
       const res = await window.smp.network.diagnose();
       setFindings(Array.isArray(res) ? res : []);
-      setPageActivity('network', { status: 'done' });
+      setPageActivity('repair', { status: 'done' });
     } catch {
-      setPageActivity('network', { status: 'error' });
+      setPageActivity('repair', { status: 'error' });
       pushToast('Sistem teşhisi başarısız', 'error');
     } finally {
       setDiagnosing(false);
@@ -492,21 +492,21 @@ export const NetworkPage: React.FC = () => {
   const handleRunRepair = async (tool: RepairTool) => {
     if (!window.smp?.network || runningTool) return;
     setRunningTool(tool);
-    setPageActivity('network', { status: 'running' });
+    setPageActivity(repair ? 'repair' : 'network', { status: 'running' });
     setLogs([]);
     setRepairPercent(null);
     setLastRepairNotice(null);
     try {
       const res = await window.smp.network.runRepair(tool);
-      setPageActivity('network', { status: res.success ? 'done' : 'error' });
+      setPageActivity(repair ? 'repair' : 'network', { status: res.success ? 'done' : 'error' });
       pushToast(res.message, res.success ? 'success' : 'warning');
       if (res.success) {
         if (tool === 'winsock') {
           setLastRepairNotice('Winsock sıfırlandı · Tam etki için bilgisayarınızı yeniden başlatmanız önerilir.');
         } else if (tool === 'sfc' || tool === 'dism') {
-          setLastRepairNotice('Onarım tamamlandı · Yeniden başlatma gerekmiyor. Teşhis sonuçları güncellendi.');
+          setLastRepairNotice('Onarım komutu tamamlandı. Ayrıntılar için işlem günlüğünü kontrol edin.');
         } else if (tool === 'restorePoint') {
-          setLastRepairNotice('Geri yükleme noktası oluşturuldu · Artık güvenle işlem yapabilirsiniz.');
+          setLastRepairNotice('Geri yükleme noktası oluşturuldu. Kişisel dosyalar bu işleme dahil değildir.');
         } else {
           setLastRepairNotice('DNS önbelleği temizlendi · Yeniden başlatma gerekmiyor.');
         }
@@ -515,6 +515,9 @@ export const NetworkPage: React.FC = () => {
       if (findings !== null) {
         await handleDiagnose();
       }
+    } catch {
+      setPageActivity(repair ? 'repair' : 'network', {status:'error'});
+      pushToast('Onarım sonucu alınamadı', 'error', 'İşlem günlüğünü kontrol edin.');
     } finally {
       setRunningTool(null);
     }
@@ -526,14 +529,14 @@ export const NetworkPage: React.FC = () => {
     setLogs([]);
     setRepairPercent(null);
     try {
-      await window.smp.network.runRepair('flushdns');
+      const dns = await window.smp.network.runRepair('flushdns');
       setRunningTool('winsock');
-      const res = await window.smp.network.runRepair('winsock');
-      pushToast(
-        'İnternet sorun giderme tamamlandı',
-        res.success ? 'success' : 'warning',
-        'DNS ve Winsock sıfırlandı.'
-      );
+      const winsock = await window.smp.network.runRepair('winsock');
+      const ok = dns.success && winsock.success;
+      pushToast(ok ? 'Ağ onarımı tamamlandı' : 'Bazı ağ işlemleri başarısız',
+        ok ? 'success' : 'warning', [dns.message, winsock.message].join(' · '));
+    } catch {
+      pushToast('Ağ onarımının sonucu alınamadı', 'error');
     } finally {
       setRunningTool(null);
     }
@@ -561,8 +564,8 @@ export const NetworkPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2.5">
-            <Wifi className="w-6 h-6 text-cyan-400" />
-            <span>Ağ, DNS & Sistem Onarım</span>
+            {repair ? <Stethoscope className="w-6 h-6 text-cyan-400" /> : <Wifi className="w-6 h-6 text-cyan-400" />}
+            <span>{repair ? 'Sistem Onarımı' : 'Ağ & İnternet'}</span>
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             Ookla tarzı canlı hız testi, 8 popüler DNS ön ayarı, oyun ping testi ve kolay sorun giderme merkezi
@@ -577,7 +580,8 @@ export const NetworkPage: React.FC = () => {
         </button>
       </div>
 
-      <LayoutSkeleton loading={loading && !state} label="Ağ bağlantıları okunuyor…">
+      <LayoutSkeleton loading={loading && !state} label={repair ? 'Geri yükleme noktaları okunuyor…' : 'Ağ bağlantıları okunuyor…'}>
+      {!repair && <>
       {/* Ookla Speedtest-style Card */}
       <div className="relative glass-card rounded-2xl overflow-hidden p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -796,13 +800,14 @@ export const NetworkPage: React.FC = () => {
         )}
       </div>
 
+      </>}
       {/* Beginner-Friendly Quick Troubleshooter */}
       <div className="space-y-2.5">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-          Ne Sorunun Var? (Tek Tıkla Kolay Çözüm)
+          {repair ? 'Windows sorun giderme' : 'Ağ sorun giderme'}
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <button
+        <div className={repair ? 'grid grid-cols-1 md:grid-cols-2 gap-3' : 'grid'}>
+          {!repair ? <button
             onClick={handleInternetTroubleshoot}
             disabled={runningTool !== null}
             className="glass-card rounded-2xl p-4 text-left hover:border-cyan-500/45 disabled:opacity-50 transition"
@@ -813,10 +818,8 @@ export const NetworkPage: React.FC = () => {
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
               Önce DNS önbelleğini temizler, ardından Winsock ağ yığınını sıfırlar.
             </p>
-          </button>
-
-          <button
-            onClick={() => handleRunRepair('sfc')}
+          </button> : <>
+          <button onClick={() => handleRunRepair('sfc')}
             disabled={runningTool !== null}
             className="glass-card rounded-2xl p-4 text-left hover:border-violet-500/45 disabled:opacity-50 transition"
           >
@@ -834,15 +837,17 @@ export const NetworkPage: React.FC = () => {
             className="glass-card rounded-2xl p-4 text-left hover:border-emerald-500/45 disabled:opacity-50 transition"
           >
             <div className="text-sm font-semibold text-emerald-600 dark:text-emerald-300">
-              İşlem öncesi sistem yedeği alayım
+              Geri yükleme noktası oluştur
             </div>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
               Bir sorun olursa geri dönebilmek için Windows Geri Yükleme Noktası oluşturur.
             </p>
           </button>
+          </>}
         </div>
       </div>
 
+      {repair && <>
       {/* Smart System Diagnostics */}
       <div className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -908,13 +913,14 @@ export const NetworkPage: React.FC = () => {
         )}
       </div>
 
+      </>}
       {/* System Repair & Restore Point */}
       <div className="space-y-2.5">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-          Tüm Onarım Araçları
+          {repair ? 'Windows onarım araçları' : 'Ağ onarım araçları'}
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {REPAIR_TOOLS.map((t) => (
+        <div className={repair ? 'grid grid-cols-1 sm:grid-cols-3 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
+          {REPAIR_TOOLS.filter(t => (t.id === 'flushdns' || t.id === 'winsock') !== repair).map((t) => (
             <button
               key={t.id}
               onClick={() => handleRunRepair(t.id)}
@@ -932,7 +938,7 @@ export const NetworkPage: React.FC = () => {
         </div>
 
         {logs.length > 0 && (
-          <div className="glass-card rounded-2xl p-4 bg-black/40 space-y-2.5">
+          <div className="smp-log rounded-2xl p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2 text-xs font-medium text-cyan-300">
               <span className="flex items-center gap-2">
                 <Terminal className="w-3.5 h-3.5" /> Onarım Günlüğü
@@ -953,7 +959,7 @@ export const NetworkPage: React.FC = () => {
             )}
             <div
               ref={logBoxRef}
-              className="max-h-52 overflow-y-auto font-mono text-[11px] space-y-1 text-slate-200 leading-relaxed"
+              className="max-h-52 overflow-y-auto font-mono space-y-1 smp-log-lines"
             >
               {logs.map((l, i) => (
                 <div key={i}>{l}</div>
@@ -969,7 +975,7 @@ export const NetworkPage: React.FC = () => {
           </div>
         )}
 
-        {state && state.restorePoints.length > 0 && (
+        {repair && state && state.restorePoints.length > 0 && (
           <div className="glass-card rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1005,6 +1011,7 @@ export const NetworkPage: React.FC = () => {
         )}
       </div>
 
+      {!repair && <>
       {/* Live TCP Connections & Port Monitor (TCPView) */}
       <div className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1104,6 +1111,7 @@ export const NetworkPage: React.FC = () => {
           </>
         )}
       </div>
+      </>}
     </LayoutSkeleton>
     </div>
   );

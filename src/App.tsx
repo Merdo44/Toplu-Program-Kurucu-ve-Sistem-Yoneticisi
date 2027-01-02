@@ -1,3 +1,6 @@
+import {DiskProvider} from './context/DiskReports';
+import { pickUpdate } from './updateAssets';
+import { UpdateFailure } from './components/UpdateFailure';
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUp, Download, Loader2, Pause, Play, Square, X } from 'lucide-react';
@@ -18,19 +21,19 @@ import { ToastStack } from './components/ToastStack';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DashboardPage } from './pages/DashboardPage';
-import { CatalogPage } from './pages/CatalogPage';
-import { DeepUninstallerPage } from './pages/DeepUninstallerPage';
-import { CleanerPage } from './pages/CleanerPage';
-import { DiskHealthPage } from './pages/DiskHealthPage';
-import { MonitorPage } from './pages/MonitorPage';
-import { OptimizerPage } from './pages/OptimizerPage';
-import { NetworkPage } from './pages/NetworkPage';
-import { SecurityPage } from './pages/SecurityPage';
-import { PrivacyPage } from './pages/PrivacyPage';
-import { DriversPage } from './pages/DriversPage';
-import { StartupPage } from './pages/StartupPage';
-import { ToolkitPage } from './pages/ToolkitPage';
-import { SettingsPage } from './pages/SettingsPage';
+const CatalogPage = React.lazy(() => import('./pages/CatalogPage').then(m => ({default:m.CatalogPage})));
+const DeepUninstallerPage = React.lazy(() => import('./pages/DeepUninstallerPage').then(m => ({default:m.DeepUninstallerPage})));
+const CleanerPage = React.lazy(() => import('./pages/CleanerPage').then(m => ({default:m.CleanerPage})));
+const DiskHealthPage = React.lazy(() => import('./pages/DiskHealthPage').then(m => ({default:m.DiskHealthPage})));
+const MonitorPage = React.lazy(() => import('./pages/MonitorPage').then(m => ({default:m.MonitorPage})));
+const OptimizerPage = React.lazy(() => import('./pages/OptimizerPage').then(m => ({default:m.OptimizerPage})));
+const NetworkPage = React.lazy(() => import('./pages/NetworkPage').then(m => ({default:m.NetworkPage})));
+const SecurityPage = React.lazy(() => import('./pages/SecurityPage').then(m => ({default:m.SecurityPage})));
+const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage').then(m => ({default:m.PrivacyPage})));
+const DriversPage = React.lazy(() => import('./pages/DriversPage').then(m => ({default:m.DriversPage})));
+const StartupPage = React.lazy(() => import('./pages/StartupPage').then(m => ({default:m.StartupPage})));
+const ToolkitPage = React.lazy(() => import('./pages/ToolkitPage').then(m => ({default:m.ToolkitPage})));
+const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then(m => ({default:m.SettingsPage})));
 
 const Shell: React.FC = () => {
   const {
@@ -67,6 +70,11 @@ const Shell: React.FC = () => {
       ? `${(bps / (1024 * 1024)).toFixed(1)} MB/sn`
       : `${Math.round(bps / 1024)} KB/sn`;
   };
+  const [catalogVisited, setCatalogVisited] = useState(false);
+  useEffect(() => {
+    if (activePage === 'catalog') setCatalogVisited(true);
+  }, [activePage]);
+  const loading = <div role="status" className="py-4 text-sm text-[var(--text-secondary)]">{settings.language==='en' ? 'Loading…' : 'Yükleniyor…'}</div>;
   const [collapsed, setCollapsed] = useState(false);
   const [catalogDockCollapsed, setCatalogDockCollapsed] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -98,11 +106,44 @@ const Shell: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  useEffect(() => {
-    if (mainRef.current) {
-      mainRef.current.scrollTop = 0;
-    }
-    setShowScrollTop(false);
+  // Restore only on a renderer reload. Normal navigation still starts at the top.
+  const firstPage = useRef(activePage);
+  React.useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const key = 'smp.mainScroll';
+    let target = 0;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (firstPage.current === activePage && saved?.page === activePage && Number.isFinite(saved.top))
+        target = Math.max(0,saved.top);
+    } catch { /* Start at the top. */ }
+    const save = () => {
+      if (target) return;
+      try { sessionStorage.setItem(key,JSON.stringify({page:activePage,top:main.scrollTop})); } catch {}
+    };
+    const observer = new ResizeObserver(() => {
+      if (target) main.scrollTop = target;
+    });
+    const finish = () => {
+      target = 0;
+      observer.disconnect();
+      save();
+    };
+    main.scrollTop = target;
+    setShowScrollTop(main.scrollTop > 260);
+    if (target && main.firstElementChild) observer.observe(main.firstElementChild);
+    else finish();
+    const timer = window.setTimeout(finish,8000);
+    main.addEventListener('scroll',save);
+    const inputs = ['wheel','pointerdown','touchstart','keydown'] as const;
+    inputs.forEach(name => main.addEventListener(name,finish,{once:true}));
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      main.removeEventListener('scroll',save);
+      inputs.forEach(name => main.removeEventListener(name,finish));
+    };
   }, [activePage]);
 
   const renderPage = () => {
@@ -121,6 +162,8 @@ const Shell: React.FC = () => {
         return <MonitorPage />;
       case 'optimizer':
         return <OptimizerPage />;
+      case 'repair':
+        return <NetworkPage repair />;
       case 'network':
         return <NetworkPage />;
       case 'security':
@@ -163,16 +206,18 @@ const Shell: React.FC = () => {
                 : ''
             }
           >
-            {/* Keep CatalogPage permanently mounted for 0ms instant switching */}
-            <div className={activePage === 'catalog' ? 'block' : 'hidden'}>
+            {/* Keep filters after the first visit, release the card grid when hidden. */}
+            {(catalogVisited || activePage === 'catalog') && (
               <ErrorBoundary resetKey="catalog">
-                <CatalogPage
-                  showDockedPanel={showCatalogDock}
-                  dockCollapsed={catalogDockCollapsed}
-                  onExpandDock={() => setCatalogDockCollapsed(false)}
-                />
+                <React.Suspense fallback={activePage === 'catalog' ? loading : null}>
+                  <CatalogPage
+                    showDockedPanel={showCatalogDock}
+                    onToggleDock={()=>setCatalogDockCollapsed(value=>!value)}
+                    onExpandDock={() => setCatalogDockCollapsed(false)}
+                  />
+                </React.Suspense>
               </ErrorBoundary>
-            </div>
+            )}
 
             {activePage !== 'catalog' && (
               <motion.div
@@ -183,7 +228,7 @@ const Shell: React.FC = () => {
               >
                 <AdminRequiredBanner />
                 <ErrorBoundary resetKey={activePage}>
-                    {renderPage()}
+                  <React.Suspense fallback={loading}>{renderPage()}</React.Suspense>
                 </ErrorBoundary>
               </motion.div>
             )}
@@ -208,7 +253,7 @@ const Shell: React.FC = () => {
       />
       <ToastStack />
       <AnimatePresence>
-        {showUpdateBanner && releasesReport?.hasUpdate && (
+        {showUpdateBanner && releasesReport?.hasUpdate && !(activePage==='settings' && updateDownloadProgress?.status==='error') && (
           <motion.div
             initial={{ opacity: 0, y: 12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -289,7 +334,9 @@ const Shell: React.FC = () => {
                   </div>
                 </div>
               )}
-            {updateDownloadProgress &&
+            {updateDownloadProgress?.status === 'error' &&
+             updateDownloadProgress.downloadUrl === pickUpdate(releasesReport.releases.find(r=>r.isLatest)?.assets,releasesReport)?.downloadUrl
+              ? <UpdateFailure /> : updateDownloadProgress &&
             (updateDownloadProgress.status === 'downloading' ||
               updateDownloadProgress.status === 'paused') ? (
               <div className="flex items-center gap-2">
@@ -375,7 +422,7 @@ const Shell: React.FC = () => {
 export default function App() {
   return (
     <AppProvider>
-      <Shell />
+      <DiskProvider><Shell /></DiskProvider>
     </AppProvider>
   );
 }

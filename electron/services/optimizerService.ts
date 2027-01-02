@@ -40,7 +40,7 @@ export interface DetectedGame {
   launcher: 'Steam' | 'Epic Games' | 'EA / Ubisoft / Rockstar' | 'Xbox / GOG' | 'Özel (.exe)' | 'Xbox / Other';
   installDir: string;
   exePath: string;
-  highPerfGpu: boolean;
+  gpuProfile: 'default' | 'eco' | 'high';
   isCustom?: boolean;
 }
 
@@ -512,15 +512,11 @@ function scanInstalledGames(gpuPrefs: Record<string, string>): DetectedGame[] {
   const games: DetectedGame[] = [];
   const seenDirs = new Set<string>();
 
-  const hasHighPerf = (exePath: string): boolean => {
-    if (!exePath) return false;
-    const key = exePath.toLowerCase();
-    for (const [k, v] of Object.entries(gpuPrefs)) {
-      if (k.toLowerCase() === key && /GpuPreference=2/i.test(String(v))) {
-        return true;
-      }
-    }
-    return false;
+  const profiles = new Map(Object.entries(gpuPrefs).map(([exe,value])=>[exe.toLowerCase(),String(value)]));
+  const readProfile = (exePath: string): DetectedGame['gpuProfile'] => {
+    const value = profiles.get(exePath.toLowerCase()) || '';
+    const mode = /(?:^|;)\s*GpuPreference=([12])\s*(?:;|$)/i.exec(value)?.[1];
+    return mode === '2' ? 'high' : mode === '1' ? 'eco' : 'default';
   };
 
   // 1. Steam libraries
@@ -576,7 +572,7 @@ function scanInstalledGames(gpuPrefs: Record<string, string>): DetectedGame[] {
             launcher: 'Steam',
             installDir: fullDir,
             exePath,
-            highPerfGpu: hasHighPerf(exePath),
+            gpuProfile: readProfile(exePath),
           });
         } catch {}
       }
@@ -607,7 +603,7 @@ function scanInstalledGames(gpuPrefs: Record<string, string>): DetectedGame[] {
             launcher: 'Epic Games',
             installDir: loc,
             exePath,
-            highPerfGpu: hasHighPerf(exePath),
+            gpuProfile: readProfile(exePath),
           });
         } catch {}
       }
@@ -645,7 +641,7 @@ function scanInstalledGames(gpuPrefs: Record<string, string>): DetectedGame[] {
           launcher: root.launcher,
           installDir: fullDir,
           exePath,
-          highPerfGpu: hasHighPerf(exePath),
+          gpuProfile: readProfile(exePath),
         });
       }
     } catch {}
@@ -661,7 +657,7 @@ function scanInstalledGames(gpuPrefs: Record<string, string>): DetectedGame[] {
       launcher: 'Özel (.exe)',
       installDir: path.dirname(cg.exePath),
       exePath: cg.exePath,
-      highPerfGpu: hasHighPerf(cg.exePath),
+      gpuProfile: readProfile(cg.exePath),
       isCustom: true,
     });
   }
@@ -1065,24 +1061,37 @@ export async function setWindowsTweak(
 
 export async function setGameGpuPreference(
   exePath: string,
-  highPerf: boolean
+  profile: DetectedGame['gpuProfile']
 ): Promise<{ success: boolean; error?: string }> {
-  if (!exePath || !fs.existsSync(exePath)) {
+  if (typeof exePath !== 'string' || !path.isAbsolute(exePath) || !/\.exe$/i.test(exePath) || !fs.existsSync(exePath)) {
     return { success: false, error: 'Oyun yürütülebilir dosyası bulunamadı.' };
   }
-  const escaped = escapePsString(exePath);
-  const script = highPerf
-    ? `
-      $p = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
-      if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
-      Set-ItemProperty -LiteralPath $p -Name '${escaped}' -Value 'GpuPreference=2;' -Type String -ErrorAction Stop
+  if (profile !== 'high' && profile !== 'eco' && profile !== 'default') {
+    return { success: false, error: 'Geçersiz GPU profili.' };
+  }
+  const mode = profile === 'high' ? 2 : profile === 'eco' ? 1 : 0;
+  const script = String.raw`
+    $ErrorActionPreference = 'Stop'
+    $p = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+    $name = '${escapePsString(exePath)}'
+    $mode = ${mode}
+    if (!(Test-Path -LiteralPath $p)) {
+      if (!$mode) { Write-Output 'OK'; return }
+      New-Item -Path $p -Force | Out-Null
+    }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\DirectX\UserGpuPreferences', $true)
+    if (!$key) { throw 'GPU ayarlarına erişilemedi.' }
+    try {
+      $entry = [string]$key.GetValue($name, '')
+      $parts = @($entry -split ';' | Where-Object { $_.Trim() -and $_ -notmatch '^\s*GpuPreference\s*=' })
+      if ($mode) { $parts += "GpuPreference=$mode" }
+      $next = if ($parts.Count) { ($parts -join ';') + ';' } else { '' }
+      if ($next) { $key.SetValue($name, $next, [Microsoft.Win32.RegistryValueKind]::String) }
+      else { $key.DeleteValue($name, $false) }
+      if ([string]$key.GetValue($name, '') -cne $next) { throw 'GPU tercihi doğrulanamadı.' }
       Write-Output 'OK'
-    `
-    : `
-      $p = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
-      if (Test-Path $p) { Remove-ItemProperty -LiteralPath $p -Name '${escaped}' -ErrorAction SilentlyContinue }
-      Write-Output 'OK'
-    `;
+    } finally { $key.Close() }
+  `;
   const res = await runPowerShell(script, { timeoutMs: 10000 });
   if (res.code === 0 && res.stdout.includes('OK')) {
     return { success: true };
@@ -1118,8 +1127,10 @@ export async function setPowerCustomSetting(
   return { success: false, error: res.stderr.trim() || 'Güç ince ayarı kaydedilemedi.' };
 }
 
-export async function clearNvidiaShaderCache(): Promise<{ success: boolean; freedMb: number }> {
+export async function clearNvidiaShaderCache(): Promise<{ success: boolean; freedMb: number; removed: number; skipped: number }> {
   const localApp = process.env.LOCALAPPDATA || '';
+  if (!localApp) return {success:false, freedMb:0, removed:0, skipped:0};
+  let removed = 0, skipped = 0;
   const dirs = [
     path.join(localApp, 'NVIDIA', 'DXCache'),
     path.join(localApp, 'NVIDIA', 'GLCache'),
@@ -1134,14 +1145,15 @@ export async function clearNvidiaShaderCache(): Promise<{ success: boolean; free
         try {
           const sz = fs.statSync(full).size;
           fs.unlinkSync(full);
+          removed++;
           freedBytes += sz;
         } catch {
-          // Ignore shader files currently locked by running games/drivers.
+          skipped++;
         }
       }
-    } catch {}
+    } catch { skipped++; }
   }
-  return { success: true, freedMb: Math.round(freedBytes / (1024 * 1024)) };
+  return { success: removed > 0 || skipped === 0, removed, skipped, freedMb: Math.round(freedBytes / (1024 * 1024)) };
 }
 
 export async function openNvidiaControlPanel(): Promise<boolean> {

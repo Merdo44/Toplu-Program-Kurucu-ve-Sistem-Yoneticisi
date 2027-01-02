@@ -1,8 +1,8 @@
 import { SkeletonLoader } from '../components/SkeletonLoader';
 import React, { useDeferredValue, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { InstallBundles } from '../components/InstallBundles';
 import {
-  ArrowUpCircle,
+  ArrowUpCircle, History, Undo2,
   Eraser,
   Download,
   ListChecks,
@@ -14,6 +14,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { AppCategory, QueueItem } from '../types/smp';
 import { CATEGORY_LABELS } from '../data/presets';
+import { CatalogHistory } from '../components/CatalogHistory';
 import { AppCard } from '../components/AppCard';
 
 const CATEGORIES: Array<AppCategory | 'All'> = [
@@ -27,21 +28,21 @@ const CATEGORIES: Array<AppCategory | 'All'> = [
   'Runtimes',
 ];
 
-type StatusFilter = 'all' | 'installed' | 'missing' | 'upgradable' | 'selected';
+type StatusFilter = 'all' | 'installed' | 'excluded' | 'favorites' | 'missing' | 'upgradable' | 'selected';
 
 interface CatalogPageProps {
   showDockedPanel?: boolean;
-  dockCollapsed?: boolean;
+  onToggleDock?: ()=>void;
   onExpandDock?: () => void;
 }
 
 export const CatalogPage: React.FC<CatalogPageProps> = ({
   showDockedPanel = false,
-  dockCollapsed = false,
+  onToggleDock,
   onExpandDock,
 }) => {
   const {
-    catalog,
+    activePage, excluded, favorites, reorderQueue, catalog,
     installedStatus,
     isCheckingStatus,
     refreshInstalledStatus,
@@ -55,10 +56,17 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     pushToast,
   } = useApp();
 
+  const [bundles,setBundles]=useState(false);
+  const [showHistory,setShowHistory]=useState(false);
+  const [restore,setRestore]=useState<{before:QueueItem[];after:QueueItem[]}|null>(null);
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [category, setCategory] = useState<AppCategory | 'All'>('All');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+  React.useEffect(()=>{
+    if(statusFilter==='excluded' && !excluded.length) setStatusFilter('all');
+  },[statusFilter,excluded.length]);
 
   const upgradableApps = useMemo(
     () => catalog.filter((app) => isAppUpgradable(app)),
@@ -69,6 +77,8 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     const q = deferredQuery.trim().toLowerCase();
     return catalog.filter((app) => {
       if (category !== 'All' && app.category !== category) return false;
+      if(statusFilter==='excluded' && !excluded.includes(app.id)) return false;
+      if (statusFilter==='favorites' && !favorites.includes(app.id)) return false;
       if (statusFilter === 'missing' && (!installedStatus || isAppInstalled(app))) return false;
       if (statusFilter === 'installed' && !isAppInstalled(app)) return false;
       if (statusFilter === 'upgradable' && !isAppUpgradable(app)) return false;
@@ -79,7 +89,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       }
       return true;
     });
-  }, [catalog, category, deferredQuery, installedStatus, isAppInstalled, isAppUpgradable, isInQueue, statusFilter]);
+  }, [excluded, favorites, catalog, category, deferredQuery, installedStatus, isAppInstalled, isAppUpgradable, isInQueue, statusFilter]);
 
   const selectedInFilteredCount = useMemo(
     () => filtered.filter((app) => isInQueue(app.id)).length,
@@ -88,6 +98,8 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   const handleRemoveAllFiltered = () => {
     if (selectedInFilteredCount === 0) return;
+    const removed=new Set(filtered.map(a=>a.id));
+    setRestore({before:queue,after:queue.filter(q=>!removed.has(q.app.id))});
     removeManyFromQueue(filtered.map((a) => a.id));
     pushToast('Seçim temizlendi', 'info', `${selectedInFilteredCount} uygulama seçimden çıkarıldı.`);
   };
@@ -148,6 +160,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     }
   };
 
+  if (activePage !== 'catalog') return null;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -158,7 +171,14 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          {showHistory && <CatalogHistory close={()=>setShowHistory(false)}/>}
+          <div className="flex flex-wrap items-center gap-2">
+            <button aria-expanded={bundles} onClick={()=>setBundles(!bundles)} className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex gap-1.5 items-center">
+              <ListChecks size={14}/> Kurulum Paketleri
+            </button>
+            <button onClick={()=>setShowHistory(true)} className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+              <History size={14}/> İşlem Geçmişi
+            </button>
             <button
               onClick={handleImportProfile}
               className="glass-card px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 hover:border-blue-500/40"
@@ -183,6 +203,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
         </div>
 
       {/* Search + Status */}
+      {bundles && <InstallBundles expand={onExpandDock}/>}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[240px] h-9 flex items-center gap-2 px-3 rounded-xl bg-[var(--bg-inset)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] focus-within:border-[var(--sel-border)] transition">
           <Search className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-70 shrink-0" />
@@ -205,13 +226,15 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl glass-card">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl glass-card">
           {(
             [
               ['all', 'Tümü'],
               ['installed', 'Yüklü'],
               ['missing', 'Yüklü Olmayan'],
               ['upgradable', 'Güncelleme'],
+              ['favorites','Favoriler'],
+              ...(excluded.length?[['excluded','Hariç tutulanlar']]:[]),
               ['selected', `Seçili (${queue.length})`],
             ] as Array<[StatusFilter, string]>
           ).map(([id, label]) => {
@@ -228,10 +251,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                 }`}
               >
                 {active && (
-                  <motion.span
-                    layoutId="catalogStatusPill"
-                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                    className="absolute inset-0 rounded-lg bg-[var(--pill-active-bg)]"
+                  <span className="catalog-highlight absolute inset-0 rounded-lg bg-[var(--pill-active-bg)]"
                   />
                 )}
                 <span className="relative z-10">{label}</span>
@@ -247,19 +267,16 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
           const active = category === cat;
           return (
             <button
-              key={cat}
+              key={cat} aria-pressed={active}
               onClick={() => setCategory(cat)}
               className={`relative shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
                 active
-                  ? 'text-[var(--pill-active-fg)] font-semibold'
+                  ? 'text-[var(--pill-active-fg)] font-semibold border border-transparent'
                   : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-white/5'
               }`}
             >
               {active && (
-                <motion.span
-                  layoutId="catalogCatPill"
-                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                  className="absolute inset-0 rounded-full bg-[var(--pill-active-bg)]"
+                <span className="catalog-highlight absolute inset-0 rounded-full bg-[var(--pill-active-bg)]"
                 />
               )}
               <span className="relative z-10">{CATEGORY_LABELS[cat]}</span>
@@ -280,9 +297,13 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             <Eraser className="w-4 h-4" />
             Seçimi Temizle
           </button>
+          {restore && !batchRunning && queue.length===restore.after.length && queue.every((q,i)=>q===restore.after[i]) &&
+            <button className="glass-card px-3 py-1.5 rounded-xl text-xs flex items-center gap-1" onClick={()=>{reorderQueue(restore.before);setRestore(null)}}>
+              <Undo2 size={14}/> Seçimi geri al
+            </button>}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {upgradableApps.length > 0 && (
             <button
               onClick={handleUpdateAll}
@@ -292,32 +313,24 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               Tümünü Güncelle ({upgradableApps.length})
             </button>
           )}
-          {(queue.length > 0 || batchRunning) && dockCollapsed && (
-            <button
-              onClick={() => onExpandDock?.()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-500/15 dark:bg-blue-500/20 hover:bg-blue-500/25 dark:hover:bg-blue-500/30 text-blue-700 dark:text-blue-300 border border-blue-500/40 transition"
-            >
-              <ListChecks className="w-3.5 h-3.5" />
-              Kuyruğu Göster ({queue.length})
-            </button>
-          )}
-          <span className="px-3 py-1.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300 font-semibold text-xs flex items-center gap-1.5 tabular-nums shadow-[0_0_16px_-6px_rgba(59,130,246,0.6)]">
-            <ListChecks className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-            Kuyrukta: <strong className="text-blue-900 dark:text-white">{queue.length}</strong>
-          </span>
+          <button type="button" disabled={!queue.length&&!batchRunning} aria-expanded={showDockedPanel}
+            title={showDockedPanel?'Kuyruğu gizle':'Kuyruğu göster'} onClick={onToggleDock}
+            className="glass-card rounded-xl px-3 py-1.5 flex items-center gap-2 text-xs font-semibold tabular-nums text-sky-700 dark:text-sky-300 hover:bg-sky-500/15 disabled:opacity-60">
+            <ListChecks size={15}/> Kuyrukta: {queue.length}
+          </button>
         </div>
       </div>
 
       {/* Cards Grid */}
       {isCheckingStatus && !installedStatus && (statusFilter === 'installed' || statusFilter === 'missing' || statusFilter === 'upgradable' || !catalog.length) ? <SkeletonLoader variant={showDockedPanel?'catalogDock':'catalog'} label="Programlar denetleniyor…"/> : filtered.length === 0 ? (
         <div className="glass-card rounded-2xl p-12 text-center text-sm text-[var(--text-muted)]">
-          {statusFilter==='missing' && !installedStatus ? 'Yüklü uygulamalar okunamadı. Yenile ile tekrar deneyin.' : 'Filtreyle eşleşen uygulama bulunamadı.'}
+          {statusFilter==='missing' && !installedStatus ? 'Yüklü uygulamalar okunamadı. Yenile ile tekrar deneyin.' : statusFilter==='favorites' && !favorites.length ? 'Program kartındaki yıldızla favorilerinizi ekleyin.' : 'Filtreyle eşleşen uygulama bulunamadı.'}
         </div>
       ) : (
         <div
           key={`${category}-${statusFilter}`}
           className={`grid grid-cols-1 md:grid-cols-2 gap-3 ${
-            showDockedPanel ? 'lg:grid-cols-3' : 'xl:grid-cols-3 2xl:grid-cols-4'
+            showDockedPanel ? 'min-[1340px]:grid-cols-3' : 'xl:grid-cols-3 2xl:grid-cols-4'
           }`}
         >
           {filtered.map((app, idx) => (

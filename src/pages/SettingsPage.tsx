@@ -1,3 +1,5 @@
+import { UpdateFailure } from '../components/UpdateFailure';
+import { SwitchGuide } from '../components/SettingGuides';
 import { PresetNumber } from '../components/PresetNumber';
 import { SkeletonLoader } from '../components/SkeletonLoader';
 import { version as APP_VERSION } from '../../package.json';
@@ -153,6 +155,7 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {releasesReport.hasUpdate &&
+              !(updateDownloadProgress?.status==='error' && updateDownloadProgress.downloadUrl===bestLatestAsset?.downloadUrl) &&
               (bestLatestAsset ? (
                 <button
                   onClick={() => handleDownloadAsset(bestLatestAsset)}
@@ -259,7 +262,7 @@ export const SettingsPage: React.FC = () => {
 
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10px] text-[var(--text-muted)] font-mono">
               {updateDownloadProgress.status === 'error' ? (
-                <span className="text-rose-400">{updateDownloadProgress.error}</span>
+                <UpdateFailure />
               ) : (
                 <>
                   <span>
@@ -512,13 +515,13 @@ export const SettingsPage: React.FC = () => {
               </div>
               <div className="text-sm font-semibold leading-none flex items-center gap-1.5 min-w-0">
                 <span className="truncate">Her Zaman Yönetici Olarak Başlat</span>
-                <InfoHint text="Uygulama açılışında otomatik olarak Yönetici yetkisi (UAC) talep eder." />
+                <SwitchGuide name="admin" title="Her Zaman Yönetici Olarak Başlat" enabled={Boolean(settings.alwaysRunAsAdmin)} description="Uygulama açılışında otomatik olarak Yönetici yetkisi (UAC) talep eder." />
               </div>
             </div>
             <button
               type="button"
               role="switch"
-              aria-checked={Boolean(settings.alwaysRunAsAdmin)}
+              aria-label="Her Zaman Yönetici Olarak Başlat" aria-checked={Boolean(settings.alwaysRunAsAdmin)}
               onClick={async () => {
                 const nextVal = !settings.alwaysRunAsAdmin;
                 await updateSettings({
@@ -549,7 +552,7 @@ export const SettingsPage: React.FC = () => {
             <div className="p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-semibold flex items-center gap-1.5">
-                  <span>Uygulama Dili (TR / EN)</span>
+                  <span>Menü ve Komut Dili (TR / EN)</span>
                   {isMinimal && (
                     <InfoHint text="Menü ve hızlı komut paleti dilini seçin." />
                   )}
@@ -597,9 +600,7 @@ export const SettingsPage: React.FC = () => {
               <div>
                 <div className="text-sm font-semibold flex items-center gap-1.5">
                   <span>Kapatırken Sistem Tepsisine Küçült</span>
-                  {isMinimal && (
-                    <InfoHint text="Çarpıya basıldığında tepsi simgesi üzerinden arka planda çalışmaya devam eder." />
-                  )}
+                  <SwitchGuide name="tray" title="Kapatırken Sistem Tepsisine Küçült" enabled={Boolean(settings.minimizeToTray)} description="Çarpıya basıldığında tepsi simgesi üzerinden arka planda çalışmaya devam eder." />
                 </div>
                 {!isMinimal && (
                   <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -610,7 +611,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 role="switch"
-                aria-checked={Boolean(settings.minimizeToTray)}
+                aria-label="Kapatırken Sistem Tepsisine Küçült" aria-checked={Boolean(settings.minimizeToTray)}
                 onClick={() => updateSettings({ minimizeToTray: !settings.minimizeToTray })}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                   settings.minimizeToTray
@@ -631,9 +632,7 @@ export const SettingsPage: React.FC = () => {
                 <div>
                   <div className="text-sm font-semibold flex items-center gap-1.5">
                     <span>Zamanlanmış Otomatik Bakım</span>
-                    {isMinimal && (
-                      <InfoHint text="Belirlenen aralıkta güvenli Temp ve küçük resim önbelleklerini otomatik temizler." />
-                    )}
+                    <SwitchGuide name="maintenance" title="Zamanlanmış Otomatik Bakım" enabled={Boolean(settings.autoMaintenance?.enabled)} description="Belirlenen aralıkta güvenli Temp ve küçük resim önbelleklerini otomatik temizler." />
                   </div>
                   {!isMinimal && (
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -650,7 +649,7 @@ export const SettingsPage: React.FC = () => {
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={Boolean(settings.autoMaintenance?.enabled)}
+                    aria-label="Zamanlanmış Otomatik Bakım" aria-checked={Boolean(settings.autoMaintenance?.enabled)}
                     onClick={() =>
                       updateSettings({
                         autoMaintenance: {

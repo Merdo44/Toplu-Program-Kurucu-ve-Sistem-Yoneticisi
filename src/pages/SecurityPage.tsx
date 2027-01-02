@@ -1,3 +1,5 @@
+import {useDiskReports} from '../context/DiskReports';
+import { SwitchGuide } from '../components/SettingGuides';
 import { LayoutSkeleton } from '../components/SkeletonLoader';
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
@@ -92,7 +94,7 @@ const PROTECTION_TOGGLES: ProtectionToggleItem[] = [
 
 export const SecurityPage: React.FC = () => {
   const { pushToast, setPageActivity } = useApp();
-  const [status, setStatus] = useState<DefenderStatus | null>(null);
+  const {defender:status,setDefender:setStatus}=useDiskReports();
   const [scanning, setScanning] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [togglingKey, setTogglingKey] = useState<DefenderSettingKey | null>(null);
@@ -393,6 +395,7 @@ export const SecurityPage: React.FC = () => {
                 <div className="min-w-0">
                   <div className="text-sm font-semibold flex flex-wrap items-center gap-2">
                     <span>{item.title}</span>
+                    <SwitchGuide name={item.key === "samples" ? "samples" : "protection"} title={item.title} enabled={isEnabled} description={item.description} />
                     {isLocked && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                         <Lock className="w-2.5 h-2.5" />
@@ -494,11 +497,11 @@ export const SecurityPage: React.FC = () => {
 
       {/* Live Output */}
       {logs.length > 0 && (
-        <div className="glass-card rounded-2xl p-4 bg-black/40">
+        <div className="smp-log rounded-2xl p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-blue-300 mb-2">
             <Terminal className="w-3.5 h-3.5" /> Defender Günlüğü
           </div>
-          <div className="max-h-48 overflow-y-auto font-mono text-[11px] space-y-1 text-slate-300">
+          <div className="max-h-48 overflow-y-auto font-mono space-y-1 smp-log-lines">
             {logs.map((l, i) => (
               <div key={i}>{l}</div>
             ))}

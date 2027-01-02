@@ -33,7 +33,7 @@ export function LayoutSkeleton({loading,label,children,className='space-y-5'}: R
     window.addEventListener('resize',draw);
     return ()=>{observer.disconnect();window.removeEventListener('resize',draw);root.removeAttribute('inert')};
   },[loading]);
-  return <div className={loading?'loading-layout':undefined} aria-busy={loading}>
+  return <div className={loading?'loading-layout':'smp-content-ready'} aria-busy={loading}>
     <div className={className} ref={surface} aria-hidden={loading||undefined}>{children}</div>
     {loading&&<><div ref={layer} className="layout-mask smp-shimmer" aria-hidden="true"/><span role="status" className="sr-only">{label}</span></>}
   </div>
@@ -164,14 +164,13 @@ export function SkeletonLoader({variant,label,rows=7}:{variant:Kind;label:string
         </div>
       </div>;
       case 'privacy':return <div className="space-y-5">
-        <div className="glass-card rounded-2xl p-4 flex items-center justify-between"><Bar w="145px" h={42}/><Bar w="40%" h={22}/></div>
         {[5,7].map(n=><div key={n} className="space-y-3"><Bar w="185px" h={15}/>
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">{repeat(2,()=> <div className="glass-card rounded-2xl divide-y divide-[var(--border-subtle)]">
           {repeat(n,i=><div className="px-4 py-3 flex gap-3 items-center"><Bar w={i%2?'37%':'43%'}/><Bar w="48px" h={17} round/><div className="flex-1"/>
             {n===5?<Bar w="44px" h={24} round/>:<><Bar w="92px" h={36}/><Bar w="116px" h={36}/></>}</div>)}
           </div>)}</div></div>)}
       </div>;
-      case 'usb':case 'cleaner':case 'catalog':case 'catalogDock':return <div className={'grid grid-cols-1 md:grid-cols-2 gap-3 '+(variant==='catalog'?'xl:grid-cols-3 2xl:grid-cols-4':variant==='catalogDock'?'lg:grid-cols-3':'')}>
+      case 'usb':case 'cleaner':case 'catalog':case 'catalogDock':return <div className={'grid grid-cols-1 md:grid-cols-2 gap-3 '+(variant==='catalog'?'xl:grid-cols-3 2xl:grid-cols-4':variant==='catalogDock'?'min-[1340px]:grid-cols-3':'')}>
         {repeat(variant==='usb'?1:variant==='cleaner'?6:12,()=> <div className="glass-card rounded-xl p-4 space-y-3">
           <div className="flex items-center gap-3"><Bar w={variant==='usb'?'20px':'36px'} h={variant==='usb'?20:36}/><div className="flex-1 space-y-2"><Bar w="56%"/><Bar w="80%" h={9}/></div><Bar w="60px" h={26}/></div>
           {variant!=='usb'&&<Bar h={variant==='cleaner'?7:28}/>}</div>)}</div>;
@@ -184,7 +183,7 @@ export function SkeletonLoader({variant,label,rows=7}:{variant:Kind;label:string
       default:return <div className="divide-y divide-[var(--border-subtle)]">
         {repeat(variant==='context'?4:rows,i=><div className="flex items-center px-4 py-3.5 gap-3">
           {['startup','files'].includes(variant)&&<Bar w="34px" h={34}/>}
-          <div className="flex-1 space-y-2"><Bar w={i%2?'30%':'40%'}/><Bar w={i%2?'60%':'48%'} h={9}/></div>
+          <div className="flex-1 space-y-2"><Bar w={i%2?'30%':'40%'}/>{variant!=='startup'&&<Bar w={i%2?'60%':'48%'} h={9}/>}</div>
           <Bar w={variant==='files'?'65px':'44px'} h={22} round/>
         </div>)}</div>
     }

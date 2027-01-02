@@ -26,8 +26,8 @@ with sync_playwright() as pw:
     page.on('console',lambda m: errors.append(m.text) if 'ErrorBoundary caught' in m.text else None)
     page.route('**/*',local)
     page.goto('http://localhost/')
-    nav = page.locator('nav button')
-    out=root/'release'/'5.10.26-local'
+    nav = page.locator('nav button[data-page]')
+    out=root/'release'/(json.loads((root/'package.json').read_text(encoding='utf8'))['version']+'-local')
     out.mkdir(exist_ok=True,parents=True)
     page.set_viewport_size(dict(width=1360,height=790))
     gap=page.get_by_role('heading',name='Sistem Özeti').evaluate("h=>{const e=h.parentElement.parentElement;return e.nextElementSibling.getBoundingClientRect().top-e.getBoundingClientRect().bottom}")
@@ -47,7 +47,8 @@ with sync_playwright() as pw:
       network:{state:wait,onLog:off,connections:wait}}
     }""")
     for i,kind,selector in [(5,'storage','[data-storage-preview]'),(6,'gpu','[data-gpu-preview]'),(7,'network','.layout-mask span'),(8,'security','.layout-mask span'),(10,'drivers','tbody tr'),(11,'startup','[data-skeleton=startup]>div>div')]:
-        nav.nth(i).click()
+        page_id = ["dashboard","catalog","uninstaller","cleaner","diskHealth","monitor","optimizer","network","security","privacy","drivers","startup","usb","toolkit","settings"][i]
+        page.locator(f'nav [data-page="{page_id}"]').click()
         item=page.locator(selector)
         expect(item.first).to_be_visible()
         for w,h in [(1120,740),(1360,900)]:

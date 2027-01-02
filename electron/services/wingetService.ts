@@ -1,6 +1,8 @@
+import {parseWingetTableIds} from './wingetTable';
 import { ChildProcess } from 'child_process';
 import { app, shell } from 'electron';
 import fs from 'fs';
+import { readStartApps } from './startApps';
 import os from 'os';
 import path from 'path';
 import {
@@ -14,6 +16,10 @@ import {
 } from './psRunner';
 
 export interface InstalledStatusResult {
+  installedVersions?: Record<string,string>;
+  availableVersions?: Record<string,string>;
+  registryVersions?: Record<string,string>;
+  launchNames?: string[];
   installedIds: string[];
   installedNames: string[];
   upgradableIds: string[];
@@ -890,107 +896,36 @@ function clearUpgradedId(id: string): void {
   }
 }
 
-function parseWingetTableIds(
-  output: string,
-  skipUnknownVersion = false
-): { ids: string[]; names: string[]; availableVersions: Record<string, string> } {
-  const ids = new Set<string>();
-  const names = new Set<string>();
-  const availableVersions: Record<string, string> = {};
-  const lines = output.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  let headerIdx = -1;
-  let idStart = -1;
-  let versionStart = -1;
-  let availableStart = -1;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/\bId\b/.test(line) && (/\bVersion\b/.test(line) || /\bSürüm\b/.test(line) || /\bAvailable\b/.test(line))) {
-      headerIdx = i;
-      idStart = line.indexOf('Id');
-      const vIdx = line.search(/\b(Version|Sürüm)\b/);
-      versionStart = vIdx > idStart ? vIdx : -1;
-      const aIdx = line.search(/\b(Available|Mevcut|Kullanılabilir)\b/);
-      availableStart = aIdx > versionStart && versionStart !== -1 ? aIdx : -1;
-      break;
-    }
-  }
-
-  if (headerIdx === -1) return { ids: [], names: [], availableVersions: {} };
-
-  for (let i = headerIdx + 2; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line || line.length < idStart + 2) continue;
-    if (/^\d+\s+(upgrades?|package)/i.test(line.trim())) break;
-    if (/^-+$/.test(line.trim())) continue;
-
-    const namePart = line.slice(0, idStart).trim();
-    const rest = versionStart > idStart ? line.slice(idStart, versionStart).trim() : line.slice(idStart).trim().split(/\s+/)[0];
-    const idToken = rest.split(/\s+/)[0]?.trim();
-
-    if (skipUnknownVersion && versionStart !== -1 && line.length > versionStart) {
-      const verSlice =
-        availableStart > versionStart
-          ? line.slice(versionStart, availableStart).trim()
-          : line.slice(versionStart).trim().split(/\s+/)[0] || '';
-      if (/^unknown$/i.test(verSlice) || /^<\s*/.test(verSlice)) {
-        continue;
-      }
-      // Epic Games Launcher modern client reports 0.x while WinGet manifest is legacy 1.3.x
-      if (idToken && idToken.toLowerCase() === 'epicgames.epicgameslauncher' && /^0\./.test(verSlice)) {
-        continue;
-      }
-      // Logitech G HUB stub installer leaves the same major.minor with a stale build number in registry.
-      if (idToken && idToken.toLowerCase() === 'logitech.ghub' && availableStart !== -1 && line.length > availableStart) {
-        const availToken = line.slice(availableStart).trim().split(/\s+/)[0]?.trim() || '';
-        const verMajorMinor = verSlice.match(/^(\d+\.\d+)\./)?.[1];
-        const availMajorMinor = availToken.match(/^(\d+\.\d+)\./)?.[1];
-        if (verMajorMinor && availMajorMinor && verMajorMinor === availMajorMinor) {
-          continue;
-        }
-      }
-    }
-
-    if (idToken && isValidPackageId(idToken) && !idToken.startsWith('---')) {
-      ids.add(idToken);
-      if (availableStart !== -1 && line.length > availableStart) {
-        const availToken = line.slice(availableStart).trim().split(/\s+/)[0]?.trim();
-        if (availToken) {
-          availableVersions[idToken.toLowerCase()] = availToken;
-        }
-      }
-    }
-    if (namePart && namePart.length > 1) {
-      names.add(namePart);
-    }
-  }
-
-  return { ids: Array.from(ids), names: Array.from(names), availableVersions };
-}
-
 export async function getInstalledAndUpgradable(): Promise<InstalledStatusResult> {
   const winget = getWingetPath();
 
-  const [listRes, upgradeRes, regRes] = await Promise.all([
+  const [launchNames, listRes, upgradeRes, regRes] = await Promise.all([
+    readStartApps().catch(()=>[]),
     runCommand(winget, ['list', '--accept-source-agreements', '--disable-interactivity'], { timeoutMs: 45000 }),
     runCommand(winget, ['upgrade', '--accept-source-agreements', '--disable-interactivity'], { timeoutMs: 45000 }),
     runPowerShell(
       `$paths = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*');
-       $names = Get-ItemProperty $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | Select-Object -ExpandProperty DisplayName -Unique;
+       $names = Get-ItemProperty $paths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | Select-Object DisplayName, DisplayVersion;
        @($names) | ConvertTo-Json -Compress`,
       { timeoutMs: 25000 }
     ),
   ]);
 
+  if (listRes.code !== 0 && upgradeRes.code !== 0 && regRes.code !== 0 && !launchNames.length) {
+    throw new Error('Yüklü program listesi okunamadı.');
+  }
   const listParsed = parseWingetTableIds(listRes.stdout);
   const upgradeParsed = parseWingetTableIds(upgradeRes.stdout, true);
-  const regNamesRaw = parsePsJson<string[] | string>(regRes.stdout, []);
-  const regNames = Array.isArray(regNamesRaw) ? regNamesRaw : regNamesRaw ? [regNamesRaw] : [];
-
-  const allInstalledIds = new Set<string>(listParsed.ids);
+  type RegistryRow = {DisplayName:string;DisplayVersion?:string};
+  const rows = parsePsJson<RegistryRow[] | RegistryRow>(regRes.stdout, []);
+  const registryVersions: Record<string,string> = Object.create(null);
+  const allInstalledIds = new Set<string>([...listParsed.ids, ...upgradeParsed.ids]);
   const allInstalledNames = new Set<string>(listParsed.names);
-  for (const n of regNames) {
-    if (typeof n === 'string' && n.trim()) allInstalledNames.add(n.trim());
+  for(const row of Array.isArray(rows)?rows:[rows]){
+    const name=row?.DisplayName?.trim();
+    if(!name) continue;
+    allInstalledNames.add(name);
+    if(row.DisplayVersion) registryVersions[name.toLowerCase()]=String(row.DisplayVersion);
   }
 
   for (const [k, v] of Object.entries(upgradeParsed.availableVersions)) {
@@ -1014,6 +949,9 @@ export async function getInstalledAndUpgradable(): Promise<InstalledStatusResult
   if (cacheDirty) saveUpgradedCache();
 
   return {
+    launchNames, registryVersions,
+    installedVersions:{...listParsed.installedVersions,...upgradeParsed.installedVersions},
+    availableVersions:upgradeParsed.availableVersions,
     installedIds: Array.from(allInstalledIds),
     installedNames: Array.from(allInstalledNames),
     upgradableIds: filteredUpgradableIds,
@@ -1528,6 +1466,7 @@ export async function runBatchOperation(
       '--disable-interactivity',
     ];
 
+    if (operation === 'install') args.push('--no-upgrade');
     if (operation !== 'uninstall') {
       args.push('--accept-package-agreements');
     }

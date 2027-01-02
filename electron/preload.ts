@@ -27,6 +27,7 @@ const api = {
     import: () => ipcRenderer.invoke('profile:import'),
   },
   winget: {
+    open: (name:string) => ipcRenderer.invoke('winget:open',name),
     status: () => ipcRenderer.invoke('winget:status'),
     versions: (id: string) => ipcRenderer.invoke('winget:versions', id),
     batch: (operation: 'install' | 'upgrade' | 'uninstall', items: unknown[]) =>
@@ -72,7 +73,6 @@ const api = {
       ipcRenderer.on('app:downloadProgress', handler);
       return () => ipcRenderer.removeListener('app:downloadProgress', handler);
     },
-    quitForUpdate: () => ipcRenderer.invoke('app:quitForUpdate'),
   },
   optimizer: {
     state: () => ipcRenderer.invoke('optimizer:state'),
@@ -84,8 +84,8 @@ const api = {
     ) => ipcRenderer.invoke('optimizer:setPowerCustom', key, value),
     setTweak: (id: string, enabled: boolean) =>
       ipcRenderer.invoke('optimizer:setTweak', id, enabled),
-    setGameGpu: (exePath: string, highPerf: boolean) =>
-      ipcRenderer.invoke('optimizer:setGameGpu', exePath, highPerf),
+    setGameGpu: (exePath: string, profile: 'default' | 'eco' | 'high') =>
+      ipcRenderer.invoke('optimizer:setGameGpu', exePath, profile),
     pickAndAddGame: () => ipcRenderer.invoke('optimizer:pickAndAddGame'),
     removeCustomGame: (id: string) => ipcRenderer.invoke('optimizer:removeCustomGame', id),
     clearNvidiaCache: () => ipcRenderer.invoke('optimizer:clearNvidiaCache'),

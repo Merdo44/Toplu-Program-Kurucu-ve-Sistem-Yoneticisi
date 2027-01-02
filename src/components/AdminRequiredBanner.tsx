@@ -12,6 +12,7 @@ const ADMIN_PAGES = new Set<PageId>([
   'monitor',
   'optimizer',
   'network',
+  'repair',
   'security',
   'privacy',
   'drivers',
